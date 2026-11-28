@@ -446,6 +446,8 @@ SlashCmdList["CYSUI"] = function(msg)
         CysUICompat.Reload()
     elseif msg == "shout" then
         if CUI.ShoutProbe then CUI.ShoutProbe() else CUI:Print("The Battle Shout alert is not loaded (Warrior module off, or not a Warrior).") end
+    elseif msg == "overpower" or msg == "op" then
+        if CUI.OverpowerProbe then CUI.OverpowerProbe() else CUI:Print("The Overpower alert is not loaded (Warrior module off, or not a Warrior).") end
     elseif msg == "hit" then
         -- which frame is under the mouse? Hover the button that won't react, then wait 4 seconds
         CUI:Print("Put the mouse over the thing that won't react. Reading in 4 seconds...")
@@ -538,9 +540,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.35",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.36",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.36", date = "2026-11-28",
+              added = {
+                  "Warrior: Overpower alert. When a mob dodges you, the Overpower icon shows with the seconds left. In Berserker or Defensive Stance it reads 'OVERPOWER > Battle Stance', so you know when to swap. Pick the stances, a sound and the icon size on the new Overpower page under Class > Warrior, and move it in Layout mode. /cui overpower shows what it can see.",
+              },
+            },
             { version = "0.58.35", date = "2026-11-28",
               added = {
                   "Profiles: save whole setups (settings, frame positions and which modules are on) under a name and swap between them, for example a General and a Healer layout. New Profiles page under Home, and a Profile dropdown at the top of the settings window. A swap loads when you press Reload UI. Copy, rename, delete, and share one profile as a text line.",

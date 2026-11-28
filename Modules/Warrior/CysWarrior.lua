@@ -1,12 +1,13 @@
 --------------------------------------------------------------------------------
 -- Cys's Warrior - warrior-only helpers (plus a Battle Shout reminder for the other classes, at the bottom)
 --   * "BATTLE SHOUT MISSING" alert when you don't have the buff (move it in layout mode)
+--   * Overpower alert: icon + countdown when a mob dodges, "> Battle Stance" while you're in another stance
 -- Debuff tracking (Sunder, Thunder Clap...) lives in Cys's Raid Debuffs, which works for every class.
 -- Switch it off on the Battle Shout page of /cui (Class > Warrior), or the whole module under Modules.
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
     key = "warrior", name = "Cys's Warrior", class = "WARRIOR",
-    desc = "Warrior only: a Battle Shout missing alert (hidden in towns by default). Debuff tracking is in Cys's Raid Debuffs.",
+    desc = "Warrior only: a Battle Shout missing alert (hidden in towns by default) and an Overpower alert that tells you to swap to Battle Stance when a mob dodges. Debuff tracking is in Cys's Raid Debuffs.",
     open = function() CysUI:OpenConfig("Battle Shout") end,
     body = function()
 local CUI = CysUI
@@ -144,6 +145,241 @@ CUI.ShoutProbe = function()
     CUI:Print("resting: " .. YN(IsResting and IsResting()) .. " (hidden while resting: " .. YN(db.shoutHideResting)
         .. "), only in group: " .. YN(db.shoutGroupOnly) .. ", only in combat: " .. YN(db.shoutCombatOnly)
         .. ", mounted: " .. YN(IsMounted and IsMounted()) .. ", alert showing: " .. YN(alert:IsShown()))
+end
+
+--------------------------------------------------------------------------------
+-- Overpower alert
+-- Overpower can only be cast in Battle Stance, so in Berserker (Fury) or Defensive Stance the action button
+-- never lights up and the opening goes by unseen. This shows the Overpower icon with the seconds left, and
+-- "OVERPOWER > Battle Stance" when you are in another stance, so you know it's worth swapping.
+--
+-- How the opening is found (WoW Forever gives addons no combat log):
+--   * main signal: a Warrior's hidden combo point. It goes up when a mob dodges you and stays for 5 seconds;
+--     Overpower uses it up. Up = new opening (each dodge restarts the 5 s), back to 0 = opening over.
+--   * if the game ever hides that number: the target dodging (UNIT_COMBAT), and Overpower turning usable
+--     while you are in Battle Stance, each start a 5 second opening instead.
+--------------------------------------------------------------------------------
+local Plain = CysUICompat.Plain
+local OP_DEFAULTS = { op = true, opBattle = true, opDefensive = false, opBerserker = true,
+    opText = true, opSound = "warning", opCombatOnly = false, opSize = 44 }
+for k, v in pairs(OP_DEFAULTS) do if db[k] == nil then db[k] = v end end
+
+local OP_RANKS = { 11585, 11584, 7887, 7384 } -- highest first
+local OP_WINDOW = 5
+local COMBO = (Enum and Enum.PowerType and Enum.PowerType.ComboPoints) or 4
+local STANCE_BY_SPELL = { [2457] = "battle", [71] = "defensive", [2458] = "berserker" }
+local STANCE_ORDER = { "battle", "defensive", "berserker" } -- stance bar order (learned in this order)
+local STANCE_KEY = { battle = "opBattle", defensive = "opDefensive", berserker = "opBerserker" }
+CUI.OverpowerSounds = {
+    { "none", "No sound" },
+    { "warning", "Raid warning" },
+    { "alarm", "Alarm clock" },
+    { "whisper", "Whisper ping" },
+}
+local SOUND_ID = { warning = 8959, alarm = 12889, whisper = 3081 }
+
+local function KnownAny(ids)
+    local book = C_SpellBook
+    for _, id in ipairs(ids) do
+        if IsPlayerSpell and IsPlayerSpell(id) then return id end
+        if IsSpellKnown and IsSpellKnown(id) then return id end
+        if book and book.IsSpellKnown and book.IsSpellKnown(id) then return id end
+        if book and book.IsSpellKnownOrInSpellBook and book.IsSpellKnownOrInSpellBook(id) then return id end
+    end
+end
+
+local function Stance()
+    local i = Plain(GetShapeshiftForm and GetShapeshiftForm())
+    if type(i) ~= "number" or i == 0 then return nil end
+    if GetShapeshiftFormInfo then
+        local _, _, _, sid = GetShapeshiftFormInfo(i)
+        sid = Plain(sid)
+        if sid and STANCE_BY_SPELL[sid] then return STANCE_BY_SPELL[sid] end
+    end
+    return STANCE_ORDER[i]
+end
+
+local function ReadCombo()
+    local ok, v = pcall(UnitPower, "player", COMBO)
+    v = ok and Plain(v)
+    return type(v) == "number" and v or nil
+end
+
+-- Overpower's own cooldown (not the global one); false when the game won't say
+local function OpOnCooldown(id)
+    if not (id and C_Spell and C_Spell.GetSpellCooldown) then return false end
+    local ok, info = pcall(C_Spell.GetSpellCooldown, id)
+    if not ok or type(info) ~= "table" then return false end
+    local active, gcd = Plain(info.isActive), Plain(info.isOnGCD)
+    if active ~= nil and gcd ~= nil then return active == true and gcd ~= true end
+    local d = Plain(info.duration)
+    return type(d) == "number" and d > 1.6
+end
+
+local function OpUsable(id)
+    if not id then return false end
+    local ok, usable, noPower
+    if C_Spell and C_Spell.IsSpellUsable then ok, usable, noPower = pcall(C_Spell.IsSpellUsable, id)
+    elseif IsUsableSpell then ok, usable, noPower = pcall(IsUsableSpell, id) end
+    if not ok then return false end
+    return Plain(usable) == true or Plain(noPower) == true -- short on rage still counts: it'll be there by the swap
+end
+
+-- the alert: Overpower icon (border follows the Border color setting) with the seconds left, text under it
+local op = CreateFrame("Frame", "CysWarriorOverpower", UIParent)
+op:SetSize(260, 80)
+op:SetFrameStrata("HIGH")
+op:Hide()
+local icon = CreateFrame("Frame", nil, op)
+icon:SetPoint("TOP")
+icon.bg = W.Texture(icon, "BACKGROUND", { 0, 0, 0, 0.85 })
+icon.bg:SetAllPoints()
+icon.tex = icon:CreateTexture(nil, "ARTWORK")
+icon.tex:SetPoint("TOPLEFT", 1, -1)
+icon.tex:SetPoint("BOTTOMRIGHT", -1, 1)
+icon.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+icon.tex:SetTexture((C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(7384)) or "Interface\\Icons\\Ability_MeleeDamage")
+W.Border(icon, 1, T.border, "OVERLAY")
+icon.swipe = CreateFrame("Cooldown", nil, icon, "CooldownFrameTemplate")
+icon.swipe:SetPoint("TOPLEFT", 1, -1)
+icon.swipe:SetPoint("BOTTOMRIGHT", -1, 1)
+icon.swipe:SetReverse(true)
+icon.swipe:SetDrawEdge(false)
+if icon.swipe.SetHideCountdownNumbers then icon.swipe:SetHideCountdownNumbers(true) end
+local holder = CreateFrame("Frame", nil, icon) -- above the swipe
+holder:SetAllPoints()
+holder:SetFrameLevel(icon.swipe:GetFrameLevel() + 2)
+icon.time = holder:CreateFontString(nil, "OVERLAY")
+icon.time:SetPoint("CENTER")
+icon.time:SetTextColor(1, 1, 1)
+op.text = op:CreateFontString(nil, "OVERLAY")
+op.text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(20), "OUTLINE")
+op.text:SetPoint("TOP", icon, "BOTTOM", 0, -6)
+op.text:SetTextColor(1, 0.45, 0.1)
+
+local function ApplyOpSize()
+    local s = db.opSize or 44
+    icon:SetSize(s, s)
+    icon.time:SetFont(CysUICompat.Font(), CysUICompat.FontSize(max(11, floor(s * 0.38))), "OUTLINE")
+end
+ApplyOpSize()
+CUI:RegisterMovable(op, "warriorop", "Overpower Alert", { point = "CENTER", x = 0, y = 150 })
+
+local opUntil, opStart, opSounded = 0, 0, false
+local combo = 0
+local lastHiddenCombo, lastTargetDodge = -math.huge, -math.huge
+local wasUsable = false
+local UpdateOp
+
+local function OpenWindow()
+    local now = GetTime()
+    if now >= opUntil then opSounded = false end -- a fresh opening, not one being extended
+    opStart, opUntil = now, now + OP_WINDOW
+    icon.swipe:SetCooldown(opStart, OP_WINDOW)
+    UpdateOp()
+end
+
+local function CloseWindow()
+    opUntil = 0
+    UpdateOp()
+end
+
+local function OnCombo()
+    local v = ReadCombo()
+    if v then
+        local gained = v > combo
+        combo = v
+        if gained then OpenWindow() elseif v == 0 then CloseWindow() end
+        return
+    end
+    -- hidden number: pair the change with a dodge reported around the same moment
+    combo = 0
+    lastHiddenCombo = GetTime()
+    if GetTime() - lastTargetDodge <= 1 then OpenWindow() end
+end
+
+local function OnTargetDodge()
+    lastTargetDodge = GetTime()
+    if ReadCombo() == nil and GetTime() - lastHiddenCombo <= 1 then OpenWindow() end
+end
+
+-- backup: Overpower turned usable in Battle Stance while we didn't know of an opening
+local function CheckUsable()
+    local usable = Stance() == "battle" and OpUsable(KnownAny(OP_RANKS))
+    if usable and not wasUsable and GetTime() >= opUntil and ReadCombo() ~= 0 then OpenWindow() end
+    wasUsable = usable
+end
+
+function UpdateOp()
+    local now = GetTime()
+    local stance = Stance()
+    local id = KnownAny(OP_RANKS)
+    local show = db.op and id and now < opUntil and stance and db[STANCE_KEY[stance]]
+        and not UnitIsDeadOrGhost("player")
+        and (not db.opCombatOnly or (InCombatLockdown and InCombatLockdown()))
+    if not show then op:Hide() return end
+    local cd = OpOnCooldown(id)
+    icon.tex:SetDesaturated(cd)
+    icon.tex:SetAlpha(cd and 0.6 or 1)
+    op.text:SetShown(db.opText and true or false)
+    op.text:SetText(stance == "battle" and "OVERPOWER" or "OVERPOWER  >  Battle Stance")
+    if not op:IsShown() then
+        op:Show()
+        if not opSounded and SOUND_ID[db.opSound] then
+            opSounded = true
+            PlaySound(SOUND_ID[db.opSound], "Master")
+        end
+    end
+end
+
+local acc = 0
+op:SetScript("OnUpdate", function(_, elapsed)
+    acc = acc + elapsed
+    if acc < 0.05 then return end
+    acc = 0
+    local left = opUntil - GetTime()
+    if left <= 0 then CloseWindow() return end
+    icon.time:SetText(left >= 1 and tostring(floor(left + 0.5)) or string.format("%.1f", left))
+end)
+
+local opEv = CreateFrame("Frame")
+for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "UPDATE_SHAPESHIFT_FORM", "SPELL_UPDATE_USABLE",
+                     "ACTIONBAR_UPDATE_USABLE", "SPELL_UPDATE_COOLDOWN", "PLAYER_REGEN_DISABLED",
+                     "PLAYER_REGEN_ENABLED", "PLAYER_DEAD" }) do
+    pcall(opEv.RegisterEvent, opEv, e)
+end
+pcall(opEv.RegisterUnitEvent, opEv, "UNIT_POWER_UPDATE", "player")
+pcall(opEv.RegisterUnitEvent, opEv, "UNIT_POWER_FREQUENT", "player")
+pcall(opEv.RegisterUnitEvent, opEv, "UNIT_COMBAT", "target")
+opEv:SetScript("OnEvent", function(_, event, unit, arg2)
+    if event == "UNIT_POWER_UPDATE" or event == "UNIT_POWER_FREQUENT" then
+        local ptype = Plain(arg2)
+        if ptype == nil or ptype == "COMBO_POINTS" then OnCombo() end
+        return
+    elseif event == "UNIT_COMBAT" then
+        if Plain(arg2) == "DODGE" then OnTargetDodge() end
+        return
+    elseif event == "SPELL_UPDATE_USABLE" or event == "ACTIONBAR_UPDATE_USABLE" or event == "UPDATE_SHAPESHIFT_FORM" then
+        CheckUsable()
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        combo = ReadCombo() or 0
+    end
+    UpdateOp()
+end)
+
+CUI.OverpowerRefresh = function() ApplyOpSize(); UpdateOp() end
+CUI.OverpowerTest = function() OpenWindow() end
+
+-- /cui overpower: what the alert can see right now
+CUI.OverpowerProbe = function()
+    local function YN(v) if v == nil then return "can't tell" end return v and "yes" or "no" end
+    local id = KnownAny(OP_RANKS)
+    local c = ReadCombo()
+    CUI:Print("Overpower check - switch on: " .. YN(db.op) .. ", known: " .. YN(id ~= nil) .. " (" .. tostring(id) .. ")"
+        .. ", stance: " .. tostring(Stance()) .. ", combo point: " .. (c and tostring(c) or "hidden")
+        .. ", usable: " .. YN(OpUsable(id)) .. ", on cooldown: " .. YN(OpOnCooldown(id))
+        .. ", opening: " .. (GetTime() < opUntil and string.format("%.1fs left", opUntil - GetTime()) or "none")
+        .. ", alert showing: " .. YN(op:IsShown()))
 end
 
     end,
@@ -290,4 +526,69 @@ CUI:RegisterPage("Battle Shout", function(page)
     note:SetText("Debuff tracking for Sunder Armor, Thunder Clap and the rest moved to the Raid Debuffs page, "
         .. "which works for every class and only shows effects your group can apply.")
     page.contentHeight = 340
+end, nil, "WARRIOR")
+
+--------------------------------------------------------------------------------
+-- Overpower settings page (Class > Warrior). Built for every class like the Battle Shout page; only
+-- Warriors get the options, everyone else sees what it does.
+--------------------------------------------------------------------------------
+CUI:RegisterPage("Overpower", function(page)
+    local width = 480
+    W.Header(page, "Overpower alert", width):SetPoint("TOPLEFT", 0, -4)
+    local y = -34
+    if myClass ~= "WARRIOR" then
+        W.Notes(page, 4, y, width - 8, "Warrior only. When a mob dodges a Warrior, Overpower opens up for 5 seconds, "
+            .. "but it can only be cast in Battle Stance. This alert shows the opening in any stance so a Warrior knows "
+            .. "when to swap.", nil)
+        page.contentHeight = 120
+        return
+    end
+    local db = WDB()
+    local function Refresh() if CUI.OverpowerRefresh then CUI.OverpowerRefresh() end end
+
+    local notes = W.Notes(page, 4, y, width - 8, "When a mob dodges you, Overpower opens up for 5 seconds, but only "
+        .. "Battle Stance can cast it. This shows the Overpower icon with the seconds left:", {
+        { "Battle Stance", "it says \"OVERPOWER\", so cast it." },
+        { "Berserker / Defensive", "it says \"OVERPOWER > Battle Stance\", so swap and cast it." },
+        { "Greyed icon", "Overpower is still on its own cooldown." },
+    })
+    y = y - (notes:GetHeight() or 80) - 12
+
+    local function Check(label, key)
+        W.Checkbox(page, label, function() return db[key] end,
+            function(on) db[key] = on; Refresh() end):SetPoint("TOPLEFT", 4, y)
+        y = y - 26
+    end
+    Check("Show the Overpower alert", "op")
+    y = y - 6
+    local lab = W.Text(page, 12, T.accent)
+    lab:SetPoint("TOPLEFT", 4, y)
+    lab:SetText("Show it while I'm in")
+    y = y - 22
+    Check("Berserker Stance (Fury)", "opBerserker")
+    Check("Battle Stance", "opBattle")
+    Check("Defensive Stance", "opDefensive")
+    y = y - 6
+    Check("Show the text under the icon", "opText")
+    Check("Only in combat", "opCombatOnly")
+    y = y - 6
+
+    local sl = W.Text(page, 12, T.accent)
+    sl:SetPoint("TOPLEFT", 4, y - 4)
+    sl:SetText("Sound")
+    W.Dropdown(page, 230, CUI.OverpowerSounds or { { "none", "No sound" } },
+        function() return db.opSound end, function(v) db.opSound = v; Refresh() end):SetPoint("TOPLEFT", 120, y)
+    y = y - 32
+    W.Stepper(page, "Icon size", function() return db.opSize end,
+        function(v) db.opSize = v; Refresh() end, 28, 80, 2, " px"):SetPoint("TOPLEFT", 4, y)
+    y = y - 38
+
+    local test = W.Button(page, 150, 22, "Test it (5 seconds)")
+    test:SetPoint("TOPLEFT", 4, y)
+    test:SetScript("OnClick", function() if CUI.OverpowerTest then CUI.OverpowerTest() end end)
+    local move = W.Button(page, 220, 22, "Move the alert (layout mode)")
+    move:SetPoint("TOPLEFT", 164, y)
+    move:SetScript("OnClick", function() CUI:ToggleLayout() end)
+    y = y - 34
+    page.contentHeight = -y + 20
 end, nil, "WARRIOR")

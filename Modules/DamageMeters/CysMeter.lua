@@ -447,7 +447,7 @@ function Paint(win)
             if not pcall(r.bar.SetValue, r.bar, src.totalAmount) then r.bar:SetValue(0) end
             local okN
             if db.rank then
-                okN = pcall(r.name.SetFormattedText, r.name, "|cFF8C8C8C%d.|r %s", index, src.name)
+                okN = pcall(r.name.SetFormattedText, r.name, "|cFFD8D8D8%d.|r %s", index, src.name)
             else
                 okN = pcall(r.name.SetText, r.name, src.name)
             end
@@ -457,9 +457,9 @@ function Paint(win)
             if mode.per then
                 local per, fP = Short(src.amountPerSecond)
                 if mode.first then -- DPS / HPS: the per-second figure leads
-                    okV = pcall(r.value.SetFormattedText, r.value, fP .. " |cFF8C8C8C(" .. fT .. ")|r", per, total)
+                    okV = pcall(r.value.SetFormattedText, r.value, fP .. " |cFFD8D8D8(" .. fT .. ")|r", per, total)
                 else
-                    okV = pcall(r.value.SetFormattedText, r.value, fT .. " |cFF8C8C8C(" .. fP .. ")|r", total, per)
+                    okV = pcall(r.value.SetFormattedText, r.value, fT .. " |cFFD8D8D8(" .. fP .. ")|r", total, per)
                 end
             else
                 okV = pcall(r.value.SetFormattedText, r.value, fT, total)
