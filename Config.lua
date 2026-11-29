@@ -25,9 +25,10 @@ local GROUPS = {
     { "Frames & Combat",  { "Unit Frames", "Raid Frames", "Cast Bar", "PlayerAuras", "Nameplates", "Action Bars", "Click-Casting",
                             "Damage Meter", "Details Skin", "Combat Numbers", "Combat Log",
                             "Swing Timer", "Threat", "Taunt Alert", "Missing Buffs", "Buff Helper", "Raid Debuffs", "Alerts", "Mana Tick",
-                            "Marker Wheel", "Weapon Swap", "Trinkets", "Vehicle Exit", "Flight Timer", "Quest Starter" } },
+                            "Marker Wheel", "Weapon Swap", "Trinkets", "Vehicle Exit", "Flight Timer", "Quest Starter",
+                            "Game Combat Text", "Frame Combat Text", "Cooldown Manager", "Resource Bar", "Interrupts", "PvP Timers" } },
     { "Items & Leveling", { "Vendor", "Bags", "Consumables", "Durability", "Loot", "Roll Tracker", "Crate Tracker", "Tracked Recipes", "Upgrade",
-                            "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Skill Tracker", "Characters" } },
+                            "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Skill Tracker", "Characters", "Waypoints" } },
 }
 
 -- Related pages share one sidebar entry and show as tabs along the top of the page (first tab = the
@@ -37,7 +38,8 @@ local MERGED = {
     { "Minimap & Bars", { "Minimap", "Data Panels" } },
     { "Social",         { "Chat", "Friends", "Guild Recruiter", "Cys's UI Users" } },
     { "Unit Frames",    { "Unit Frames", "Raid Frames", "Cast Bar", "PlayerAuras" } },
-    { "Damage Meter",   { "Damage Meter", "Details Skin", "Combat Numbers", "Combat Log" } },
+    { "Damage Meter",   { "Damage Meter", "Details Skin", "Combat Log" } },
+    { "Combat Text",    { "Game Combat Text", "Frame Combat Text", "Combat Numbers" } },
     { "Combat Helpers", { "Swing Timer", "Threat", "Taunt Alert", "Missing Buffs", "Buff Helper", "Raid Debuffs", "Alerts", "Mana Tick" } },
     { "Handy Extras",   { "Marker Wheel", "Weapon Swap", "Trinkets", "Vehicle Exit", "Flight Timer", "Quest Starter" } },
     { "Vendor & Bags",  { "Vendor", "Bags", "Consumables", "Durability" } },
@@ -50,7 +52,7 @@ local TAB_H = 30
 
 -- Class pages live under CLASS: a General page (works for every class), then a heading for your own class
 -- (in its class color) with that class's pages under it. Only your own class is listed.
-local CLASS_GENERAL = { "Level-Up Spells", "Spell Ranks", "Talent Planner", "Heal Advisor" }
+local CLASS_GENERAL = { "Level-Up Spells", "Spell Ranks", "Talent Planner", "Heal Advisor", "Class Macros" }
 local LABELS = { General = "Home" } -- sidebar text when it differs from the page title
 local tabGroup = {} -- page index -> { name, pages = { indices } } for pages shown as tabs
 -- Pages shown as one: their settings stack on one page (one card per section), in this order. The parts'
@@ -406,10 +408,10 @@ end
 
 -- Modules page groups, most-used first. Modules not listed land in "Other".
 local MODULE_GROUPS = {
-    { "Frames & Combat",  { "unitframes", "raidframes", "actionbars", "castbar", "nameplates", "playerAuras", "killtracker", "raiddebuffs", "damagemeters", "meter", "swing", "combattext", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "vehicleexit", "alerts", "manatick" } },
-    { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "xpbar", "runs", "characters", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight" } },
+    { "Frames & Combat",  { "unitframes", "raidframes", "actionbars", "castbar", "nameplates", "playerAuras", "killtracker", "raiddebuffs", "damagemeters", "meter", "swing", "combattext", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "vehicleexit", "alerts", "manatick", "frametext", "gametext", "cooldowns", "resource", "interrupt", "pvptimers" } },
+    { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "xpbar", "runs", "characters", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight", "waypoints" } },
     { "Bags & Loot",      { "bags", "bank", "vendor", "consumables", "grouploot", "rolls", "upgrade", "queststart", "crates", "recipes" } },
-    { "Character & Class", { "armory", "flyout", "skills", "totems", "tremor", "ranks", "talentplan", "healadvisor", "warrior", "shoutremind" } },
+    { "Character & Class", { "armory", "flyout", "skills", "totems", "tremor", "ranks", "talentplan", "healadvisor", "warrior", "shoutremind", "classmacros" } },
 }
 
 CUI:RegisterPage("Modules", function(page)
@@ -678,8 +680,9 @@ local function LayCards(page)
         local bottom = h:GetBottom() or top
         for _, it in ipairs(items) do
             local t, b = it:GetTop(), it:GetBottom()
-            -- (frames stretched to the page's bottom edge are containers, not content)
-            if t and b and t <= top + 1 and t > nextTop + 1 and b < bottom and b > pBottom + 1 then bottom = b end
+            -- (frames stretched to the page's bottom edge are containers, not content; anything that runs past
+            -- the bottom still counts, or a long page's last section would sit outside its card)
+            if t and b and t <= top + 1 and t > nextTop + 1 and b < bottom and math.abs(b - pBottom) > 1 then bottom = b end
         end
         local card = page.cards[i]
         if not card then

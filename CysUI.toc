@@ -2,7 +2,7 @@
 ## Title: Cys's UI
 ## Notes: A light, minimal UI made of small Cys addons: settings window (/cui), module switches and vendor helpers.
 ## Author: Cyserin
-## Version: 0.58.36
+## Version: 0.58.38
 ## SavedVariables: CysUIDB, CysMapDB, CysBagsDB, CysArmoryDB, CysSkillsDB, CysTotemsDB, CysRollTrackerDB
 ## SavedVariablesPerCharacter: CysUICharDB
 ## OptionalDeps: Postal, ElvUI, Plater, Platynator, Bagnon, CysBags, CysArmory, CysSkills, CysTotems, CysRollTracker
@@ -82,6 +82,7 @@ Modules\Buffs\CysBuffHelper.lua
 Modules\CombatLog\CysCombatLog.lua
 Modules\CombatText\CysCombatText.lua
 Modules\CombatText\CysFrameText.lua
+Modules\CombatText\CysGameText.lua
 Modules\Threat\CysThreat.lua
 Modules\Consumables\CysConsumables.lua
 Modules\Cooldowns\CysCooldowns.lua

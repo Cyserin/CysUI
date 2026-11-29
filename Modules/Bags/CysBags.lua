@@ -1017,17 +1017,24 @@ function CysBags:Layout()
                 local slots = GetNumSlots(bag) or 0
                 -- the reagent bag's and the keyring's slots get a block of their own under the ordinary ones
                 local special = bag == KEYRING or bag > LAST_NORMAL_BAG
+                local used, last = 0, 0
+                if special then
+                    for s = 1, slots do if entries and entries[s] then used = used + 1; last = s end end
+                end
+                -- only keys fit the keyring: show up to the last key, at least one free slot, to the end of that row
+                local shown = slots
+                if bag == KEYRING then shown = min(slots, ceil((last + 1) / COLS) * COLS) end
                 if special and slots > 0 and i > 0 then
                     i = ceil(i / COLS) * COLS
                     local top = (i / COLS) * STEP + extra - SLOT_GAP + SECTION_GAP
                     local h = GetSectionHeader(bag == KEYRING and "KEYRING_SLOTS" or "REAGENT_SLOTS")
                     h:ClearAllPoints()
                     h:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -top)
-                    h.label:SetText(format("%s |cff777777(%d)|r", bag == KEYRING and "Keyring" or "Reagent Bag", slots))
+                    h.label:SetText(format("%s |cff777777%d / %d|r", bag == KEYRING and "Keyring" or "Reagent Bag", used, slots))
                     h:Show()
                     extra = extra - SLOT_GAP + SECTION_GAP + SECTION_H + 6
                 end
-                for slot = 1, slots do
+                for slot = 1, shown do
                     i = i + 1
                     local btn = GetItemButton(bag, slot)
                     btn:ClearAllPoints()
@@ -1218,7 +1225,7 @@ function CysBags:UpdateSidebar()
     for _, sb in ipairs(sidebarButtons) do
         local cnt = Fam(sb.key)
         local keep = sb.key == "ALL" or sb.key == "SLOTS" or sb.key == self.filter or cnt > 0
-            or sb.key == "PINNED" or sb.custom or famCounts[sb.key] ~= nil
+            or sb.key == "PINNED" or (sb.custom and not sb.sub) or famCounts[sb.key] ~= nil
             or (sb.key == "SETS" and self.filter and self.filter:find("^SET_"))
         if hideEmpty and not keep then
             sb:Hide()
@@ -1308,7 +1315,8 @@ end
 
 function CysBags:UpdateHeader()
     -- quiet title: light word, dim count (the gold stays on the Cys's Bags name)
-    header.title:SetFormattedText("|cFFE0E0E0Inventory|r   |cFF8C8C8C%d / %d|r", self.used, self.total)
+    -- (the free-slot count lives in the footer only)
+    header.title:SetText("|cFFE0E0E0Inventory|r")
 end
 
 function CysBags:UpdateBagSlots()
@@ -1333,7 +1341,10 @@ function CysBags:UpdateBagSlots()
 end
 
 function CysBags:UpdateFooter()
-    footer.free:SetText("|cFFFFD100Free slots:|r |cFFFFFFFF" .. (self.free or 0) .. "|r")
+    -- white, amber when 5 or fewer are left, red at 2 or fewer
+    local free = self.free or 0
+    local col = (free <= 2 and "FFFF4D40") or (free <= 5 and "FFFFA733") or "FFFFFFFF"
+    footer.free:SetText("|cFFFFD100Free slots:|r |c" .. col .. free .. "|r")
     footer.gold:SetText(GetCoinTextureString(GetMoney()))
     self:UpdateBagSlots()
 end
@@ -1620,6 +1631,36 @@ local function ReagentStep(pos, cur, n)
     end
 end
 
+-- Reagent bag order: item class, then sub-class (cloth, leather, metal & stone, herb...), name, fullest stack first
+local function ReagentBefore(a, b)
+    if a.cls ~= b.cls then return a.cls < b.cls end
+    if a.sub ~= b.sub then return a.sub < b.sub end
+    if a.name ~= b.name then return a.name < b.name end
+    if a.itemID ~= b.itemID then return a.itemID < b.itemID end
+    return a.count > b.count
+end
+
+local function SnapshotReagentSlots()
+    local pos, cur, n, anyLocked = {}, {}, 0, false
+    local bag = REAGENT_BAG
+    for slot = 1, (GetNumSlots(bag) or 0) do
+        n = n + 1
+        pos[n] = { bag, slot }
+        local _, count, locked, quality, link, itemID = GetSlotItem(bag, slot)
+        if locked then anyLocked = true end
+        if link then
+            itemID = itemID or tonumber(link:match("item:(%d+)"))
+            local _, _, _, _, _, cls, sub = GetItemInfoInstant(itemID)
+            cur[n] = {
+                bag = bag, slot = slot, link = link, itemID = itemID,
+                count = count or 1, quality = quality or 1,
+                name = GetItemName(link) or "", cls = cls or 99, sub = sub or 99,
+            }
+        end
+    end
+    return pos, cur, n, anyLocked
+end
+
 -- Gives up if the exact same move keeps failing (e.g. an item that refuses to move).
 local function Attempt(signature)
     if signature == sorter.lastSig then
@@ -1632,6 +1673,70 @@ local function Attempt(signature)
         return false
     end
     return true
+end
+
+-- One step of ordering a set of slots: merge partial stacks, then put the first out-of-place slot right.
+-- Returns true when it moved something (or stopped the sort), false when the slots are already in order.
+local function OrderStep(pos, cur, n, before, tag)
+
+    -- 1) merge partial stacks of the same item
+    local firstPartial = {}
+    for i = 1, n do
+        local e = cur[i]
+        if e then
+            local maxStack = select(8, GetItemInfo(e.link))
+            if maxStack and maxStack > 1 and e.count < maxStack then
+                local first = firstPartial[e.itemID]
+                if first then
+                    if Attempt(tag .. "m" .. i .. ":" .. first) then
+                        local src, dst = pos[i], pos[first]
+                        PickupItem(src[1], src[2])
+                        PickupItem(dst[1], dst[2])
+                        sorter.returnTo = src -- any overflow goes back where it came from
+                        sorter.moves = sorter.moves + 1
+                    end
+                    return true
+                end
+                firstPartial[e.itemID] = i
+            end
+        end
+    end
+
+    -- 2) put the first out-of-place slot right, one swap per tick
+    local items, m = {}, 0
+    for i = 1, n do
+        if cur[i] then
+            m = m + 1
+            items[m] = cur[i]
+        end
+    end
+    sort(items, before)
+
+    for i = 1, m do
+        local want = items[i]
+        if not SameStack(cur[i], want) then
+            local from
+            for j = i + 1, n do
+                local c = cur[j]
+                if c and SameStack(c, want) and not SameStack(c, items[j]) then
+                    from = j
+                    break
+                end
+            end
+            if not from then
+                StopSort("Sort stopped: couldn't find an item to move.")
+            elseif Attempt(tag .. "s" .. i .. ":" .. from) then
+                local src, dst = pos[from], pos[i]
+                PickupItem(src[1], src[2])
+                PickupItem(dst[1], dst[2])
+                sorter.returnTo = src -- whatever was in the destination is now on the cursor
+                sorter.moves = sorter.moves + 1
+            end
+            return true
+        end
+    end
+
+    return false
 end
 
 local function SortStep()
@@ -1656,61 +1761,14 @@ local function SortStep()
     -- 0) fill the reagent bag (WoW Forever)
     if ReagentStep(pos, cur, n) then return end
 
-    -- 1) merge partial stacks of the same item
-    local firstPartial = {}
-    for i = 1, n do
-        local e = cur[i]
-        if e then
-            local maxStack = select(8, GetItemInfo(e.link))
-            if maxStack and maxStack > 1 and e.count < maxStack then
-                local first = firstPartial[e.itemID]
-                if first then
-                    if Attempt("m" .. i .. ":" .. first) then
-                        local src, dst = pos[i], pos[first]
-                        PickupItem(src[1], src[2])
-                        PickupItem(dst[1], dst[2])
-                        sorter.returnTo = src -- any overflow goes back where it came from
-                        sorter.moves = sorter.moves + 1
-                    end
-                    return
-                end
-                firstPartial[e.itemID] = i
-            end
-        end
-    end
+    -- 1+2) the ordinary bags: merge stacks, then order by category
+    if OrderStep(pos, cur, n, SortBefore, "") then return end
 
-    -- 2) put the first out-of-place slot right, one swap per tick
-    local items, m = {}, 0
-    for i = 1, n do
-        if cur[i] then
-            m = m + 1
-            items[m] = cur[i]
-        end
-    end
-    sort(items, SortBefore)
-
-    for i = 1, m do
-        local want = items[i]
-        if not SameStack(cur[i], want) then
-            local from
-            for j = i + 1, n do
-                local c = cur[j]
-                if c and SameStack(c, want) and not SameStack(c, items[j]) then
-                    from = j
-                    break
-                end
-            end
-            if not from then
-                StopSort("Sort stopped: couldn't find an item to move.")
-            elseif Attempt("s" .. i .. ":" .. from) then
-                local src, dst = pos[from], pos[i]
-                PickupItem(src[1], src[2])
-                PickupItem(dst[1], dst[2])
-                sorter.returnTo = src -- whatever was in the destination is now on the cursor
-                sorter.moves = sorter.moves + 1
-            end
-            return
-        end
+    -- 3) the reagent bag (WoW Forever): like reagents together (ore with ore, herbs with herbs...)
+    if REAGENT_BAG then
+        local rpos, rcur, rn, rlocked = SnapshotReagentSlots()
+        if rlocked then return end
+        if OrderStep(rpos, rcur, rn, ReagentBefore, "r") then return end
     end
 
     StopSort("Bags sorted.")
@@ -2226,6 +2284,7 @@ function CysBags:CreateFrames()
         GameTooltip:SetOwner(s, "ANCHOR_TOP")
         GameTooltip:SetText("Sort bags", 1, 1, 1)
         GameTooltip:AddLine("Merges partial stacks and packs items into your first slots, ordered by category.", 0.8, 0.8, 0.8, true)
+        GameTooltip:AddLine("The reagent bag is sorted too, with like reagents together.", 0.8, 0.8, 0.8, true)
         GameTooltip:AddLine("Ammo and profession bags are left alone.", 0.8, 0.8, 0.8, true)
         GameTooltip:Show()
     end)
@@ -2334,8 +2393,8 @@ function CysBags:CreateFrames()
                 end
                 GameTooltip:AddLine("Drop the item here.", 0.8, 0.8, 0.8)
                 GameTooltip:Show()
-            elseif Slim() then
-                -- collapsed sidebar: the name and count in a tooltip
+            elseif Slim() or (s.label.IsTruncated and s.label:IsTruncated()) then
+                -- collapsed sidebar, or a name cut off with "...": the full name and count in a tooltip
                 GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
                 GameTooltip:SetText(s.label:GetText() or s.key, 1, 1, 1)
                 GameTooltip:AddLine((s.count:GetText() or "0") .. " items", 0.8, 0.8, 0.8)

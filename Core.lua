@@ -540,9 +540,23 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.36",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.38",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.38", date = "2026-11-28",
+              improved = {
+                  "Bags: Sort now tidies the reagent bag too, putting like reagents together (cloth with cloth, ore with ore, herbs with herbs), full stacks first.",
+                  "Bags, All Slots view: the Reagent Bag and Keyring headers show used / total slots (12 / 14), matching the sidebar. The Keyring shows your keys and one row of free slots instead of all 32.",
+                  "Bags: one free-space readout. The count moved off the header; Free slots in the footer turns amber at 5 or fewer and red at 2 or fewer.",
+                  "Bags: point at a category name cut off with '...' to see the full name. Empty sub-categories (like Buffs) hide with the other empty categories, and come back while you drag an item.",
+                  "Crate Tracker: the window fits what it holds (no blank space under a single crate), and the fold-to-strip button sits next to the close button when Expand / Collapse all is hidden (one crate).",
+              },
+            },
+            { version = "0.58.37", date = "2026-11-28",
+              added = {
+                  "Game Combat Text (WoW Forever): the game's own floating damage numbers over enemies get the Cys font, a smaller size (80% to start) and fan out to the sides instead of stacking on the nameplate. Pick whether pet damage, damage over time and heals show. The font needs a full restart of the game (not just /reload). Settings: /cui -> Game Combat Text. New file: restart the game once.",
+              },
+            },
             { version = "0.58.36", date = "2026-11-28",
               added = {
                   "Warrior: Overpower alert. When a mob dodges you, the Overpower icon shows with the seconds left. In Berserker or Defensive Stance it reads 'OVERPOWER > Battle Stance', so you know when to swap. Pick the stances, a sound and the icon size on the new Overpower page under Class > Warrior, and move it in Layout mode. /cui overpower shows what it can see.",

@@ -545,11 +545,16 @@ function Crates.Refresh()
     fold.text:SetText(anyOpen and "Collapse all" or "Expand all")
     fold:SetWidth((fold.text:GetStringWidth() or 60) + 4)
     fold:SetShown(#list > 1)
+    -- the fold-to-strip button sits next to Collapse all, or next to the close button when that's hidden
+    if frame.slimBtn then
+        frame.slimBtn:ClearAllPoints()
+        frame.slimBtn:SetPoint("RIGHT", #list > 1 and fold or frame.closeBtn, "LEFT", -6, 0)
+    end
     frame.empty:SetShown(#list == 0)
     if #list == 0 then y = y + 30 end
     -- never taller than the bags (docked) or the bags height cap; scroll the rest
     local listH = y - TOP
-    local viewH = max(ROW_H * 3, min(listH, Crates.MaxHeight() - TOP - 8))
+    local viewH = max(ROW_H, min(listH, Crates.MaxHeight() - TOP - 8))
     local over = listH > viewH + 0.5
     frame.scroll:SetHeight(viewH)
     frame.content:SetHeight(max(listH, 1))
@@ -676,6 +681,7 @@ local function BuildWindow()
     end)
     slimBtn:SetScript("OnLeave", function(s) s.text:SetTextColor(T.dim[1], T.dim[2], T.dim[3]); GameTooltip:Hide() end)
     slimBtn:SetScript("OnClick", function() db.slim = true; GameTooltip:Hide(); Crates.Refresh() end)
+    f.slimBtn, f.closeBtn = slimBtn, close
 
     local slim = CreateFrame("Button", nil, f)
     slim:SetAllPoints()

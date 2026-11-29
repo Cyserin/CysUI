@@ -146,7 +146,7 @@ CUI:RegisterPage("Frame Combat Text", function(page)
     Check("On your player frame (hits on you)", "player")
     Check("On the target frame (hits on your target)", "target")
     Check("Show heals", "heals")
-    Check("Show Miss, Dodge, Parry, Block and the like", "misses")
+    Check("Show Miss, Dodge, Parry, Block and the like on the frames", "misses")
     y = y - 4
     W.Stepper(page, "Text size", function() return db.size end, function(v) db.size = v end, 10, 48, 1):SetPoint("TOPLEFT", 4, y)
     y = y - 28
