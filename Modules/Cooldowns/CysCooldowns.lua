@@ -872,14 +872,17 @@ local function Compose()
 end
 
 -- after an edit on the settings page: the bar's list is the new truth. Spells saved for this bar that the game
--- is not tracking right now (unlearned, untracked) keep their place at the end for when they come back.
+-- is not tracking right now (unlearned, other talent spec) keep their own spot in the order, so Bloodthirst you
+-- put first as Fury is still first when you come back from Protection - not pushed to the end of the bar.
 function SaveOrder(bar)
     local key = bar.def.key
     local ids, on = {}, {}
     for _, e in ipairs(bar.list) do ids[#ids + 1] = e.base; on[e.base] = true; mine.seen[e.base] = true end
-    for _, id in ipairs(mine[key] or {}) do
-        if not on[id] and not avail[id] then ids[#ids + 1] = id end
+    local hold = {}
+    for i, id in ipairs(mine[key] or {}) do
+        if not on[id] and not avail[id] then on[id] = true; hold[#hold + 1] = { at = i, id = id } end
     end
+    for _, h in ipairs(hold) do table.insert(ids, math.min(h.at, #ids + 1), h.id) end
     mine[key] = ids
 end
 
@@ -987,17 +990,26 @@ function DropExtra(id)
 end
 
 local syncQueued, updateQueued
+local pageRefresh -- the settings page's redraw, while it is open
 local function SyncOwn()
     syncQueued = false
     if not ownActive then return end
     for _, bar in ipairs(ownBars) do pcall(ReadRow, bar) end
     Compose()
     LayoutOwn()
+    if pageRefresh then pcall(pageRefresh) end
 end
 local function QueueSync()
     if syncQueued or not ownActive then return end
     syncQueued = true
     C_Timer.After(0, SyncOwn) -- after the game has finished filling its rows
+end
+-- a talent swap: the game updates which spells you know (and its own rows) a moment after the swap events,
+-- so look again now and twice more shortly after
+local function SwapSync()
+    QueueSync()
+    C_Timer.After(0.5, QueueSync)
+    C_Timer.After(2, QueueSync)
 end
 local function QueueUpdate()
     if updateQueued or not ownActive then return end
@@ -1099,7 +1111,9 @@ local function StartOwn()
     for _, event in ipairs({ "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_CHARGES", "SPELL_UPDATE_USABLE", "PLAYER_REGEN_ENABLED",
         "PLAYER_REGEN_DISABLED", "UPDATE_SHAPESHIFT_FORM", "UPDATE_SHAPESHIFT_FORMS", "SPELLS_CHANGED", "PLAYER_ENTERING_WORLD",
         "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED", "COOLDOWN_VIEWER_DATA_LOADED", "SPELL_RANGE_CHECK_UPDATE", "PLAYER_TARGET_CHANGED",
-        "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED" }) do
+        "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED",
+        "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE", "CHARACTER_POINTS_CHANGED", "TRAIT_CONFIG_UPDATED",
+        "PLAYER_SPECIALIZATION_CHANGED", "LEARNED_SPELL_IN_TAB" }) do
         pcall(oe.RegisterEvent, oe, event)
     end
     oe:SetScript("OnEvent", function(_, event, spellID, inRange, checksRange)
@@ -1123,6 +1137,9 @@ local function StartOwn()
         elseif event == "SPELL_UPDATE_COOLDOWN" or event == "SPELL_UPDATE_CHARGES" or event == "SPELL_UPDATE_USABLE"
             or event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED" then
             QueueUpdate()
+        elseif event == "ACTIVE_TALENT_GROUP_CHANGED" or event == "PLAYER_TALENT_UPDATE" or event == "CHARACTER_POINTS_CHANGED"
+            or event == "TRAIT_CONFIG_UPDATED" or event == "PLAYER_SPECIALIZATION_CHANGED" or event == "LEARNED_SPELL_IN_TAB" then
+            SwapSync()
         elseif event == "UPDATE_SHAPESHIFT_FORM" or event == "UPDATE_SHAPESHIFT_FORMS" then
             LayoutOwn() -- our own frames: free to re-arrange in combat
         else
@@ -1967,6 +1984,8 @@ CUI:RegisterPage("Cooldown Manager", function(page)
         Place(-(yy - editorTop))
     end
     page.RefreshStances = Refresh
+    -- redraw while the page is open when your spells change (talent swap): no reload needed to see them
+    pageRefresh = function() if page:IsVisible() then Refresh() end end
     page:HookScript("OnHide", function() CloseMenu(); held = nil; driver:SetScript("OnUpdate", nil) end)
 
     y = 0 -- from here on everything sits in the body frame under the editor

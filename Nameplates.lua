@@ -408,8 +408,9 @@ function NP:ApplySize(p)
         p.name:SetJustifyH("CENTER")
         p.level:Hide()
     else
+        -- the name runs right up to the level text (however wide it is), so it only cuts off when it truly has to
         p.name:SetPoint("BOTTOMLEFT", p, "TOPLEFT", 0, 3)
-        p.name:SetWidth(max(db.width - 28, 30))
+        p.name:SetPoint("BOTTOMRIGHT", p.level, "BOTTOMLEFT", -4, 0)
         p.name:SetJustifyH("LEFT")
         p.level:Show()
     end
@@ -503,6 +504,27 @@ local function CreatePlate(base)
         self.cysSkipAuras = nil
     end)
     return p
+end
+
+-- Long names: shorten the leading words to initials until the name fits ("Wormwing Fledgling" -> "W. Fledgling").
+-- Locked (secret) names on WoW Forever can't be measured or edited, so those just cut off as before.
+local function TextWidth(fs)
+    if fs.GetUnboundedStringWidth then return fs:GetUnboundedStringWidth() end
+    return fs:GetStringWidth()
+end
+local function FitName(fs, name, avail)
+    fs:SetText(name)
+    if avail <= 0 or TextWidth(fs) <= avail then return name end
+    local words = {}
+    for w in name:gmatch("%S+") do words[#words + 1] = w end
+    for i = 1, #words - 1 do
+        local first = words[i]:match("^[%z\1-\127\194-\244][\128-\191]*")
+        if first and #words[i] > #first + 1 then words[i] = first .. "." end
+        local short = table.concat(words, " ")
+        fs:SetText(short)
+        if TextWidth(fs) <= avail then return short end
+    end
+    return table.concat(words, " ")
 end
 
 -- Returns an RGB color table for unit level difficulty relative to the player
@@ -610,6 +632,10 @@ function NP:Update(p)
             if cls == "rare" or cls == "rareelite" then lt = "|cFFC0C8D8Rare|r " .. lt end
         end
         p.level:SetText(lt)
+    end
+    if name and name ~= "" and db.longNames ~= "cut" then
+        local avail = split and (db.width - 4 - TextWidth(p.level)) or 156
+        name = FitName(p.name, name, avail)
     end
     if name and db.showLevel and not split then
         local level = UnitLevel(unit)
@@ -1095,7 +1121,9 @@ CUI:RegisterPage("Nameplates", function(page)
         { { "percent", "Percent" }, { "value", "Value" }, { "both", "Both" }, { "none", "None" } }, "percent")
     local nrow = Choices(hrow, "Name and level above the bar", "nameStyle",
         { { "split", "Name | Level" }, { "center", "Centered" } }, "split")
-    local frow = Choices(nrow, "Friendly NPC plates", "friendlyNPCs",
+    local lrow = Choices(nrow, "Long names", "longNames",
+        { { "short", "Shorten" }, { "cut", "Cut off" } }, "short")
+    local frow = Choices(lrow, "Friendly NPC plates", "friendlyNPCs",
         { { "game", "Game setting" }, { "off", "Always off" }, { "on", "Always on" } }, "game")
 
     local w = W.Stepper(page, "Plate width", function() return db.width end,

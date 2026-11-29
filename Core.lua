@@ -540,9 +540,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.38",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.39",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.39", date = "2026-11-28",
+              improved = {
+                  "Nameplates: long names no longer cut off early. The name now uses all the room up to the level, and names that still don't fit are shortened (Wormwing Fledgling -> W. Fledgling). Pick Shorten or Cut off under Long names on the Nameplates page.",
+              },
+            },
             { version = "0.58.38", date = "2026-11-28",
               improved = {
                   "Bags: Sort now tidies the reagent bag too, putting like reagents together (cloth with cloth, ore with ore, herbs with herbs), full stacks first.",
