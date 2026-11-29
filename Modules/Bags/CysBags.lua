@@ -788,6 +788,20 @@ local function GetSectionHeader(key)
     return h
 end
 
+-- small dim label for one set inside All Slots' Armory Sets block (no rule line; kept with the headers so
+-- Layout hides it with them)
+local SUB_H = 16
+local function GetSubHeader(key)
+    local h = sectionHeaders[key]
+    if h then return h end
+    h = CreateFrame("Frame", nil, content)
+    h:SetSize(CONTENT_W, SUB_H)
+    h.label = CreateText(h, 10, C.accent) -- the gold active-category color, so set names stand out
+    h.label:SetPoint("LEFT", 4, 0)
+    sectionHeaders[key] = h
+    return h
+end
+
 --------------------------------------------------------------------------------
 -- Collect / Layout / Refresh
 --------------------------------------------------------------------------------
@@ -840,6 +854,7 @@ function CysBags:Collect()
                     e.ilvl = GearLevel(link, itemID)
                     
                     local category = (bag == KEYRING and "KEYRING") or (bag > LAST_NORMAL_BAG and "REAGENT") or ResolveCategory(e)
+                    e.category = category -- All Slots uses this to lift set pieces into a block of their own
                     if not lists[category] then lists[category] = {} end
                     lists[category][#lists[category] + 1] = e
                     -- new since the bags were last closed: also listed under New Items (pinned ones stay pinned)
@@ -1011,12 +1026,84 @@ function CysBags:Layout()
     -- All Slots: every real slot in bag order, empty ones included
     if filter == "SLOTS" then
         local i, extra = 0, 0
+        -- start a new headed block on a fresh row (with no slots above it, the header sits at the very top)
+        local function BlockHeader(key, text)
+            local top
+            if i > 0 then
+                i = ceil(i / COLS) * COLS
+                top = (i / COLS) * STEP + extra - SLOT_GAP + SECTION_GAP
+                extra = extra - SLOT_GAP + SECTION_GAP + SECTION_H + 6
+            else
+                top = 0
+                extra = extra + SECTION_H + 6
+            end
+            local h = GetSectionHeader(key)
+            h:ClearAllPoints()
+            h:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -top)
+            h.label:SetText(text)
+            h:Show()
+        end
+        local function PlaceSlot(bag, slot, e)
+            i = i + 1
+            local btn = GetItemButton(bag, slot)
+            btn:ClearAllPoints()
+            btn:SetPoint("TOPLEFT", content, "TOPLEFT", ((i - 1) % COLS) * STEP, -(floor((i - 1) / COLS) * STEP + extra))
+            if e then UpdateButton(btn, e) else UpdateEmptyButton(btn) end
+            btn:Show()
+            activeButtons[#activeButtons + 1] = btn
+        end
+        -- pieces of a saved Armory / Equipment Manager set come out of the ordinary slots and get an
+        -- "Armory Sets" block of their own, under the ordinary slots and above the reagent bag and keyring
+        local setSlots, setsDone = {}, false
+        local function IsSetEntry(e)
+            local c = e and e.category
+            return c == "SETS" or (type(c) == "string" and c:find("^SET_") ~= nil)
+        end
+        local function SetsBlock()
+            if setsDone then return end
+            setsDone = true
+            if #setSlots == 0 then return end
+            sort(setSlots, function(a, b)
+                local ta, tb = CATEGORY_TITLE[a.category] or a.category, CATEGORY_TITLE[b.category] or b.category
+                if ta ~= tb then return ta < tb end
+                return SortEntries(a, b)
+            end)
+            BlockHeader("SETS_SLOTS", format("%s |cff777777%d|r", CATEGORY_TITLE["SETS"] or "Armory Sets", #setSlots))
+            -- one small label per set ("Fury 6"), each set starting on a row of its own
+            local groups = {}
+            for _, e in ipairs(setSlots) do
+                local g = groups[#groups]
+                if not g or g.key ~= e.category then
+                    g = { key = e.category, items = {} }
+                    groups[#groups + 1] = g
+                end
+                g.items[#g.items + 1] = e
+            end
+            for gi, g in ipairs(groups) do
+                i = ceil(i / COLS) * COLS
+                local top = (i / COLS) * STEP + extra
+                if gi > 1 then -- a little air under the previous set's last row
+                    top = top - SLOT_GAP + 4
+                    extra = extra - SLOT_GAP + 4
+                end
+                local name = g.key == "SETS" and "Other"
+                    or ((CATEGORY_TITLE[g.key] or g.key):gsub("^%a+: ", ""):gsub("^SET_", ""))
+                local h = GetSubHeader("SETSUB_" .. gi)
+                h:ClearAllPoints()
+                h:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -top)
+                h.label:SetText(format("%s |cff888888%d|r", name, #g.items))
+                h:Show()
+                extra = extra + SUB_H
+                for _, e in ipairs(g.items) do PlaceSlot(e.bag, e.slot, e) end
+            end
+        end
         for _, bag in ipairs(BAG_LIST) do
             if not self.bagFilter or self.bagFilter == bag then
                 local entries = slotEntries[bag]
                 local slots = GetNumSlots(bag) or 0
                 -- the reagent bag's and the keyring's slots get a block of their own under the ordinary ones
                 local special = bag == KEYRING or bag > LAST_NORMAL_BAG
+                if special then SetsBlock() end
                 local used, last = 0, 0
                 if special then
                     for s = 1, slots do if entries and entries[s] then used = used + 1; last = s end end
@@ -1025,27 +1112,20 @@ function CysBags:Layout()
                 local shown = slots
                 if bag == KEYRING then shown = min(slots, ceil((last + 1) / COLS) * COLS) end
                 if special and slots > 0 and i > 0 then
-                    i = ceil(i / COLS) * COLS
-                    local top = (i / COLS) * STEP + extra - SLOT_GAP + SECTION_GAP
-                    local h = GetSectionHeader(bag == KEYRING and "KEYRING_SLOTS" or "REAGENT_SLOTS")
-                    h:ClearAllPoints()
-                    h:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -top)
-                    h.label:SetText(format("%s |cff777777%d / %d|r", bag == KEYRING and "Keyring" or "Reagent Bag", used, slots))
-                    h:Show()
-                    extra = extra - SLOT_GAP + SECTION_GAP + SECTION_H + 6
+                    BlockHeader(bag == KEYRING and "KEYRING_SLOTS" or "REAGENT_SLOTS",
+                        format("%s |cff777777%d / %d|r", bag == KEYRING and "Keyring" or "Reagent Bag", used, slots))
                 end
                 for slot = 1, shown do
-                    i = i + 1
-                    local btn = GetItemButton(bag, slot)
-                    btn:ClearAllPoints()
-                    btn:SetPoint("TOPLEFT", content, "TOPLEFT", ((i - 1) % COLS) * STEP, -(floor((i - 1) / COLS) * STEP + extra))
                     local e = entries and entries[slot]
-                    if e then UpdateButton(btn, e) else UpdateEmptyButton(btn) end
-                    btn:Show()
-                    activeButtons[#activeButtons + 1] = btn
+                    if not special and IsSetEntry(e) then
+                        setSlots[#setSlots + 1] = e
+                    else
+                        PlaceSlot(bag, slot, e)
+                    end
                 end
             end
         end
+        SetsBlock() -- no reagent bag or keyring shown: the sets go last
         any = i > 0
         y = ceil(i / COLS) * STEP + extra - SLOT_GAP + SECTION_GAP
     end
