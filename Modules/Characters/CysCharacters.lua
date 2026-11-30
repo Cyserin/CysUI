@@ -61,13 +61,15 @@ local function NormRealm(realm)
     return ((realm or ""):gsub("[%s%-']", ""))
 end
 
+-- characters are keyed by name alone: the server reports its realm under more than one name, which
+-- used to save the same character twice ("Cys" and "Cys-CAMWOW US2 Realm...")
 local function MyKey()
     local realm = (GetRealmName and GetRealmName()) or ""
     if realm == "" then realm = (GetNormalizedRealmName and GetNormalizedRealmName()) or "?" end
-    return (UnitName("player") or "?") .. "-" .. NormRealm(realm), realm
+    return (UnitName("player") or "?"), realm
 end
 
--- one entry per character: older versions could save the same character under two realm spellings.
+-- one entry per character name: older versions saved the same character under each realm spelling.
 -- Keep the higher level, then the newer save.
 local function Better(a, b)
     if (a.level or 0) ~= (b.level or 0) then return (a.level or 0) > (b.level or 0) end
@@ -78,7 +80,7 @@ local function MergeStore(store)
     local merged = {}
     for _, c in pairs(store) do
         if c.name then
-            local key = c.name .. "-" .. NormRealm(c.realm)
+            local key = c.name
             if not merged[key] or Better(c, merged[key]) then merged[key] = c end
         end
     end
@@ -257,9 +259,8 @@ end
 
 local function ClassName(c, myRealm)
     local r, g, b = ClassColor(c.class)
-    local realm = (c.realm and myRealm and NormRealm(c.realm) ~= NormRealm(myRealm)) and ("-" .. c.realm) or ""
-    return format("|cFF%02X%02X%02X%s%s|r", floor(r * 255 + 0.5), floor(g * 255 + 0.5), floor(b * 255 + 0.5),
-        c.name or "?", realm)
+    return format("|cFF%02X%02X%02X%s|r", floor(r * 255 + 0.5), floor(g * 255 + 0.5), floor(b * 255 + 0.5),
+        c.name or "?")
 end
 
 local function NameText(c, myRealm, resting)
@@ -383,7 +384,7 @@ Chars.Refresh = Paint
 local function TooltipCharacter(self, e)
     local c = e.c
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine(c.name .. (c.realm and (" - " .. c.realm) or ""), ClassColor(c.class))
+    GameTooltip:AddLine(c.name or "?", ClassColor(c.class))
     GameTooltip:AddDoubleLine("Level", tostring(c.level or "?"), 0.8, 0.8, 0.8, 1, 1, 1)
     if self.view == "gold" then
         GameTooltip:AddDoubleLine("Gold", MoneyText(e.money), 0.8, 0.8, 0.8, 1, 1, 1)
@@ -406,7 +407,7 @@ end
 local function TooltipCurrency(self, e)
     local c = e.c
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine(c.name .. (c.realm and (" - " .. c.realm) or ""), ClassColor(c.class))
+    GameTooltip:AddLine(c.name or "?", ClassColor(c.class))
     for _, it in ipairs(e.items) do
         GameTooltip:AddDoubleLine(CurrencyIcon(it.info) .. CurrencyName(it.info), Commas(it.q), 1, 1, 1, 1, 1, 1)
     end

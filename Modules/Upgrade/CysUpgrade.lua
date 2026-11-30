@@ -625,7 +625,7 @@ CysUpgrade.IsItemValidForClass = IsItemValidForClass
 
 local SLOT_MAP = {
     INVTYPE_HEAD              = 1,
-    INVTYPE_NECK              = 6,
+    INVTYPE_NECK              = 2,
     INVTYPE_SHOULDER          = 3,
     INVTYPE_BODY              = 4,
     INVTYPE_CHEST             = 5,
@@ -646,6 +646,8 @@ local SLOT_MAP = {
     INVTYPE_HOLDABLE          = 17,
     INVTYPE_RANGED            = 18,
     INVTYPE_RELIC             = 18,
+    INVTYPE_RANGEDRIGHT       = 18,
+    INVTYPE_THROWN            = 18,
 }
 
 GetTargetSlotAndEquipped = function(itemLink, profileWeights)

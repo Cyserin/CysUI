@@ -885,6 +885,14 @@ local function OpenMenu(row, e)
         menu:SetSize(140, 10)
         W.Texture(menu, "BACKGROUND", T.bg):SetAllPoints()
         W.Border(menu, 1, T.border, "BORDER")
+        menu.title = W.Text(menu, 12, T.accent)
+        menu.title:SetPoint("TOPLEFT", 10, -8)
+        menu.title:SetWidth(120)
+        menu.title:SetWordWrap(false)
+        menu.rule = W.Texture(menu, "ARTWORK", T.line)
+        menu.rule:SetHeight(1)
+        menu.rule:SetPoint("TOPLEFT", 6, -25)
+        menu.rule:SetPoint("TOPRIGHT", -6, -25)
         menu.items = {}
         local function Item(label, fn)
             local b = W.Button(menu, 130, 22, label)
@@ -904,17 +912,25 @@ local function OpenMenu(row, e)
     end
     menu.entry = e
     menu.remove.armed = false
-    menu.remove:SetLabel("Remove")
-    local show = { menu.whisper, menu.invite, menu.remove }
-    if e.kind == "ignore" then show = { menu.remove }
-    elseif e.kind == "who" or e.kind == "guild" then show = { menu.whisper, menu.invite, menu.addfriend } end
+    menu.remove:SetLabel(e.kind == "ignore" and "Unignore" or "Remove")
+    local show = {}
+    if e.kind == "ignore" then
+        show[1] = menu.remove
+    else
+        if e.online then show[#show + 1] = menu.whisper end
+        if e.online and e.sameGame and e.char then show[#show + 1] = menu.invite end
+        show[#show + 1] = (e.kind == "who" or e.kind == "guild") and menu.addfriend or menu.remove
+    end
+    local title = e.char or e.name or ""
+    if e.kind == "guild" or e.kind == "who" then title = Ambiguate(title, "guild") end
+    menu.title:SetText(title)
     for _, b in ipairs(menu.items) do b:Hide() end
     for i, b in ipairs(show) do
         b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", 5, -5 - (i - 1) * 24)
+        b:SetPoint("TOPLEFT", 5, -30 - (i - 1) * 24)
         b:Show()
     end
-    menu:SetHeight(10 + #show * 24)
+    menu:SetHeight(35 + #show * 24)
     menu:ClearAllPoints()
     local x, y = GetCursorPosition()
     local s = UIParent:GetEffectiveScale()
@@ -1139,7 +1155,6 @@ local function MakeRow(i)
 
     r:SetScript("OnEnter", function(s)
         s.hl:Show()
-        ShowActs(s)
         local e = s.entry
         if e and e.kind == "motd" and GameTooltip then
             GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
@@ -1161,7 +1176,6 @@ local function MakeRow(i)
     end)
     r:SetScript("OnLeave", function(s)
         if GameTooltip and GameTooltip:GetOwner() == s then GameTooltip:Hide() end
-        if s:IsMouseOver() then return end -- moved onto one of its own hover buttons
         s.hl:Hide()
         HideActs(s)
     end)
@@ -1800,7 +1814,7 @@ CUI:RegisterPage("Friends", function(page)
     local note = W.Notes(page, 4, -122, width, "", {
             "Guild invite shows on players who are not in a guild, and only if your rank can invite.",
             { "/cfriends", "opens the window any time; drag its title to move it, the corner grip to resize it." },
-            "Point at someone for Whisper / Invite / more buttons; double-click a name to whisper, right-click for the menu.",
+            "Right-click someone for Whisper / Invite / Remove; double-click a name to whisper.",
             "Row size (Comfortable or Compact) is the dropdown next to the search box.",
             "Your status (Online / Away / Busy) and Battle.net broadcast are at the top of the window.",
             "The Who tab searches players (name, level range, class or zone) when you press Enter.",
