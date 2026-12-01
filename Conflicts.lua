@@ -50,6 +50,8 @@ local LIST = {
     { addon = "TipTac",             label = "TipTac",             match = "^TipTac", modules = { "tooltip" } },
     { addon = "TitanClassic",       label = "Titan Panel",        match = "^Titan", modules = { "infobar" } },
     { addon = "Consumable-Connoisseur", label = "Connoisseur & Restocker", modules = { "consumables" } },
+    -- Questie's own quest tracker overlaps Cys's Quest Tracker; "Cys's" switches off Questie, QuestieDB and QuestieTrace
+    { addon = "Questie",            label = "Questie",            match = "^Questie", modules = { "questlist" } },
     -- overlaps one button, not a whole module: "theirs" just hides the bag's Junk button
     { addon = "DropTheCheapestThing", label = "Drop The Cheapest Thing", modules = {},
       feature = "the Junk button in Cys's Bags (destroys the cheapest grey item)" },
