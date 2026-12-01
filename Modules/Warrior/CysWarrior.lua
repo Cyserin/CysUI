@@ -161,7 +161,7 @@ end
 --------------------------------------------------------------------------------
 local Plain = CysUICompat.Plain
 local OP_DEFAULTS = { op = true, opBattle = true, opDefensive = false, opBerserker = true,
-    opText = true, opSound = "warning", opCombatOnly = false, opSize = 44 }
+    opText = true, opSound = "warning", opCombatOnly = false, opSize = 44, opWhere = "plate", opPlateSize = 26 }
 for k, v in pairs(OP_DEFAULTS) do if db[k] == nil then db[k] = v end end
 
 local OP_RANKS = { 11585, 11584, 7887, 7384 } -- highest first
@@ -265,6 +265,77 @@ end
 ApplyOpSize()
 CUI:RegisterMovable(op, "warriorop", "Overpower Alert", { point = "CENTER", x = 0, y = 150 })
 
+-- the same icon on the nameplate of the mob that dodged: Overpower only hits that mob.
+-- Sits right of the health bar so it never covers the debuff row or the name.
+local mark = CreateFrame("Frame", "CysWarriorOverpowerPlate", UIParent)
+mark:Hide()
+mark.bg = W.Texture(mark, "BACKGROUND", { 0, 0, 0, 0.85 })
+mark.bg:SetAllPoints()
+mark.tex = mark:CreateTexture(nil, "ARTWORK")
+mark.tex:SetPoint("TOPLEFT", 1, -1)
+mark.tex:SetPoint("BOTTOMRIGHT", -1, 1)
+mark.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+mark.tex:SetTexture(icon.tex:GetTexture())
+W.Border(mark, 1, T.border, "OVERLAY")
+mark.swipe = CreateFrame("Cooldown", nil, mark, "CooldownFrameTemplate")
+mark.swipe:SetPoint("TOPLEFT", 1, -1)
+mark.swipe:SetPoint("BOTTOMRIGHT", -1, 1)
+mark.swipe:SetReverse(true)
+mark.swipe:SetDrawEdge(false)
+if mark.swipe.SetHideCountdownNumbers then mark.swipe:SetHideCountdownNumbers(true) end
+local markHolder = CreateFrame("Frame", nil, mark)
+markHolder:SetAllPoints()
+markHolder:SetFrameLevel(mark.swipe:GetFrameLevel() + 2)
+mark.time = markHolder:CreateFontString(nil, "OVERLAY")
+mark.time:SetPoint("CENTER")
+mark.time:SetTextColor(1, 1, 1)
+
+local function ApplyMarkSize()
+    local s = db.opPlateSize or 26
+    mark:SetSize(s, s)
+    mark.time:SetFont(CysUICompat.Font(), CysUICompat.FontSize(max(9, floor(s * 0.45))), "OUTLINE")
+end
+ApplyMarkSize()
+
+local markUnit, markBase        -- nameplate token of the mob that dodged, and the plate it's on now
+local targetDodgeAt = -math.huge
+local plateDodgeUnit, plateDodgeAt = nil, -math.huge
+
+local function PlateFor(unit)
+    if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return nil end
+    local ok, base = pcall(C_NamePlate.GetNamePlateForUnit, unit)
+    if not ok or not base then return nil end
+    return base.namePlateUnitToken or (base.UnitFrame and base.UnitFrame.unit), base
+end
+
+-- your target if it just dodged (or nothing else did), else the other mob that just dodged (Cleave, Whirlwind)
+local function PickMark()
+    local now = GetTime()
+    if now - targetDodgeAt <= 1 or now - plateDodgeAt > 1 then
+        local u = PlateFor("target")
+        if u then return u end
+    end
+    if now - plateDodgeAt <= 1 and plateDodgeUnit and PlateFor(plateDodgeUnit) then return plateDodgeUnit end
+end
+
+-- put the icon on the mob's plate; false when that plate isn't on screen
+local function PlaceMark()
+    if not markUnit then mark:Hide() return false end
+    local _, base = PlateFor(markUnit)
+    if not base then mark:Hide() return false end
+    if base ~= markBase then
+        markBase = base
+        local np = CUI.Nameplates and CUI.Nameplates.plates and CUI.Nameplates.plates[base]
+        local bar = (np and np:IsShown() and np.health) or (base.UnitFrame and base.UnitFrame.healthBar) or base
+        pcall(mark.SetParent, mark, base) -- hides with the plate when the mob goes off screen
+        mark:SetFrameLevel((base:GetFrameLevel() or 0) + 30)
+        mark:ClearAllPoints()
+        mark:SetPoint("LEFT", bar, "RIGHT", 4, 0)
+    end
+    mark:Show()
+    return true
+end
+
 local opUntil, opStart, opSounded = 0, 0, false
 local combo = 0
 local lastHiddenCombo, lastTargetDodge = -math.huge, -math.huge
@@ -276,11 +347,15 @@ local function OpenWindow()
     if now >= opUntil then opSounded = false end -- a fresh opening, not one being extended
     opStart, opUntil = now, now + OP_WINDOW
     icon.swipe:SetCooldown(opStart, OP_WINDOW)
+    markUnit = PickMark() or markUnit
+    markBase = nil
+    mark.swipe:SetCooldown(opStart, OP_WINDOW)
     UpdateOp()
 end
 
 local function CloseWindow()
     opUntil = 0
+    markUnit, markBase = nil, nil
     UpdateOp()
 end
 
@@ -300,6 +375,7 @@ end
 
 local function OnTargetDodge()
     lastTargetDodge = GetTime()
+    targetDodgeAt = lastTargetDodge
     if ReadCombo() == nil and GetTime() - lastHiddenCombo <= 1 then OpenWindow() end
 end
 
@@ -317,10 +393,16 @@ function UpdateOp()
     local show = db.op and id and now < opUntil and stance and db[STANCE_KEY[stance]]
         and not UnitIsDeadOrGhost("player")
         and (not db.opCombatOnly or (InCombatLockdown and InCombatLockdown()))
-    if not show then op:Hide() return end
+    if not show then op:Hide(); mark:Hide() return end
     local cd = OpOnCooldown(id)
     icon.tex:SetDesaturated(cd)
     icon.tex:SetAlpha(cd and 0.6 or 1)
+    mark.tex:SetDesaturated(cd)
+    mark.tex:SetAlpha(cd and 0.6 or 1)
+    local where = db.opWhere or "plate"
+    local onPlate = where ~= "center" and PlaceMark()
+    if where == "center" then mark:Hide() end
+    icon:SetShown(where ~= "plate" or not onPlate) -- no plate on screen: the middle icon stands in
     op.text:SetShown(db.opText and true or false)
     op.text:SetText(stance == "battle" and "OVERPOWER" or "OVERPOWER  >  Battle Stance")
     if not op:IsShown() then
@@ -339,7 +421,12 @@ op:SetScript("OnUpdate", function(_, elapsed)
     acc = 0
     local left = opUntil - GetTime()
     if left <= 0 then CloseWindow() return end
-    icon.time:SetText(left >= 1 and tostring(floor(left + 0.5)) or string.format("%.1f", left))
+    local t = left >= 1 and tostring(floor(left + 0.5)) or string.format("%.1f", left)
+    icon.time:SetText(t)
+    if markUnit then
+        if (db.opWhere or "plate") ~= "center" and (not mark:IsShown() or markBase == nil) then UpdateOp() end
+        mark.time:SetText(t)
+    end
 end)
 
 local opEv = CreateFrame("Frame")
@@ -350,14 +437,24 @@ for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "UPDATE_SHAPESHI
 end
 pcall(opEv.RegisterUnitEvent, opEv, "UNIT_POWER_UPDATE", "player")
 pcall(opEv.RegisterUnitEvent, opEv, "UNIT_POWER_FREQUENT", "player")
-pcall(opEv.RegisterUnitEvent, opEv, "UNIT_COMBAT", "target")
+pcall(opEv.RegisterEvent, opEv, "UNIT_COMBAT") -- target and every nameplate: which mob dodged
+pcall(opEv.RegisterEvent, opEv, "NAME_PLATE_UNIT_REMOVED")
 opEv:SetScript("OnEvent", function(_, event, unit, arg2)
     if event == "UNIT_POWER_UPDATE" or event == "UNIT_POWER_FREQUENT" then
         local ptype = Plain(arg2)
         if ptype == nil or ptype == "COMBO_POINTS" then OnCombo() end
         return
     elseif event == "UNIT_COMBAT" then
-        if Plain(arg2) == "DODGE" then OnTargetDodge() end
+        if Plain(arg2) ~= "DODGE" then return end
+        if unit == "target" then
+            OnTargetDodge()
+        elseif type(unit) == "string" and unit:find("^nameplate") then
+            plateDodgeUnit, plateDodgeAt = unit, GetTime()
+        end
+        return
+    elseif event == "NAME_PLATE_UNIT_REMOVED" then
+        -- off screen or dead: the game may hand that plate to another mob, so let go (the middle icon takes over)
+        if unit == markUnit then markUnit, markBase = nil, nil; mark:Hide(); UpdateOp() end
         return
     elseif event == "SPELL_UPDATE_USABLE" or event == "ACTIONBAR_UPDATE_USABLE" or event == "UPDATE_SHAPESHIFT_FORM" then
         CheckUsable()
@@ -367,7 +464,7 @@ opEv:SetScript("OnEvent", function(_, event, unit, arg2)
     UpdateOp()
 end)
 
-CUI.OverpowerRefresh = function() ApplyOpSize(); UpdateOp() end
+CUI.OverpowerRefresh = function() ApplyOpSize(); ApplyMarkSize(); UpdateOp() end
 CUI.OverpowerTest = function() OpenWindow() end
 
 -- /cui overpower: what the alert can see right now
@@ -551,6 +648,7 @@ CUI:RegisterPage("Overpower", function(page)
         { "Battle Stance", "it says \"OVERPOWER\", so cast it." },
         { "Berserker / Defensive", "it says \"OVERPOWER > Battle Stance\", so swap and cast it." },
         { "Greyed icon", "Overpower is still on its own cooldown." },
+        { "Nameplate", "the icon sits on the mob that dodged, the only one you can Overpower." },
     })
     y = y - (notes:GetHeight() or 80) - 12
 
@@ -581,6 +679,19 @@ CUI:RegisterPage("Overpower", function(page)
     y = y - 32
     W.Stepper(page, "Icon size", function() return db.opSize end,
         function(v) db.opSize = v; Refresh() end, 28, 80, 2, " px"):SetPoint("TOPLEFT", 4, y)
+    y = y - 38
+
+    local wl = W.Text(page, 12, T.accent)
+    wl:SetPoint("TOPLEFT", 4, y - 4)
+    wl:SetText("Icon shows")
+    W.Dropdown(page, 300, {
+        { "plate", "On the mob's nameplate (text stays put)" },
+        { "both", "On the nameplate and with the text" },
+        { "center", "With the text only" },
+    }, function() return db.opWhere or "plate" end, function(v) db.opWhere = v; Refresh() end):SetPoint("TOPLEFT", 120, y)
+    y = y - 32
+    W.Stepper(page, "Nameplate icon size", function() return db.opPlateSize or 26 end,
+        function(v) db.opPlateSize = v; Refresh() end, 16, 48, 2, " px"):SetPoint("TOPLEFT", 4, y)
     y = y - 38
 
     local test = W.Button(page, 150, 22, "Test it (5 seconds)")

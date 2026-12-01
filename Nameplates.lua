@@ -563,13 +563,19 @@ end
 
 -- Long names: shorten the leading words to initials until the name fits ("Wormwing Fledgling" -> "W. Fledgling").
 -- Locked (secret) names on WoW Forever can't be measured or edited, so those just cut off as before.
+-- nil when the game locks the width (a locked name can still slip through as a plain string in combat)
 local function TextWidth(fs)
-    if fs.GetUnboundedStringWidth then return fs:GetUnboundedStringWidth() end
-    return fs:GetStringWidth()
+    local ok, w
+    if fs.GetUnboundedStringWidth then ok, w = pcall(fs.GetUnboundedStringWidth, fs)
+    else ok, w = pcall(fs.GetStringWidth, fs) end
+    if not ok or Secret(w) or type(w) ~= "number" then return nil end
+    return w
 end
 local function FitName(fs, name, avail)
     fs:SetText(name)
-    if avail <= 0 or TextWidth(fs) <= avail then return name end
+    if Secret(avail) or type(avail) ~= "number" or avail <= 0 then return name end
+    local w = TextWidth(fs)
+    if not w or w <= avail then return name end
     local words = {}
     for w in name:gmatch("%S+") do words[#words + 1] = w end
     for i = 1, #words - 1 do
@@ -577,7 +583,8 @@ local function FitName(fs, name, avail)
         if first and #words[i] > #first + 1 then words[i] = first .. "." end
         local short = table.concat(words, " ")
         fs:SetText(short)
-        if TextWidth(fs) <= avail then return short end
+        local sw = TextWidth(fs)
+        if not sw or sw <= avail then return short end
     end
     return table.concat(words, " ")
 end
@@ -702,7 +709,7 @@ function NP:Update(p)
         p.level:SetText(lt)
     end
     if name and name ~= "" and db.longNames ~= "cut" then
-        local avail = split and (db.width - 4 - TextWidth(p.level)) or 156
+        local avail = split and (db.width - 4 - (TextWidth(p.level) or 30)) or 156
         name = FitName(p.name, name, avail)
     end
     if name and db.showLevel and not split then

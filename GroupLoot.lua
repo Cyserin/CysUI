@@ -39,6 +39,145 @@ local function Part(frame, key)
     return frame[key] or (n and _G[n .. key])
 end
 
+--------------------------------------------------------------------------------
+-- Roll buttons. WoW Forever's loot box is the old Classic one: the dice pinned top-right, the coin stacked
+-- under it and the Pass X jammed beside it. Rather than fight Blizzard over where those sit, CysUI hides them
+-- and draws its own row (same RollOnLoot call Blizzard's buttons make), each with a count beside it.
+--------------------------------------------------------------------------------
+local ROLL_BUTTONS = {   -- left to right
+    { key = "need",  roll = 1, art = "Dice", label = NEED or "Need",   color = { 0.35, 1, 0.35 }, can = 6, reason = 9 },
+    { key = "greed", roll = 2, art = "Coin", label = GREED or "Greed", color = { 1, 0.82, 0 },    can = 7, reason = 10 },
+    { key = "pass",  roll = 0, art = "Pass", label = PASS or "Pass",   color = { 0.8, 0.8, 0.8 } },
+}
+local BUTTON_GAP = 24          -- room for the count beside each button
+local BUTTON_GAP_NOCOUNT = 10
+
+local stash = CreateFrame("Frame")
+stash:Hide()
+
+local function RollButtonEnter(b)
+    GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+    GameTooltip:SetText(b.info.label, b.info.color[1], b.info.color[2], b.info.color[3])
+    if b.reasonText then GameTooltip:AddLine(b.reasonText, 1, 0.25, 0.25, true) end
+    local list = GL.RollersOf and GL.RollersOf(b.owner, b.info.key)
+    if list and #list > 0 and DB().rollCounts then
+        GameTooltip:AddLine(table.concat(list, ", "), 1, 1, 1, true)
+    end
+    GameTooltip:Show()
+end
+
+local function RollButtonClick(b)
+    local f = b.owner
+    if f.cysPreview then
+        CUI:Print("|cff00aaffCysUI Preview:|r " .. b.info.label .. " clicked.")
+        return
+    end
+    if f.rollID and RollOnLoot then RollOnLoot(f.rollID, b.info.roll) end
+end
+
+-- Park every Blizzard roll button where nothing can show it. WoW Forever's box doesn't name them all the
+-- way Era's does, so besides the known names this sweeps any button on the box that isn't ours or the icon.
+local function ParkBlizzardButtons(frame)
+    if not frame or frame.cysPreview then return end
+    local function Park(b)
+        if b and b.SetParent and not b.cysOwn and b:GetParent() ~= stash then
+            b:SetParent(stash)
+        end
+    end
+    local n = frame:GetName()
+    for _, key in ipairs({ "NeedButton", "RollButton", "GreedButton", "DisenchantButton", "PassButton" }) do
+        Park(Part(frame, key))
+        if n then Park(_G[n .. key]) end
+    end
+    local icon = Part(frame, "IconFrame")
+    local function Sweep(parent, depth)
+        for _, child in ipairs({ parent:GetChildren() }) do
+            if not child.cysOwn and child ~= icon then
+                if child:IsObjectType("Button") then
+                    Park(child)
+                elseif depth < 2 and child:IsObjectType("Frame") then
+                    Sweep(child, depth + 1)
+                end
+            end
+        end
+    end
+    Sweep(frame, 1)
+end
+GL.ParkBlizzardButtons = ParkBlizzardButtons
+
+function GL.MakeRollButtons(frame)
+    if frame.cysBtns then return frame.cysBtns end
+    ParkBlizzardButtons(frame)
+    -- counts sit on a layer above the buttons so a dimmed button never dims its number
+    local top = CreateFrame("Frame", nil, frame)
+    top:SetAllPoints(frame)
+    top:SetFrameLevel(frame:GetFrameLevel() + 10)
+    top.cysOwn = true
+    frame.cysBtns = {}
+    for _, info in ipairs(ROLL_BUTTONS) do
+        local b = CreateFrame("Button", nil, frame)
+        b:SetFrameLevel(frame:GetFrameLevel() + 4)
+        b.cysOwn = true
+        local base = "Interface\\Buttons\\UI-GroupLoot-" .. info.art
+        b:SetNormalTexture(base .. "-Up")
+        b:SetPushedTexture(base .. "-Down")
+        b:SetHighlightTexture(base .. "-Highlight", "ADD")
+        b:SetMotionScriptsWhileDisabled(true)
+        b.info, b.owner = info, frame
+        b:SetScript("OnClick", RollButtonClick)
+        b:SetScript("OnEnter", RollButtonEnter)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        local fs = top:CreateFontString(nil, "OVERLAY")
+        fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "OUTLINE")
+        fs:SetPoint("BOTTOMLEFT", b, "BOTTOMRIGHT", 1, -1)
+        fs:SetJustifyH("LEFT")
+        b.cysCount = fs
+        frame.cysBtns[info.key] = b
+    end
+    return frame.cysBtns
+end
+
+function GL.LayoutRollButtons(frame)
+    local btns = GL.MakeRollButtons(frame)
+    local h = frame:GetHeight() or 46
+    local bsize = max(20, min(floor((h - 12) * 0.62), 28))
+    local gap = DB().rollCounts and BUTTON_GAP or BUTTON_GAP_NOCOUNT
+    local right = DB().rollCounts and -(8 + 16) or -8   -- leave room for Pass's own count
+    local prev
+    for i = #ROLL_BUTTONS, 1, -1 do
+        local b = btns[ROLL_BUTTONS[i].key]
+        b:ClearAllPoints()
+        b:SetSize(bsize, bsize)
+        if prev then
+            b:SetPoint("RIGHT", prev, "LEFT", -gap, 0)
+        else
+            b:SetPoint("RIGHT", frame, "RIGHT", right, 3)   -- a touch up, clear of the timer bar
+        end
+        prev = b
+    end
+end
+
+-- Which buttons this roll allows (Need on a BoP for another class is greyed, with Blizzard's reason on hover)
+function GL.RefreshRollButtons(frame)
+    if not frame or not frame.cysBtns or frame.cysPreview then return end
+    local info = frame.rollID and GetLootRollItemInfo and { pcall(GetLootRollItemInfo, frame.rollID) }
+    local ok = info and info[1]
+    for _, def in ipairs(ROLL_BUTTONS) do
+        local b = frame.cysBtns[def.key]
+        local can, reason = true, nil
+        if ok and def.can then
+            can = info[def.can + 1] and true or false
+            local r = info[def.reason + 1]
+            reason = (not can and r) and _G["LOOT_ROLL_INELIGIBLE_REASON" .. r] or nil
+        end
+        b:SetEnabled(can)
+        b:SetAlpha(can and 1 or 0.35)
+        local nt = b:GetNormalTexture()
+        if nt then nt:SetDesaturated(not can) end
+        b.reasonText = reason
+    end
+end
+
 local function LayoutRollFrame(frame)
     if not frame or not frame.cysSkinned then return end
     local w, h = frame:GetWidth(), frame:GetHeight()
@@ -60,38 +199,9 @@ local function LayoutRollFrame(frame)
         end
     end
 
-    -- buttons, right to left: Pass, Greed, Disenchant, Need
-    local bsize = max(20, min(floor((h - 12) * 0.6), 26))
-    local anchor, anchorPoint, gap = frame, "RIGHT", -6
-    local leftmost
-    for _, key in ipairs({ "PassButton", "GreedButton", "DisenchantButton", "NeedButton" }) do
-        local b = Part(frame, key)
-        if b and b.SetPoint and (b:IsShown() or key == "PassButton") then
-            b:ClearAllPoints()
-            b:SetSize(bsize, bsize)
-            b:SetPoint("RIGHT", anchor, anchorPoint, gap, leftmost and 0 or 4)
-            if not b.cysArt then
-                b.cysArt = true
-                local art = ({ PassButton = "Pass", GreedButton = "Coin", NeedButton = "Dice", DisenchantButton = "DE" })[key]
-                if art then
-                    local base = "Interface\\Buttons\\UI-GroupLoot-" .. art
-                    b:SetNormalTexture(base .. "-Up")
-                    b:SetPushedTexture(base .. "-Down")
-                    b:SetHighlightTexture(base .. "-Highlight")
-                end
-                for _, r in ipairs({ b:GetRegions() }) do
-                    if r:GetObjectType() == "Texture" and r ~= b:GetNormalTexture() and r ~= b:GetPushedTexture() and r ~= b:GetHighlightTexture() then r:SetAlpha(0) end
-                end
-            end
-            -- Blizzard offsets each button's art differently, which is what made them sit at different heights
-            for _, getter in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetHighlightTexture", "GetDisabledTexture" }) do
-                local tex = b[getter] and b[getter](b)
-                if tex then tex:ClearAllPoints(); tex:SetAllPoints(b) end
-            end
-            anchor, anchorPoint, gap = b, "LEFT", -4
-            leftmost = b
-        end
-    end
+    -- Need / Greed / Pass: our own buttons (Blizzard's are parked out of sight, see GL.MakeRollButtons)
+    GL.LayoutRollButtons(frame)
+    local leftmost = frame.cysBtns and frame.cysBtns.need
 
     local name = Part(frame, "Name")
     if name and name.SetPoint then
@@ -149,9 +259,13 @@ local rolls = {}   -- rollID -> { need = {names}, greed = {names}, de = {names},
 
 local function PatternOf(global)
     if type(global) ~= "string" then return nil end
-    local p = string.gsub(global, "([%^%$%(%)%.%[%]%*%+%-%?%%])", "%%%1")
+    -- WoW Forever's lines start with a clickable [Loot] link carrying a hidden roll number
+    -- ("|HlootHistory:%d|h[Loot]|h: %s has selected Greed for: %s"), so numbers have to match too.
+    local p = string.gsub(global, "%%%d%$", "%%")          -- "%1$s" style -> "%s"
+    p = string.gsub(p, "([%^%$%(%)%.%[%]%*%+%-%?%%])", "%%%1")
     p = string.gsub(p, "%%%%s", "(.+)")
-    return "^" .. p .. "$"
+    p = string.gsub(p, "%%%%d", "%%d+")
+    return p .. "$"
 end
 
 local ROLL_KINDS
@@ -181,36 +295,27 @@ local function RollIDForItem(link)
     end
 end
 
-local function CountText(kind, rollID)
-    local r = rolls[rollID]
-    local n = r and r[kind] and #r[kind] or 0
-    return n
+function GL.RollersOf(frame, kind)
+    if frame and frame.cysPreview then return frame.cysSample and frame.cysSample[kind] end
+    local r = frame and frame.rollID and rolls[frame.rollID]
+    return r and r[kind]
 end
 
+-- The number beside each button: grey 0 until someone picks it, then the button's colour
 local function PaintCounts(frame)
-    if not frame or not frame.rollID then return end
+    if not frame or not frame.cysBtns then return end
     local on = DB().rollCounts
-    for _, pair in ipairs({ { "NeedButton", "need" }, { "GreedButton", "greed" }, { "DisenchantButton", "de" }, { "PassButton", "pass" } }) do
-        local b = Part(frame, pair[1])
-        if b then
-            if not b.cysCount then
-                local fs = b:CreateFontString(nil, "OVERLAY")
-                fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(10), "OUTLINE")
-                fs:SetPoint("TOPRIGHT", b, "TOPRIGHT", 4, 5)
-                fs:SetTextColor(1, 0.82, 0)
-                b.cysCount = fs
-                b:HookScript("OnEnter", function(self)
-                    local f = self:GetParent()
-                    local r = f and f.rollID and rolls[f.rollID]
-                    local list = r and r[pair[2]]
-                    if list and #list > 0 and DB().rollCounts and GameTooltip:IsShown() then
-                        GameTooltip:AddLine(table.concat(list, ", "), 1, 1, 1, true)
-                        GameTooltip:Show()
-                    end
-                end)
-            end
-            local n = CountText(pair[2], frame.rollID)
-            b.cysCount:SetText((on and n > 0) and n or "")
+    for _, def in ipairs(ROLL_BUTTONS) do
+        local b = frame.cysBtns[def.key]
+        local list = GL.RollersOf(frame, def.key)
+        local n = list and #list or 0
+        if on then
+            b.cysCount:SetText(n)
+            if n > 0 then b.cysCount:SetTextColor(def.color[1], def.color[2], def.color[3])
+            else b.cysCount:SetTextColor(0.5, 0.5, 0.5) end
+            b.cysCount:Show()
+        else
+            b.cysCount:Hide()
         end
     end
 end
@@ -223,6 +328,12 @@ local function OnChatLoot(_, event, msg)
         if a then
             local name, link
             if k.self then name, link = UnitName("player"), a else name, link = a, b end
+            -- drop any "[Loot]: " style prefix, colour codes and links in front of the name
+            name = string.gsub(name, "|c%x%x%x%x%x%x%x%x", "")
+            name = string.gsub(name, "|r", "")
+            name = string.gsub(name, "|H.-|h(.-)|h", "%1")
+            name = string.gsub(name, "^.*%]:%s*", "")
+            name = string.match(name, "^%s*(.-)%s*$")
             local rollID, frame = RollIDForItem(link)
             if rollID then
                 rolls[rollID] = rolls[rollID] or {}
@@ -245,7 +356,7 @@ rollEvents:SetScript("OnEvent", function(self, event, a1)
         C_Timer.After(0.2, function()
             for i = 1, 4 do
                 local f = _G["GroupLootFrame" .. i]
-                if f and f.rollID == a1 then PaintCounts(f) end
+                if f and f.rollID == a1 then GL.RefreshRollButtons(f); PaintCounts(f) end
             end
         end)
     elseif DB().enable then
@@ -305,11 +416,23 @@ local function SkinGroupLootFrame(frame)
         icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     end
 
+    GL.MakeRollButtons(frame)
+
     frame:HookScript("OnShow", function(self)
         if GL.previewActive then GL.TogglePreview(false) end -- a real roll is here: the sample steps aside
+        -- Blizzard's OnShow puts its dialog backdrop and corner art back on every roll
+        if self.SetBackdrop then pcall(self.SetBackdrop, self, nil) end
+        local n = self:GetName()
+        for _, suffix in ipairs({ "Corner", "Decoration", "SlotTexture", "NameFrame" }) do
+            local t = n and _G[n .. suffix]
+            if t and t.SetAlpha then t:SetAlpha(0) end
+        end
         GL.ColorByQuality(self)
         LayoutRollFrame(self)
-        C_Timer.After(0, function() LayoutRollFrame(self) end) -- Blizzard fills in the buttons just after showing
+        GL.RefreshRollButtons(self)
+        PaintCounts(self)
+        ParkBlizzardButtons(self)
+        C_Timer.After(0, function() ParkBlizzardButtons(self); LayoutRollFrame(self); GL.RefreshRollButtons(self) end)
     end)
 end
 
@@ -365,37 +488,25 @@ function GL.TogglePreview(forceState)
             if self.icon then
                 self.icon:SetWidth(height - 12)
             end
+            if self.cysBtns then GL.LayoutRollButtons(self) end
         end)
 
-        -- Mock Text Label (Set to Blue/Rare item color text)
-        GL.previewFrame.text = GL.previewFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        GL.previewFrame.text:SetPoint("TOPLEFT", GL.previewFrame.icon, "TOPRIGHT", 8, -6)
-        GL.previewFrame.text:SetText("Tail Spike")
-        GL.previewFrame.text:SetTextColor(0.0, 0.44, 0.87) -- Rare Quality Blue
-        
-        -- Helper function to generate mock unsecure roll click buttons
-        local function CreateMockButton(parent, texture, size, xOffset)
-            local btn = CreateFrame("Button", nil, parent)
-            btn:SetSize(size, size)
-            btn:SetPoint("RIGHT", parent, "RIGHT", xOffset, 0)
-            
-            btn.normal = btn:CreateTexture(nil, "ARTWORK")
-            btn.normal:SetAllPoints()
-            btn.normal:SetTexture(texture)
-            
-            btn:SetScript("OnEnter", function(self) self.normal:SetVertexColor(1, 1, 1, 1) end)
-            btn:SetScript("OnLeave", function(self) self.normal:SetVertexColor(0.8, 0.8, 0.8, 0.9) end)
-            btn:SetScript("OnClick", function(self)
-                CUI:Print("|cff00aaffCysUI Preview: Click registered without errors!|r")
-            end)
-            btn.normal:SetVertexColor(0.8, 0.8, 0.8, 0.9)
-            return btn
-        end
+        -- The same roll buttons and counts a real roll gets, with made-up rollers
+        local pf = GL.previewFrame
+        pf.cysPreview = true
+        pf.cysSample = { need = { "Aelric", "Dagny" }, greed = { "Brenna", "Corvin", "Fenrick" }, pass = {} }
+        GL.MakeRollButtons(pf)
+        GL.LayoutRollButtons(pf)
 
-        -- Add standard Blizzard asset graphics for rolls
-        GL.previewFrame.passBtn  = CreateMockButton(GL.previewFrame, "Interface\\Buttons\\UI-GroupLoot-Pass-Up", 20, -8)
-        GL.previewFrame.greedBtn = CreateMockButton(GL.previewFrame, "Interface\\Buttons\\UI-GroupLoot-Coin-Up", 20, -32)
-        GL.previewFrame.needBtn  = CreateMockButton(GL.previewFrame, "Interface\\Buttons\\UI-GroupLoot-Dice-Up", 20, -56)
+        -- Mock Text Label (Set to Blue/Rare item color text)
+        pf.text = pf:CreateFontString(nil, "OVERLAY")
+        pf.text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(11), "OUTLINE")
+        pf.text:SetPoint("LEFT", pf.icon, "RIGHT", 8, 2)
+        pf.text:SetPoint("RIGHT", pf.cysBtns.need, "LEFT", -8, 0)
+        pf.text:SetJustifyH("LEFT")
+        pf.text:SetWordWrap(false)
+        pf.text:SetText("Wristguards of Renown")
+        pf.text:SetTextColor(0.0, 0.44, 0.87) -- Rare Quality Blue
 
         -- Mock Timer Bar simulation
         GL.previewFrame.timer = CreateFrame("StatusBar", nil, GL.previewFrame)
@@ -422,6 +533,8 @@ function GL.TogglePreview(forceState)
         end
         
         GL.previewFrame:Show()
+        GL.LayoutRollButtons(GL.previewFrame)
+        PaintCounts(GL.previewFrame)
         CUI:Print("|cFF00FF00Group Loot Preview: ENABLED|r")
     else
         if GL.previewFrame then
@@ -567,8 +680,13 @@ CUI:RegisterPage("Loot", function(page)
     local sc = W.Stepper(page, "Scale", function() return floor(db.scale * 100 + 0.5) end,
         function(v) db.scale = v / 100; ApplyDimensions() end, 60, 150, 5, "%")
     sc:SetPoint("TOPLEFT", 4, -378)
-    local rc = W.Checkbox(page, "Show how many people rolled Need and Greed on the buttons", function() return db.rollCounts end,
-        function(on) db.rollCounts = on; for i = 1, 4 do GL.PaintCounts(_G["GroupLootFrame" .. i]) end end)
+    local rc = W.Checkbox(page, "Show how many people picked Need, Greed and Pass beside each button", function() return db.rollCounts end,
+        function(on)
+            db.rollCounts = on
+            ApplyDimensions()   -- the buttons spread out to make room for the numbers, or close up without them
+            for i = 1, 4 do GL.PaintCounts(_G["GroupLootFrame" .. i]) end
+            if GL.previewFrame then GL.LayoutRollButtons(GL.previewFrame); GL.PaintCounts(GL.previewFrame) end
+        end)
     rc:SetPoint("TOPLEFT", 4, -412)
     page.contentHeight = 450
 end)
