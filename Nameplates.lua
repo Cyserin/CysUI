@@ -10,6 +10,7 @@
 --   * "mob is on you" coloring (DPS mode: orange when it's hitting you;
 --     Tank mode: green while you hold it, orange when it's loose)
 --   * your own debuffs on the mob (handy for DoTs), a small cast bar, raid markers
+--   * an execute mark at 20% on enemy bars for Warriors (Execute) and Paladins (Hammer of Wrath)
 --
 -- Plates are made with Blizzard's own plate frames as the parent, so they show and hide
 -- with them. If anything looks wrong, untick Nameplates under /cui > Modules and reload.
@@ -27,6 +28,42 @@ NP.plates = {} -- Blizzard plate frame -> our plate
 
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 local function DB() return CysUIDB.nameplates end
+
+-- Execute range: Warriors' Execute and Paladins' Hammer of Wrath both work under 20% health.
+-- Checked once and again whenever the spellbook changes (see Enable), not on every health tick.
+local EXECUTE_PCT = 0.2
+-- every rank, since some clients only count the highest one as known; level is the fallback (trainer levels)
+local EXECUTE_SPELLS = {
+    WARRIOR = { level = 24, ids = { 5308, 20658, 20660, 20661, 20662 } }, -- Execute
+    PALADIN = { level = 44, ids = { 24275, 24274, 24239 } },              -- Hammer of Wrath
+}
+local hasExecute = false
+local function Known(id)
+    local book = C_SpellBook and Enum and Enum.SpellBookSpellBank
+    if book and C_SpellBook.IsSpellKnown then
+        local ok, yes = pcall(C_SpellBook.IsSpellKnown, id, book.Player)
+        if ok and yes then return true end
+    end
+    if IsPlayerSpell then
+        local ok, yes = pcall(IsPlayerSpell, id)
+        if ok and yes then return true end
+    end
+    if IsSpellKnown then
+        local ok, yes = pcall(IsSpellKnown, id)
+        if ok and yes then return true end
+    end
+    return false
+end
+function NP.RefreshExecute()
+    local _, class = UnitClass("player")
+    local info = EXECUTE_SPELLS[class]
+    hasExecute = false
+    if not info then return end
+    if (UnitLevel("player") or 0) >= info.level then hasExecute = true return end
+    for _, id in ipairs(info.ids) do
+        if Known(id) then hasExecute = true return end
+    end
+end
 
 local PLATE_EVENTS = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_NAME_UPDATE", "UNIT_FACTION", "UNIT_AURA", "UNIT_TARGET",
                        "UNIT_THREAT_LIST_UPDATE", "UNIT_THREAT_SITUATION_UPDATE" }
@@ -416,6 +453,11 @@ function NP:ApplySize(p)
     end
     -- the gold side marks stand a little off the bar, as tall as the bar plus a bit
     for _, m in ipairs(p.marks) do m:SetHeight(db.height + 6) end
+    -- the execute mark sits at 20% of the health bar (the bar is the plate minus its 1 px border)
+    p.exec:ClearAllPoints()
+    local x = floor((db.width - 2) * EXECUTE_PCT + 0.5)
+    p.exec:SetPoint("TOP", p.health, "TOPLEFT", x, 0)
+    p.exec:SetPoint("BOTTOM", p.health, "BOTTOMLEFT", x, 0)
 end
 
 -- a thin gold bracket beside the plate: [ on the left, ] on the right
@@ -446,6 +488,19 @@ local function CreatePlate(base)
     p.health:SetStatusBarTexture(FLAT)
     p.health:SetPoint("TOPLEFT", 1, -1)
     p.health:SetPoint("BOTTOMRIGHT", -1, 1)
+
+    -- execute mark: a thin white line with dark edges at 20% of the bar, over the fill and under the text
+    local ex = CreateFrame("Frame", nil, p.health)
+    ex:SetFrameLevel(p.health:GetFrameLevel() + 1)
+    ex:SetWidth(4)
+    ex:SetPoint("TOP", p.health, "TOP", 0, 0)
+    ex:SetPoint("BOTTOM", p.health, "BOTTOM", 0, 0)
+    local edge = W.Texture(ex, "ARTWORK", { 0, 0, 0, 0.9 })
+    edge:SetAllPoints()
+    ex.line = W.Texture(ex, "OVERLAY", { 1, 1, 1, 0.95 })
+    ex.line:SetPoint("TOPLEFT", 1, 0); ex.line:SetPoint("BOTTOMRIGHT", -1, 0)
+    ex:Hide()
+    p.exec = ex
 
     local overlay = CreateFrame("Frame", nil, p)
     overlay:SetAllPoints(p)
@@ -603,6 +658,19 @@ function NP:Update(p)
         else p.healthText:SetText(format("%d%%", pct)) end
     else
         p.healthText:SetText("")
+    end
+
+    -- execute mark on enemies you can hit; it turns red once the mob is in range (only where its health can be read)
+    local attackable = UnitCanAttack("player", unit)
+    if Secret(attackable) then attackable = true end
+    local dead = UnitIsDeadOrGhost(unit)
+    if Secret(dead) then dead = false end
+    if hasExecute and db.executeMark ~= false and attackable and not dead then
+        local inRange = not locked and mx > 0 and cur > 0 and cur / mx <= EXECUTE_PCT
+        if inRange then p.exec.line:SetColorTexture(1, 0.25, 0.2, 1) else p.exec.line:SetColorTexture(1, 1, 1, 0.95) end
+        p.exec:Show()
+    else
+        p.exec:Hide()
     end
 
     local name = UnitName(unit)
@@ -930,6 +998,15 @@ function NP.Enable()
     -- one-time: threat coloring follows your role by itself unless you pick one
     if not DB().threatAuto then DB().threatAuto = true; DB().threat = "auto" end
     pcall(NP.RefreshRole)
+    pcall(NP.RefreshExecute)
+    -- learning Execute / Hammer of Wrath (or a respec) turns the execute mark on without a reload
+    local sb = CreateFrame("Frame")
+    for _, ev in ipairs({ "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB", "PLAYER_LEVEL_UP" }) do pcall(sb.RegisterEvent, sb, ev) end
+    sb:SetScript("OnEvent", function()
+        local was = hasExecute
+        pcall(NP.RefreshExecute)
+        if was ~= hasExecute then NP:ApplyAll() end
+    end)
     if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then
         CUI:Print("|cFFFF9F43Nameplates: this client has no nameplate API, so the module is idle.|r")
         return
@@ -1019,6 +1096,8 @@ CUI:RegisterPage("Nameplates", function(page)
     Check("Show a small cast bar", "castBar")
     if db.kickCast == nil then db.kickCast = true end
     Check("Color enemy casts by your interrupt (grey, green when ready)", "kickCast")
+    if db.executeMark == nil then db.executeMark = true end
+    Check("Execute mark at 20% on enemy bars (Warrior Execute, Paladin Hammer of Wrath)", "executeMark")
     if db.questMark == nil then db.questMark = true end
     W.Checkbox(page, "Sword beside mobs I still need for a quest (kills and drops)", function() return db.questMark end,
         function(on) db.questMark = on and true or false; NP.UpdateQuestMarks() end):SetPoint("TOPLEFT", 4, y)

@@ -540,9 +540,19 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.39",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.40",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.40", date = "2026-12-01",
+              added = {
+                  "Nameplates: an execute mark at 20% on enemy health bars for Warriors (Execute) and Paladins (Hammer of Wrath), so you can see at a glance when a mob is about to be in range. Turn it off on the Nameplates page.",
+                  "Your Characters: new Items tab. See what each character is wearing (click a character), how much it has in its bags and bank, and search every character's gear, bags and bank by item name. The bank is saved each time you open it.",
+                  "Item tooltips now list which of your characters already have that item (bags, bank or worn) - handy when you loot something for an alt. Turn it off on the Your Characters page.",
+              },
+              fixed = {
+                  "Your Characters: a character saved by an older version with the realm in its name (\"Name-CAMWOW...\") now merges into the right character instead of showing twice.",
+              },
+            },
             { version = "0.58.39", date = "2026-11-28",
               improved = {
                   "Nameplates: long names no longer cut off early. The name now uses all the room up to the level, and names that still don't fit are shortened (Wormwing Fledgling -> W. Fledgling). Pick Shorten or Cut off under Long names on the Nameplates page.",

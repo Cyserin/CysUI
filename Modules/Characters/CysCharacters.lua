@@ -41,6 +41,9 @@ local function DB()
     db.view = db.view or "rested"
     db.data = db.data or {}       -- [key] = { name, realm, class, level, money, cur = { [id] = amount }, time }
     db.curInfo = db.curInfo or {} -- [id] = { name, icon, quality }
+    db.items = db.items or {}     -- [key] = { equip, bags, bank, bankTime } (see Items below)
+    db.itemNames = db.itemNames or {} -- [itemID] = name, for searching items the game hasn't loaded yet
+    if db.tooltip == nil then db.tooltip = true end
     return db
 end
 
@@ -80,6 +83,8 @@ local function MergeStore(store)
     local merged = {}
     for _, c in pairs(store) do
         if c.name then
+            -- very old saves put the realm into the name too ("Name-CAMWOW US2..."): fold those in as well
+            c.name = c.name:match("^[^%-]+") or c.name
             local key = c.name
             if not merged[key] or Better(c, merged[key]) then merged[key] = c end
         end
@@ -143,6 +148,133 @@ end
 function Chars.Forget(key)
     RestDB().chars[key] = nil
     DB().data[key] = nil
+    DB().items[key] = nil
+end
+
+--------------------------------------------------------------------------------
+-- Items: what each character wears and holds in its bags and bank, so item tooltips can say which of
+-- your characters already has an item, and the Items tab can show an alt's gear or search everyone.
+--   items[key] = { equip = { [slot] = link }, bags = { [itemID] = count }, bank = { [itemID] = count },
+--                  bankTime = when the bank was last read }
+-- The bank can only be read while it is open, so it is saved each time you visit a banker.
+--------------------------------------------------------------------------------
+local CC = C_Container
+local GetNumSlots = (CC and CC.GetContainerNumSlots) or GetContainerNumSlots
+local LastBag = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+local bankOpen = false
+
+local function IDFromLink(link)
+    return link and tonumber(link:match("item:(%d+)"))
+end
+
+local function ItemName(id)
+    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local ok, name = pcall(get, id)
+    return ok and name or nil
+end
+
+local function SlotItem(bag, slot)
+    if CC and CC.GetContainerItemInfo then
+        local info = CC.GetContainerItemInfo(bag, slot)
+        if info then return info.itemID or IDFromLink(info.hyperlink), info.stackCount or 1 end
+        return
+    end
+    if GetContainerItemInfo then
+        local _, count, _, _, _, _, link, _, _, id = GetContainerItemInfo(bag, slot)
+        if link then return id or IDFromLink(link), count or 1 end
+    end
+end
+
+-- reads the given containers into { [itemID] = count }; also returns how many slots it could see
+local function ReadContainers(bags)
+    local out, slots = {}, 0
+    local names = DB().itemNames
+    for _, bag in ipairs(bags) do
+        local ok, n = pcall(GetNumSlots, bag)
+        n = ok and n or 0
+        slots = slots + n
+        for slot = 1, n do
+            local okI, id, count = pcall(SlotItem, bag, slot)
+            if okI and id then
+                out[id] = (out[id] or 0) + count
+                if not names[id] then names[id] = ItemName(id) end
+            end
+        end
+    end
+    return out, slots
+end
+
+local function PlayerBags()
+    local t = {}
+    for i = 0, LastBag do t[#t + 1] = i end
+    return t
+end
+
+-- Classic's bank (-1 plus the bank bags) and the rebuilt retail-style bank tabs, whichever this game has.
+-- Warband / account bank tabs are left out: they are shared, not this character's.
+local function BankBags()
+    local t, seen = {}, {}
+    local function add(id)
+        if type(id) == "number" and not seen[id] and not (id >= 0 and id <= LastBag) then
+            seen[id] = true; t[#t + 1] = id
+        end
+    end
+    add(BANK_CONTAINER or -1)
+    for i = 1, NUM_BANKBAGSLOTS or 7 do add(LastBag + i) end
+    local E = Enum and Enum.BagIndex
+    if E then
+        for k, v in pairs(E) do
+            if type(k) == "string" and (k:find("^Bank") or k:find("^CharacterBankTab")) then add(v) end
+        end
+    end
+    return t
+end
+
+function Chars.SaveItems(bank)
+    local name = UnitName("player")
+    if not name or name == UNKNOWNOBJECT then return end
+    local key = MyKey()
+    local all = DB().items
+    local rec = all[key] or {}
+    all[key] = rec
+    rec.equip = {}
+    for slot = 1, 19 do
+        local link = GetInventoryItemLink("player", slot)
+        if link then
+            rec.equip[slot] = link
+            local id = IDFromLink(link)
+            if id and not DB().itemNames[id] then DB().itemNames[id] = ItemName(id) end
+        end
+    end
+    rec.bags = ReadContainers(PlayerBags())
+    if bank and bankOpen then
+        local items, slots = ReadContainers(BankBags())
+        if slots > 0 then rec.bank = items; rec.bankTime = Now() end
+    end
+    rec.time = Now()
+end
+
+-- { { key, c, bags, bank, worn } } for every character holding the item, the one you are on first
+function Chars.Owners(id)
+    local db = DB()
+    local myKey = MyKey()
+    local out = {}
+    for key, rec in pairs(db.items) do
+        local bags = rec.bags and rec.bags[id] or 0
+        local bank = rec.bank and rec.bank[id] or 0
+        local worn = 0
+        for _, link in pairs(rec.equip or {}) do if IDFromLink(link) == id then worn = worn + 1 end end
+        if bags + bank + worn > 0 then
+            out[#out + 1] = { key = key, c = db.data[key] or RestDB().chars[key] or { name = key },
+                              bags = bags, bank = bank, worn = worn, total = bags + bank + worn, me = key == myKey }
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.me ~= b.me then return a.me end
+        if a.total ~= b.total then return a.total > b.total end
+        return (a.c.name or "") < (b.c.name or "")
+    end)
+    return out
 end
 
 -- rested XP now and seconds until it is full
@@ -222,6 +354,54 @@ function Chars.CurrencyList()
     return list
 end
 
+-- one row per character with saved items: how many pieces worn, items in bags and in the bank
+function Chars.ItemsList()
+    Chars.SaveItems(bankOpen)
+    local db = DB()
+    local myKey = MyKey()
+    local list = {}
+    for key, rec in pairs(db.items) do
+        local worn, bags, bank = 0, 0, nil
+        for _ in pairs(rec.equip or {}) do worn = worn + 1 end
+        for _, n in pairs(rec.bags or {}) do bags = bags + n end
+        if rec.bank then bank = 0; for _, n in pairs(rec.bank) do bank = bank + n end end
+        list[#list + 1] = { key = key, c = db.data[key] or RestDB().chars[key] or { name = key }, rec = rec,
+                            worn = worn, bags = bags, bank = bank, me = key == myKey }
+    end
+    table.sort(list, function(a, b)
+        local m = MeFirst(a, b); if m ~= nil then return m end
+        return (a.c.name or "") < (b.c.name or "")
+    end)
+    return list
+end
+
+-- every item any character holds whose name contains the text: { { id, name, owners, total } }
+function Chars.SearchList(text)
+    local db = DB()
+    text = text:lower()
+    local ids = {}
+    for _, rec in pairs(db.items) do
+        for id in pairs(rec.bags or {}) do ids[id] = true end
+        for id in pairs(rec.bank or {}) do ids[id] = true end
+        for _, link in pairs(rec.equip or {}) do local id = IDFromLink(link); if id then ids[id] = true end end
+    end
+    local list = {}
+    for id in pairs(ids) do
+        local name = db.itemNames[id] or ItemName(id)
+        if name then
+            db.itemNames[id] = name
+            if name:lower():find(text, 1, true) then
+                local owners = Chars.Owners(id)
+                local total = 0
+                for _, o in ipairs(owners) do total = total + o.total end
+                list[#list + 1] = { id = id, name = name, owners = owners, total = total, search = true }
+            end
+        end
+    end
+    table.sort(list, function(a, b) return a.name < b.name end)
+    return list
+end
+
 local function Commas(n)
     if BreakUpLargeNumbers then
         local ok, s = pcall(BreakUpLargeNumbers, n)
@@ -288,7 +468,10 @@ local VIEWS = {
       empty = "Log in on each character once to save its gold." },
     { key = "currency", label = "Currencies", cols = { "CHARACTER", "", "CURRENCIES" },
       empty = "None of your saved characters holds a currency yet." },
+    { key = "items", label = "Items", cols = { "CHARACTER", "", "WORN    BAGS    BANK" },
+      empty = "Log in on each character once (and visit its bank) to save its items." },
 }
+local search = "" -- Items tab search text
 local VIEW_BY_KEY = {}
 for _, v in ipairs(VIEWS) do VIEW_BY_KEY[v.key] = v end
 
@@ -309,7 +492,10 @@ end
 
 local function SetRowLayout(row, view)
     -- rested: name | bar | % | full in ;  gold: name | bar | gold ;  currency: name ............ total
-    row.bar:SetShown(view ~= "currency")
+    local items = view == "items"
+    row.bar:SetShown(view ~= "currency" and not items)
+    row.name:SetWidth(row.search and 200 or 150)
+    row.left:SetWidth(row.search and 170 or 0)
     row.pct:SetShown(view == "rested")
     row.mark:SetShown(view == "rested")
     if view == "gold" then
@@ -323,12 +509,36 @@ local function SetRowLayout(row, view)
     end
 end
 
+local function ItemIcon(id, size)
+    local get = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
+    local ok, icon = pcall(get, id)
+    if not ok or not icon then return "" end
+    return format("|T%s:%d:%d:0:0:64:64:5:59:5:59|t ", tostring(icon), size or 14, size or 14)
+end
+
+local function QualityName(id, name)
+    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local ok, _, _, q = pcall(get, id)
+    local qc = ok and q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+    if not qc then return name end
+    return format("|cFF%02X%02X%02X%s|r", floor(qc.r * 255 + 0.5), floor(qc.g * 255 + 0.5), floor(qc.b * 255 + 0.5), name)
+end
+
+local function OwnersText(owners)
+    local parts = {}
+    for _, o in ipairs(owners) do parts[#parts + 1] = format("%s %d", ClassName(o.c), o.total) end
+    return table.concat(parts, "  ")
+end
+
 local function Paint()
     if not frame or not frame:IsShown() then return end
     local view = VIEW_BY_KEY[DB().view] and DB().view or "rested"
     local def = VIEW_BY_KEY[view]
     local total, top = 0, 0
-    if view == "gold" then
+    local searching = view == "items" and search ~= ""
+    if view == "items" then
+        current = searching and Chars.SearchList(search) or Chars.ItemsList()
+    elseif view == "gold" then
         current, total, top = Chars.GoldList()
     elseif view == "currency" then
         current = Chars.CurrencyList()
@@ -340,9 +550,16 @@ local function Paint()
     for i = 1, ROWS do
         local row, e = rows[i], current[i + offset]
         if e then
-            row.entry, row.view = e, view
+            row.entry, row.view, row.search = e, view, e.search
             SetRowLayout(row, view)
-            if view == "gold" then
+            if e.search then
+                row.name:SetText(ItemIcon(e.id) .. QualityName(e.id, e.name))
+                row.left:SetText(OwnersText(e.owners))
+            elseif view == "items" then
+                row.name:SetText(NameText(e.c, myRealm))
+                row.left:SetText(format("%d      %s      %s", e.worn, Commas(e.bags),
+                    e.bank and Commas(e.bank) or "|cFF777777?|r"))
+            elseif view == "gold" then
                 row.name:SetText(NameText(e.c, myRealm))
                 row.bar:SetValue(top > 0 and e.money / top or 0)
                 row.left:SetText(MoneyText(e.money))
@@ -365,6 +582,11 @@ local function Paint()
         end
     end
     for i, h in ipairs(frame.heads) do h:SetText(def.cols[i]) end
+    if searching then frame.heads[1]:SetText("ITEM"); frame.heads[3]:SetText("WHO HAS IT") end
+    frame.searchBox:SetShown(view == "items")
+    frame.hint:SetShown(view == "items")
+    frame.hint:SetText(searching and "Shift-click an item to link it" or "Click a character to see their gear")
+    frame.foot:SetShown(view ~= "items")
     for _, tab in ipairs(frame.tabs) do tab:SetActive(tab.key == view) end
     if view == "gold" then
         frame.foot:SetText(format("Total: %s  |cFF999999on %d character%s|r", MoneyText(total), #current,
@@ -375,7 +597,7 @@ local function Paint()
         frame.foot:SetText(RESTING_ICON .. " logged out resting.   Shift + right-click a row to forget it.")
     end
     local shown = min(ROWS, #current)
-    frame.empty:SetText(def.empty)
+    frame.empty:SetText(searching and "None of your characters has an item by that name." or def.empty)
     frame.empty:SetShown(#current == 0)
     frame:SetHeight(TOP + max(1, shown) * ROW_H + 30)
 end
@@ -419,11 +641,31 @@ local function TooltipCurrency(self, e)
     GameTooltip:Show()
 end
 
+local function TooltipItems(self, e)
+    local c, rec = e.c, e.rec
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(c.name or "?", ClassColor(c.class))
+    GameTooltip:AddDoubleLine("Pieces worn", tostring(e.worn), 0.8, 0.8, 0.8, 1, 1, 1)
+    GameTooltip:AddDoubleLine("Items in bags", Commas(e.bags), 0.8, 0.8, 0.8, 1, 1, 1)
+    if e.bank then
+        local ago = Now() - (rec.bankTime or Now())
+        GameTooltip:AddDoubleLine("Items in the bank", Commas(e.bank), 0.8, 0.8, 0.8, 1, 1, 1)
+        GameTooltip:AddDoubleLine("Bank last opened", ago >= 86400 and format("%d days ago", floor(ago / 86400))
+            or ago >= 3600 and format("%d hours ago", floor(ago / 3600)) or "just now", 0.8, 0.8, 0.8, 1, 1, 1)
+    else
+        GameTooltip:AddLine("Bank not seen yet: open it once on this character.", 1, 0.6, 0.25)
+    end
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine("Click to see what this character is wearing", 1, 1, 1)
+    if not e.me then GameTooltip:AddLine("Shift + right-click to forget this character", 0.6, 0.6, 0.6) end
+    GameTooltip:Show()
+end
+
 local function MakeRow(parent, i)
     local row = CreateFrame("Button", nil, parent)
     row:SetSize(WIDTH - 16, ROW_H)
     row:SetPoint("TOPLEFT", 8, -(TOP + (i - 1) * ROW_H))
-    row:RegisterForClicks("RightButtonUp")
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     local hl = W.Texture(row, "BACKGROUND", T.hover)
     hl:SetAllPoints()
     hl:Hide()
@@ -465,12 +707,27 @@ local function MakeRow(parent, i)
         hl:Show()
         local e = self.entry
         if not e then return end
-        if self.view == "currency" then TooltipCurrency(self, e) else TooltipCharacter(self, e) end
+        if e.search then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetHyperlink("item:" .. e.id) -- the item's own tooltip, with who has it at the bottom
+            GameTooltip:Show()
+        elseif self.view == "items" then TooltipItems(self, e)
+        elseif self.view == "currency" then TooltipCurrency(self, e) else TooltipCharacter(self, e) end
     end)
     row:SetScript("OnLeave", function() hl:Hide(); GameTooltip:Hide() end)
-    row:SetScript("OnClick", function(self)
+    row:SetScript("OnClick", function(self, button)
         local e = self.entry
-        if e and e.key and not e.me and IsShiftKeyDown() then
+        if not e then return end
+        if button == "LeftButton" then
+            if e.search then
+                local _, link = ((C_Item and C_Item.GetItemInfo) or GetItemInfo)(e.id)
+                if link and IsShiftKeyDown() and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+            elseif self.view == "items" and Chars.ShowGear then
+                Chars.ShowGear(e.key)
+            end
+            return
+        end
+        if e.key and not e.me and IsShiftKeyDown() then
             Chars.Forget(e.key)
             GameTooltip:Hide()
             Paint()
@@ -594,17 +851,189 @@ local function BuildWindow()
     f.foot = W.Text(f, 10, T.dim)
     f.foot:SetPoint("BOTTOMLEFT", 10, 10)
 
+    -- Items tab: search every character's gear, bags and bank by item name
+    local sb = CreateFrame("EditBox", nil, f)
+    f.searchBox = sb
+    sb:SetSize(170, 18)
+    sb:SetPoint("BOTTOMLEFT", 10, 7)
+    sb:SetAutoFocus(false)
+    sb:SetFontObject(GameFontHighlightSmall)
+    sb:SetTextInsets(6, 6, 0, 0)
+    W.Texture(sb, "BACKGROUND", { 0.02, 0.02, 0.02, 0.9 }):SetAllPoints()
+    W.Border(sb, 1, T.line, "BORDER")
+    local ph = W.Text(sb, 10, T.dim)
+    ph:SetPoint("LEFT", 6, 0)
+    ph:SetText("Search all characters...")
+    sb:SetScript("OnTextChanged", function(self)
+        local t = self:GetText() or ""
+        ph:SetShown(t == "")
+        t = t:match("^%s*(.-)%s*$")
+        if t ~= search then search = t; offset = 0; Paint() end
+    end)
+    sb:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
+    sb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    sb:Hide()
+    f.hint = W.Text(f, 10, T.dim, "RIGHT")
+    f.hint:SetPoint("BOTTOMRIGHT", -10, 10)
+    f.hint:SetText("Click a character to see their gear")
+    f.hint:Hide()
+
     f:EnableMouseWheel(true)
     f:SetScript("OnMouseWheel", function(_, delta)
         offset = offset - delta * 3
         Paint()
     end)
     f:SetScript("OnShow", function() offset = 0; Paint() end)
+    f:SetScript("OnHide", function() if Chars.HideGear then Chars.HideGear() end end)
     local acc = 0
     f:SetScript("OnUpdate", function(_, elapsed)
         acc = acc + elapsed
         if acc >= 30 then acc = 0; Paint() end
     end)
+end
+
+--------------------------------------------------------------------------------
+-- Gear panel: what a character is wearing, beside the window (Items tab, click a character)
+--------------------------------------------------------------------------------
+local SLOTS = {
+    { 1, "Head" }, { 2, "Neck" }, { 3, "Shoulder" }, { 15, "Back" }, { 5, "Chest" }, { 4, "Shirt" },
+    { 19, "Tabard" }, { 9, "Wrist" }, { 10, "Hands" }, { 6, "Waist" }, { 7, "Legs" }, { 8, "Feet" },
+    { 11, "Finger" }, { 12, "Finger" }, { 13, "Trinket" }, { 14, "Trinket" }, { 16, "Main Hand" },
+    { 17, "Off Hand" }, { 18, "Ranged" },
+}
+local gear, gearKey
+
+local function BuildGear()
+    local g = CreateFrame("Frame", "CysCharactersGearFrame", frame)
+    gear = g
+    g:SetSize(260, 26 + #SLOTS * 18 + 12)
+    g:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
+    g:EnableMouse(true)
+    W.Texture(g, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.96 }):SetAllPoints()
+    W.Border(g, 1, T.border, "BORDER")
+    local header = CreateFrame("Frame", nil, g)
+    header:SetPoint("TOPLEFT", 1, -1)
+    header:SetPoint("TOPRIGHT", -1, -1)
+    header:SetHeight(24)
+    W.Texture(header, "BACKGROUND", T.header):SetAllPoints()
+    g.title = W.Text(header, 12, T.accent)
+    g.title:SetPoint("LEFT", 8, 0)
+    local close = CreateFrame("Button", nil, header)
+    close:SetSize(22, 22)
+    close:SetPoint("RIGHT", -2, 0)
+    close.text = W.CloseGlyph(close, { 1, 1, 1 })
+    close:SetScript("OnEnter", function(b) b.text:SetTextColor(1, 0.3, 0.3) end)
+    close:SetScript("OnLeave", function(b) b.text:SetTextColor(1, 1, 1) end)
+    close:SetScript("OnClick", function() g:Hide() end)
+    g.rows = {}
+    for i, s in ipairs(SLOTS) do
+        local r = CreateFrame("Button", nil, g)
+        r:SetSize(244, 18)
+        r:SetPoint("TOPLEFT", 8, -(30 + (i - 1) * 18))
+        local hl = W.Texture(r, "BACKGROUND", T.hover)
+        hl:SetAllPoints(); hl:Hide()
+        r.icon = r:CreateTexture(nil, "ARTWORK")
+        r.icon:SetSize(15, 15)
+        r.icon:SetPoint("LEFT", 2, 0)
+        r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        r.slot = W.Text(r, 10, T.dim)
+        r.slot:SetPoint("LEFT", 22, 0)
+        r.slot:SetWidth(62)
+        r.slot:SetText(s[2])
+        r.item = W.Text(r, 11)
+        r.item:SetPoint("LEFT", 86, 0)
+        r.item:SetWidth(156)
+        r.item:SetWordWrap(false)
+        r:SetScript("OnEnter", function(self)
+            hl:Show()
+            if self.link then
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetHyperlink(self.link)
+                GameTooltip:Show()
+            end
+        end)
+        r:SetScript("OnLeave", function() hl:Hide(); GameTooltip:Hide() end)
+        r:SetScript("OnClick", function(self)
+            if self.link and IsShiftKeyDown() and ChatEdit_InsertLink then ChatEdit_InsertLink(self.link) end
+        end)
+        g.rows[i] = r
+    end
+end
+
+function Chars.ShowGear(key)
+    if not frame then return end
+    local db = DB()
+    local rec = db.items[key]
+    if not rec then return end
+    if gear and gear:IsShown() and gearKey == key then gear:Hide(); return end -- click again to close
+    if not gear then BuildGear() end
+    gearKey = key
+    local c = db.data[key] or RestDB().chars[key] or { name = key }
+    gear.title:SetText(ClassName(c) .. "  |cFFBBBBBB" .. (c.level or "") .. "|r")
+    for i, s in ipairs(SLOTS) do
+        local r, link = gear.rows[i], rec.equip and rec.equip[s[1]]
+        r.link = link
+        if link then
+            local get = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
+            local ok, icon = pcall(get, IDFromLink(link))
+            r.icon:SetTexture(ok and icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+            r.icon:Show()
+            r.item:SetText((link:gsub("[%[%]]", "")))
+        else
+            r.icon:Hide()
+            r.item:SetText("|cFF555555-|r")
+        end
+    end
+    gear:Show()
+end
+
+function Chars.HideGear() if gear then gear:Hide() end end
+
+--------------------------------------------------------------------------------
+-- Item tooltips: which of your characters already has this item (bags, bank, worn)
+--------------------------------------------------------------------------------
+local function AddOwners(tip, id)
+    if not DB().tooltip or not id or tip.cysOwners then return end
+    if tip ~= GameTooltip and tip ~= ItemRefTooltip then return end
+    local owners = Chars.Owners(id)
+    if #owners == 0 then return end
+    tip.cysOwners = true
+    tip:AddLine(" ")
+    local total = 0
+    for i, o in ipairs(owners) do
+        total = total + o.total
+        if i <= 8 then
+            local parts = {}
+            if o.worn > 0 then parts[#parts + 1] = "Worn" end
+            if o.bags > 0 then parts[#parts + 1] = "Bags " .. o.bags end
+            if o.bank > 0 then parts[#parts + 1] = "Bank " .. o.bank end
+            local r, g, b = ClassColor(o.c.class)
+            tip:AddDoubleLine(o.c.name or "?", table.concat(parts, "  "), r, g, b, 1, 1, 1)
+        end
+    end
+    if #owners > 1 then tip:AddDoubleLine("Total", tostring(total), T.accent[1], T.accent[2], T.accent[3], 1, 1, 1) end
+    tip:Show()
+end
+
+local function HookTooltips()
+    for _, tip in ipairs({ GameTooltip, ItemRefTooltip }) do
+        if tip then
+            tip:HookScript("OnTooltipCleared", function(self) self.cysOwners = nil end)
+            if not TooltipDataProcessor then
+                pcall(tip.HookScript, tip, "OnTooltipSetItem", function(self)
+                    local _, link = self:GetItem()
+                    AddOwners(self, IDFromLink(link))
+                end)
+            end
+        end
+    end
+    if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
+        pcall(TooltipDataProcessor.AddTooltipPostCall, Enum.TooltipDataType.Item, function(tip, data)
+            local id = data and data.id
+            if not id and tip.GetItem then local _, link = tip:GetItem(); id = IDFromLink(link) end
+            AddOwners(tip, id)
+        end)
+    end
 end
 
 function Chars:Toggle(view)
@@ -637,7 +1066,18 @@ SlashCmdList.CYSCHARS = function(msg)
         end
         return
     end
-    local view = (msg == "gold" and "gold") or ((msg == "currency" or msg == "currencies") and "currency")
+    if msg == "list" then -- every saved character, to check one is being saved
+        local db = DB()
+        print("|cFFE6C068Cys's UI|r saved characters on this WoW account:")
+        for key, c in pairs(db.data) do
+            local rec = db.items[key]
+            print(format("  %s (%s)  level %s  last seen %s  items: %s  bank: %s", tostring(c.name), key,
+                tostring(c.level or "?"), LastSeen(c), rec and "yes" or "no",
+                (rec and rec.bank) and "yes" or "not seen"))
+        end
+        return
+    end
+    local view = (msg == "gold" and "gold") or (msg == "items" and "items") or ((msg == "currency" or msg == "currencies") and "currency")
         or (msg == "rested" and "rested") or nil
     Chars:Toggle(view)
 end
@@ -688,7 +1128,7 @@ local function BuildMinimapButton()
         if total > 0 then
             GameTooltip:AddDoubleLine("Gold on all characters", MoneyText(total), 0.8, 0.8, 0.8, 1, 1, 1)
         end
-        GameTooltip:AddLine("Click: rested XP, gold and currencies of all your characters", 1, 1, 1)
+        GameTooltip:AddLine("Click: rested XP, gold, currencies and items of all your characters", 1, 1, 1)
         GameTooltip:AddLine("Right-click: settings", 1, 1, 1)
         GameTooltip:AddLine("Drag: move around the minimap", 0.6, 0.6, 0.6)
         GameTooltip:Show()
@@ -732,6 +1172,33 @@ function Chars.Enable()
             if frame and frame:IsShown() then Paint() end
         end)
     end)
+    -- items: gear and bags whenever they change, the bank while it is open
+    local itemEvents = CreateFrame("Frame")
+    for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "BAG_UPDATE",
+                          "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED",
+                          "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" }) do
+        pcall(itemEvents.RegisterEvent, itemEvents, ev)
+    end
+    local itemsPending = false
+    itemEvents:SetScript("OnEvent", function(_, ev, arg1)
+        local banker = Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.Banker
+        if ev == "BANKFRAME_OPENED" or (ev == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and banker and arg1 == banker) then
+            bankOpen = true
+        elseif ev == "BANKFRAME_CLOSED" or (ev == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and banker and arg1 == banker) then
+            bankOpen = false
+            return
+        elseif ev:find("^PLAYER_INTERACTION") then
+            return
+        end
+        if itemsPending then return end
+        itemsPending = true
+        C_Timer.After(0.6, function()
+            itemsPending = false
+            Chars.SaveItems(true)
+            if frame and frame:IsShown() and DB().view == "items" then Paint() end
+        end)
+    end)
+    pcall(HookTooltips)
     BuildMinimapButton()
 end
 
@@ -739,7 +1206,7 @@ CUI:RegisterModule({
     key = "characters",
     name = "Your Characters",
     addon = "CysUI",
-    desc = "A minimap button and window with the rested XP, gold and currencies of all your characters.",
+    desc = "A minimap button and window with the rested XP, gold, currencies and items of all your characters, plus who-has-it lines on item tooltips.",
     onEnable = Chars.Enable,
     open = function() CUI:OpenConfig("Characters") end,
 })
@@ -754,16 +1221,22 @@ CUI:RegisterPage("Characters", function(page)
     local sm = W.Checkbox(page, "Rested XP: also list characters at level 60", function() return db.showMax end,
         function(on) db.showMax = on; Paint() end)
     sm:SetPoint("TOPLEFT", 4, -60)
+    local tt = W.Checkbox(page, "Item tooltips: show which of your characters already have the item",
+        function() return db.tooltip end, function(on) db.tooltip = on end)
+    tt:SetPoint("TOPLEFT", 4, -86)
     local open = W.Button(page, 130, 22, "Open the window", true)
-    open:SetPoint("TOPLEFT", 4, -96)
+    open:SetPoint("TOPLEFT", 4, -122)
     open:SetScript("OnClick", function() if not (frame and frame:IsShown()) then Chars:Toggle() end end)
     local clear = W.Button(page, 130, 22, "Clear the list")
     clear:SetPoint("LEFT", open, "RIGHT", 10, 0)
     clear:SetScript("OnClick", function()
-        wipe(RestDB().chars); wipe(db.data); Chars.Save(); Paint()
+        wipe(RestDB().chars); wipe(db.data); wipe(db.items); Chars.Save(); Chars.SaveItems(bankOpen); Paint()
     end)
-    W.Notes(page, 4, -134, width, "", {
-        "Three views, picked with the tabs at the top of the window: Rested XP, Gold and Currencies.",
+    W.Notes(page, 4, -160, width, "", {
+        "Four views, picked with the tabs at the top of the window: Rested XP, Gold, Currencies and Items.",
+        "Items: what each character wears and has in its bags and bank. Click a character to see its gear, or search every character by item name. The bank is saved each time you open it, so visit the bank once on each character.",
+        "Item tooltips list which of your characters already have that item (bags, bank or worn) - handy when you loot something for an alt.",
+        "Missing a character? It is only saved after logging in on it with Cys's UI ticked in that character's AddOns list, on the same WoW account, and the game only writes it to disk on a normal logout or /reload (not a crash or Alt+F4). /cuichars list shows what is saved.",
         "Each character is added when you log in on it, and saved again when its gold, currencies or rested XP change and when you log out.",
         "Rested XP of the others is worked out from when they logged out: 5% of a level every 8 hours in an inn or city, a quarter of that elsewhere, up to 1.5 levels.",
         "Gold: the richest first, with the total of all characters at the bottom (also on the minimap button tooltip).",
