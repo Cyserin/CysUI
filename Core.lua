@@ -551,6 +551,7 @@ if CysChangelog then
               },
               fixed = {
                   "Your Characters: a character saved by an older version with the realm in its name (\"Name-CAMWOW...\") now merges into the right character instead of showing twice.",
+                  "Import settings and Reset everything no longer wipe your character list (Your Characters), item data, run history or other saved data, and exported settings strings no longer carry your character list to whoever imports them.",
               },
             },
             { version = "0.58.39", date = "2026-11-28",

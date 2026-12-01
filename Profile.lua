@@ -182,7 +182,9 @@ function CUI:ExportProfile()
     local out = {}
     -- the module switches in the string are this character's
     local copy = {}
-    for k, v in pairs(CysUIDB or {}) do copy[k] = v end
+    local shared = CUI.PROFILE_SHARED or {}
+    -- your own data (character list, items, runs...) stays out: the string is settings only
+    for k, v in pairs(CysUIDB or {}) do if not shared[k] then copy[k] = v end end
     copy.modules = CUI:GetModuleSwitches()
     Ser(copy, out, 0)
     return "CYS1:" .. Enc(table.concat(out))
@@ -196,8 +198,11 @@ function CUI:ImportProfile(str)
     if not raw then return false, "The settings string is damaged (bad characters)." end
     local ok, tbl = Parse(raw, 1, 0)
     if not ok or type(tbl) ~= "table" then return false, "The settings string is damaged or cut short." end
-    for k in pairs(CysUIDB) do CysUIDB[k] = nil end
-    for k, v in pairs(tbl) do CysUIDB[k] = v end
+    -- settings are replaced; your own data (character list, items, runs...) is kept, and any that an
+    -- older string carries along is ignored, so a friend's characters never replace yours
+    local shared = CUI.PROFILE_SHARED or {}
+    for k in pairs(CysUIDB) do if not shared[k] then CysUIDB[k] = nil end end
+    for k, v in pairs(tbl) do if not shared[k] then CysUIDB[k] = v end end
     CUI:SetModuleSwitches(tbl.modules) -- imported switches apply to this character
     return true
 end
@@ -210,7 +215,8 @@ StaticPopupDialogs["CYSUI_RESET_ALL"] = {
     button1 = "Reset",
     button2 = "Cancel",
     OnAccept = function()
-        for k in pairs(CysUIDB) do CysUIDB[k] = nil end
+        local shared = CUI.PROFILE_SHARED or {}
+        for k in pairs(CysUIDB) do if not shared[k] then CysUIDB[k] = nil end end -- your data is kept
         CUI:SetModuleSwitches({}) -- this character: every module back on
         CysUICompat.Reload()
     end,
