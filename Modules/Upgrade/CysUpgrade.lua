@@ -88,6 +88,15 @@ local LEVEL_SETS = {
         class = "PALADIN", label = "Protection", tree = 2,
             { min = 1, max = 60, name = "Protection tank", rows = { { key = "ITEM_MOD_WEAPON_DPS", weight = 10 }, { key = "ITEM_MOD_HIT_RATING_SHORT", weight = 10 }, { key = "ITEM_MOD_STRENGTH_SHORT", weight = 2 }, { key = "ITEM_MOD_ATTACK_POWER_SHORT", weight = 1 }, { key = "ITEM_MOD_INTELLECT_SHORT", weight = 1 }, { key = "ITEM_MOD_SPELL_POWER_SHORT", weight = 0.8 }, { key = "ITEM_MOD_STAMINA_SHORT", weight = 1.5 }, { key = "RESISTANCE0_NAME", weight = 0.1 }, { key = "ITEM_MOD_DEFENSE_SKILL_RATING_SHORT", weight = 1.5 }, { key = "ITEM_MOD_BLOCK_RATING_SHORT", weight = 5 }, { key = "ITEM_MOD_BLOCK_VALUE_SHORT", weight = 0.5 } } },
     },
+    -- Paladin AoE (Cys's Paladin Leveling): matches that addon's steps. 1-19 questing with a slow 2-hander;
+    -- 20-39 Scepter + shield cleave/AoE (Stamina > Spell Power > Strength > Block > Hit > Defense > Armor > Intellect);
+    -- 40+ same, plate and a slow spell power 1-hander. Spell Power = 1. Starting points, meant to be tuned.
+    ["Paladin AoE"] = {
+        class = "PALADIN", label = "AoE farm", tree = 2,
+            { min = 1, max = 19, name = "Paladin AoE 1-19 (2-hander)", rows = { { key = "ITEM_MOD_WEAPON_DPS", weight = 14 }, { key = "ITEM_MOD_STRENGTH_SHORT", weight = 2 }, { key = "ITEM_MOD_ATTACK_POWER_SHORT", weight = 1 }, { key = "ITEM_MOD_CRIT_RATING_SHORT", weight = 10 }, { key = "ITEM_MOD_HIT_RATING_SHORT", weight = 10 }, { key = "ITEM_MOD_AGILITY_SHORT", weight = 0.8 }, { key = "ITEM_MOD_STAMINA_SHORT", weight = 0.7 }, { key = "ITEM_MOD_INTELLECT_SHORT", weight = 0.3 }, { key = "ITEM_MOD_SPELL_POWER_SHORT", weight = 0.3 }, { key = "ITEM_MOD_ATTACK_SPEED", weight = 4 } } },
+            { min = 20, max = 39, name = "Paladin AoE 20-39", rows = { { key = "ITEM_MOD_STAMINA_SHORT", weight = 1.2 }, { key = "ITEM_MOD_SPELL_POWER_SHORT", weight = 1 }, { key = "ITEM_MOD_STRENGTH_SHORT", weight = 0.6 }, { key = "ITEM_MOD_BLOCK_VALUE_SHORT", weight = 0.5 }, { key = "ITEM_MOD_BLOCK_RATING_SHORT", weight = 4 }, { key = "ITEM_MOD_HIT_RATING_SHORT", weight = 6 }, { key = "ITEM_MOD_DEFENSE_SKILL_RATING_SHORT", weight = 1 }, { key = "ITEM_MOD_PARRY_RATING_SHORT", weight = 4 }, { key = "ITEM_MOD_DODGE_RATING_SHORT", weight = 4 }, { key = "RESISTANCE0_NAME", weight = 0.05 }, { key = "ITEM_MOD_INTELLECT_SHORT", weight = 0.4 }, { key = "ITEM_MOD_WEAPON_DPS", weight = 2 }, { key = "ITEM_MOD_ATTACK_SPEED", weight = 2 } } },
+            { min = 40, max = 60, name = "Paladin AoE 40+", rows = { { key = "ITEM_MOD_STAMINA_SHORT", weight = 1.1 }, { key = "ITEM_MOD_SPELL_POWER_SHORT", weight = 1 }, { key = "ITEM_MOD_STRENGTH_SHORT", weight = 0.5 }, { key = "ITEM_MOD_BLOCK_VALUE_SHORT", weight = 0.6 }, { key = "ITEM_MOD_BLOCK_RATING_SHORT", weight = 5 }, { key = "ITEM_MOD_HIT_RATING_SHORT", weight = 6 }, { key = "ITEM_MOD_DEFENSE_SKILL_RATING_SHORT", weight = 1 }, { key = "ITEM_MOD_PARRY_RATING_SHORT", weight = 4 }, { key = "ITEM_MOD_DODGE_RATING_SHORT", weight = 4 }, { key = "RESISTANCE0_NAME", weight = 0.05 }, { key = "ITEM_MOD_INTELLECT_SHORT", weight = 0.4 }, { key = "ITEM_MOD_WEAPON_DPS", weight = 1 }, { key = "ITEM_MOD_ATTACK_SPEED", weight = 3 } } },
+    },
     -- Retribution (wow.gg): Weapon Damage > Hit/Expertise > Crit > Strength > Spell Power > Intellect > Agility; 2H.
     ["Paladin Ret"] = {
         class = "PALADIN", label = "Retribution", tree = 3,
@@ -268,7 +277,7 @@ end
 CysUpgrade.TopTalentTree = TopTalentTree
 -- the order the buttons appear in
 local LEVEL_SET_ORDER = {
-    "Earth Warden", "Enhancement", "Elemental", "Restoration", "Warrior Arms", "Warrior Fury", "Warrior Tank", "Paladin Holy", "Paladin Prot", "Paladin Ret", "Hunter BM", "Hunter MM", "Hunter SV", "Rogue Assassination", "Rogue Combat", "Rogue Subtlety", "Priest Disc", "Priest Holy", "Priest Shadow", "Mage Arcane", "Mage Fire", "Mage Frost", "Warlock Affliction", "Warlock Demonology", "Warlock Destruction", "Druid Balance", "Druid Feral", "Druid Bear", "Druid Resto",
+    "Earth Warden", "Enhancement", "Elemental", "Restoration", "Warrior Arms", "Warrior Fury", "Warrior Tank", "Paladin Holy", "Paladin Prot", "Paladin AoE", "Paladin Ret", "Hunter BM", "Hunter MM", "Hunter SV", "Rogue Assassination", "Rogue Combat", "Rogue Subtlety", "Priest Disc", "Priest Holy", "Priest Shadow", "Mage Arcane", "Mage Fire", "Mage Frost", "Warlock Affliction", "Warlock Demonology", "Warlock Destruction", "Druid Balance", "Druid Feral", "Druid Bear", "Druid Resto",
 }
 local function LevelSetProfileName(setName, level)
     local set = LEVEL_SETS[setName]
@@ -837,15 +846,43 @@ local LABEL_COLOR = { ["Big upgrade"] = "ff40ffff", ["Upgrade"] = "ff20ff20", ["
 
 CheckAutoProfileSwitch = function(event, levelArg)
 local charKey = (UnitName("player") or "Unknown") .. " - " .. (GetRealmName() or "Unknown")
+-- another addon (Cys's Paladin Leveling) can name the leveling set to use, e.g. by talent spec
+local provided
+if CysUpgrade.levelSetProvider then
+local okP, key = pcall(CysUpgrade.levelSetProvider)
+if okP and key and LEVEL_SETS[key] then provided = key end
+end
+if provided and CysUIDB then
+CysUIDB.upgrade = CysUIDB.upgrade or {}
+CysUIDB.upgrade.charProfiles = CysUIDB.upgrade.charProfiles or {}
+CysUIDB.upgrade.charProfiles[charKey] = CysUIDB.upgrade.charProfiles[charKey] or { profiles = {}, activeProfile = "", specBindings = {} }
+end
 if not CysUIDB or not CysUIDB.upgrade or not CysUIDB.upgrade.charProfiles or not CysUIDB.upgrade.charProfiles[charKey] then return end
 local charDB = CysUIDB.upgrade.charProfiles[charKey]
+charDB.profiles = charDB.profiles or {}
 charDB.specBindings = charDB.specBindings or {}
 local activeSpec = GetActiveTalentGroup and GetActiveTalentGroup() or 1
 local targetProfile = charDB.specBindings[activeSpec]
 -- leveling sets are WoW Forever only; on Era a saved level set is ignored
 local levelSetsOn = CysUICompat and CysUICompat.isForever
+-- provided set: add its profiles (your edits are kept) and use it. The first time it also turns on
+-- "Switch profile by level"; if you turn that off later, it stays off.
+if levelSetsOn and provided and (charDB.levelSet or not charDB.providerSeen) then
+charDB.providerSeen = true
+for _, stage in ipairs(LEVEL_SETS[provided]) do
+if not charDB.profiles[stage.name] then
+local rows = {}
+for i, r in ipairs(stage.rows) do rows[i] = { key = r.key, weight = r.weight } end
+charDB.profiles[stage.name] = { statRows = rows }
+if CysUpgrade.IsTankProfile(stage.name) then charDB.profiles[stage.name].blend = CysUpgrade.TANK_DEFAULT end
+end
+end
+charDB.levelSet, charDB.lastLevelSet = provided, provided
+else
+provided = nil
+end
 -- "Follow my talents": the leveling set for your main talent tree (only sets you have added)
-if levelSetsOn and charDB.levelSet and charDB.levelSetByTalents then
+if levelSetsOn and not provided and charDB.levelSet and charDB.levelSetByTalents then
 local tree = TopTalentTree()
 local _, myClass = UnitClass("player")
 if tree then
@@ -876,6 +913,34 @@ charDB.activeProfile = targetProfile
 CysUpgrade.statRows = charDB.profiles[targetProfile].statRows or { { key = "", weight = 0 } }
 UpdateWeightsFromRows()
 end
+end
+-- API for other addons: name the leveling set to use (fn returns a LEVEL_SETS key or nil), re-check now,
+-- and read the weights a set uses at a level (your saved profile if you have one, else the set's defaults).
+function CysUpgrade.SetLevelSetProvider(fn)
+    CysUpgrade.levelSetProvider = fn
+    CysUpgrade.Recheck()
+end
+function CysUpgrade.Recheck()
+    if not CheckAutoProfileSwitch then return end
+    pcall(CheckAutoProfileSwitch, "PROVIDER")
+    if CysUpgrade.OnProfileAutoSwitched then pcall(CysUpgrade.OnProfileAutoSwitched) end
+    if _G.UpdateCysBagsUpgradeOverlays then pcall(_G.UpdateCysBagsUpgradeOverlays) end
+end
+function CysUpgrade.WeightsFor(setKey, level)
+    local set = LEVEL_SETS[setKey]
+    if not set then return nil end
+    local name = LevelSetProfileName(setKey, level)
+    if not name then return nil end
+    local rows
+    local charKey = (UnitName("player") or "Unknown") .. " - " .. (GetRealmName() or "Unknown")
+    local cd = CysUIDB and CysUIDB.upgrade and CysUIDB.upgrade.charProfiles and CysUIDB.upgrade.charProfiles[charKey]
+    if cd and cd.profiles and cd.profiles[name] then rows = cd.profiles[name].statRows end
+    if not rows then for _, st in ipairs(set) do if st.name == name then rows = st.rows end end end
+    local w = {}
+    for _, r in ipairs(rows or {}) do
+        if r.key and r.key ~= "" then w[NormalizeStatKey(r.key)] = tonumber(r.weight) or 0 end
+    end
+    return w, name
 end
 local FRIENDLY = {
     ITEM_MOD_STRENGTH = "Strength", ITEM_MOD_AGILITY = "Agility", ITEM_MOD_STAMINA = "Stamina",
@@ -1107,7 +1172,11 @@ local function OnTooltipItem(tooltip)
         if math.abs(c.ep) >= 0.05 then return c.ep > 0 end
         return c.delta > 0
     end
+    -- stats your weights ignore (no EP either way) go last, in grey, so they don't read as a gain or loss
+    local function Scored(c) return math.abs(c.ep) >= 0.05 end
     table.sort(changes, function(a, b)
+        local sa, sb = Scored(a), Scored(b)
+        if sa ~= sb then return sa end
         local ga, gb = IsGain(a), IsGain(b)
         if ga ~= gb then return ga end
         return string.lower(a.label) < string.lower(b.label)
@@ -1119,8 +1188,11 @@ local function OnTooltipItem(tooltip)
         local effect = ""
         if math.abs(c.ep) >= 0.05 then effect = string.format("  |cff999999(%+.1f EP)|r", c.ep) end
         local num = c.speed and FmtSpeed(c.delta) or Fmt(c.delta)
+        if not Scored(c) then effect = "  |cff777777(not scored)|r" end
         local text = string.format(c.delta > 0 and "  • +%s %s%s" or "  • %s %s%s", num, c.label, effect)
-        if IsGain(c) then
+        if not Scored(c) then
+            tooltip:AddLine(text, 0.6, 0.6, 0.6)
+        elseif IsGain(c) then
             tooltip:AddLine(text, 0.2, 1, 0.2)
         else
             tooltip:AddLine(text, 1, 0.2, 0.2)
@@ -1207,6 +1279,7 @@ pcall(GameTooltip.HookScript, GameTooltip, "OnTooltipSetItem", OnTooltipItem)
 end
 elseif event == "PLAYER_EQUIPMENT_CHANGED" or event == "ACTIVE_TALENT_GROUP_CHANGED" then
 CheckAutoProfileSwitch(event)
+if event == "ACTIVE_TALENT_GROUP_CHANGED" and CysUpgrade.OnProfileAutoSwitched then pcall(CysUpgrade.OnProfileAutoSwitched) end
 elseif event == "CHARACTER_POINTS_CHANGED" or event == "PLAYER_TALENT_UPDATE" then
 CheckAutoProfileSwitch(event)
 if CysUpgrade.OnProfileAutoSwitched then pcall(CysUpgrade.OnProfileAutoSwitched) end

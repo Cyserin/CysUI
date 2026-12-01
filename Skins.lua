@@ -1428,6 +1428,9 @@ local function FitPanelToButtons(f, panel, l, t)
                     local name = c.GetName and c:GetName() or ""
                     local isTab = type(name) == "string" and name:find("Tab")
                     local isBar = c.Track or c.Thumb or c.GetScrollPercentage
+                    -- a scroll area's contents (quest reward items, say) run past the window and are clipped:
+                    -- they must not stretch the panel, so don't look inside one
+                    if kind == "ScrollFrame" or c.GetScrollTarget then return end
                     if (kind == "Button" and not isTab) or isBar then
                         local b, r = c:GetBottom(), c:GetRight()
                         if b and b < minB then minB = b end
@@ -1438,7 +1441,7 @@ local function FitPanelToButtons(f, panel, l, t)
             end
         end
         Look(f, 0)
-        local dy = (minB < fb) and (minB - fb - 6) or 0
+        local dy = (minB < fb) and max(minB - fb - 6, -60) or 0 -- bottom buttons hang ~30px out; never stretch further
         local dx = (maxR > fr) and (maxR - fr + 6) or 0
         panel:ClearAllPoints()
         panel:SetPoint("TOPLEFT", f, "TOPLEFT", l or 0, t or 0)
@@ -1502,11 +1505,48 @@ end
 -- dark NPC window, never on the map's parchment, so it is always painted light - also when the window swaps panels
 -- without closing (turn in a quest and the NPC has another one), when the parchment check can't tell.
 local SKIN_LIGHT = LIGHT
-local function PaintGreeting()
-    for _, fs in ipairs({ Get("CurrentQuestsText"), Get("AvailableQuestsText"), Get("QuestFrameNpcNameText") }) do
-        SetColor(fs, T.accent)
+
+-- WoW Forever re-inks the greeting text and headings with the parchment colour after we paint them, and can also
+-- tint them through the vertex colour (a multiply on top of the text colour), which turns white into brown.
+-- Lock these few strings: whenever anything paints them dark, put our colour straight back.
+local function LockLight(fs, c)
+    if not (fs and fs.SetTextColor) then return end
+    fs.cysLockColor = c
+    if not fs.cysLocked and hooksecurefunc then
+        fs.cysLocked = true
+        hooksecurefunc(fs, "SetTextColor", function(self, r, g, b)
+            if self.cysLockBusy or not self.cysLockColor then return end
+            if type(r) == "number" and (r + (g or 0) + (b or 0)) < 1.2 then
+                self.cysLockBusy = true
+                local lc = self.cysLockColor
+                self:SetTextColor(lc[1], lc[2], lc[3])
+                self.cysLockBusy = nil
+            end
+        end)
+        if fs.SetVertexColor then
+            hooksecurefunc(fs, "SetVertexColor", function(self, r, g, b)
+                if self.cysLockBusy then return end
+                if type(r) == "number" and (r < 0.99 or (g or 1) < 0.99 or (b or 1) < 0.99) then
+                    self.cysLockBusy = true
+                    self:SetVertexColor(1, 1, 1)
+                    self.cysLockBusy = nil
+                end
+            end)
+        end
     end
-    SetColor(Get("GreetingText"), SKIN_LIGHT)
+    fs.cysLockBusy = true
+    fs:SetTextColor(c[1], c[2], c[3])
+    if fs.SetVertexColor then pcall(fs.SetVertexColor, fs, 1, 1, 1) end
+    if fs.GetAlpha and fs:GetAlpha() < 1 then fs:SetAlpha(1) end
+    fs.cysLockBusy = nil
+end
+
+local function PaintGreeting()
+    local forever = CysUICompat and CysUICompat.isForever
+    for _, fs in ipairs({ Get("CurrentQuestsText"), Get("AvailableQuestsText"), Get("QuestFrameNpcNameText") }) do
+        if forever then LockLight(fs, T.accent) else SetColor(fs, T.accent) end
+    end
+    if forever then LockLight(Get("GreetingText"), SKIN_LIGHT) else SetColor(Get("GreetingText"), SKIN_LIGHT) end
     for i = 1, 32 do -- the list of quests an NPC offers / wants back
         local b = Get("QuestTitleButton" .. i)
         local fs = b and b.GetFontString and b:GetFontString()
