@@ -19,10 +19,9 @@ local W = CUI.W
 local T = W.T
 
 local format, floor, max, min = string.format, math.floor, math.max, math.min
-local Secret, Guard = CysUICompat.Secret, CysUICompat.Guard -- WoW Forever locked values (no-ops on Era)
--- The raid headers size new buttons with an initialConfigFunction snippet. The WoW Forever beta client can't run
--- those snippets (Blizzard bug), so there the snippet is skipped and the buttons are sized directly instead.
-local USE_INIT_CONFIG = not CUI.isForever
+local Secret, Guard = CysUICompat.Secret, CysUICompat.Guard -- WoW Forever locked values
+-- The raid headers would size new buttons with an initialConfigFunction snippet, but WoW Forever can't run
+-- those snippets (Blizzard bug), so the buttons are sized directly instead (RF:ApplyMode).
 
 local RF = {}
 CUI.RaidFrames = RF
@@ -113,27 +112,16 @@ local function UpdateHealth(b)
         pcall(b.health.SetMinMaxValues, b.health, 0, mx)
         pcall(b.health.SetValue, b.health, cur)
         b.healBar:Hide()
-        if CysUICompat.isForever then CysUICompat.ForeverHealBar(b, b.health, unit) end
+        CysUICompat.ForeverHealBar(b, b.health, unit)
         b.healthText:SetText("")
         return
     end
     b.health:SetMinMaxValues(0, max(mx, 1))
     b.health:SetValue(cur)
 
-    local incoming = (not CysUICompat.isForever) and UnitGetIncomingHeals and UnitGetIncomingHeals(unit) or 0
-    if CysUICompat.isForever then
-        -- WoW Forever: the incoming-heal amount is locked; drawn as its own bar instead (see Compat)
-        CysUICompat.ForeverHealBar(b, b.health, unit)
-        incoming = 0
-    end
-    if (not incoming or incoming <= 0) and CysUI.HealEstimate and not CysUICompat.isForever then incoming = CysUI.HealEstimate(unit) end
-    if incoming and incoming > 0 and cur < mx then
-        b.healBar:SetMinMaxValues(0, max(mx, 1))
-        b.healBar:SetValue(min(mx, cur + incoming))
-        b.healBar:Show()
-    else
-        b.healBar:Hide()
-    end
+    -- WoW Forever: the incoming-heal amount is locked; drawn as its own bar instead (see Compat)
+    CysUICompat.ForeverHealBar(b, b.health, unit)
+    b.healBar:Hide()
 
     local text = ""
     if UnitIsDeadOrGhost(unit) then
@@ -226,7 +214,7 @@ local function UpdateAuras(b)
     local db = DB()
     local mode = MODES[RF.mode or "10"]
     b.debuffType = nil
-    if CysUICompat.isForever and ForeverAuras(b, unit, db, mode) then
+    if ForeverAuras(b, unit, db, mode) then
         for i = 1, #b.icons do b.icons[i]:Hide() end
         UpdateBorder(b) -- the target highlight; the debuff outline is the game's
         return
@@ -608,9 +596,6 @@ function RF:ApplyMode()
             local on = g <= m.groups
             hd:SetAttribute("showRaid", on)
             hd:SetAttribute("yOffset", -gap)
-            if USE_INIT_CONFIG then
-                hd:SetAttribute("initialConfigFunction", format("self:SetWidth(%d); self:SetHeight(%d)", w, h))
-            end
             hd:ClearAllPoints()
             hd:SetPoint("TOPLEFT", anchor, "TOPLEFT", ((g - 1) % cols) * colW, -floor((g - 1) / cols) * blockH)
             for i = 1, 5 do
@@ -662,7 +647,6 @@ local function Build()
         hd:SetAttribute("unitsPerColumn", 5)
         hd:SetAttribute("maxColumns", 1)
         hd:SetAttribute("columnAnchorPoint", "LEFT")
-        if USE_INIT_CONFIG then hd:SetAttribute("initialConfigFunction", "self:SetWidth(94); self:SetHeight(30)") end
         RF.headers[g] = hd
     end
     RF.mode = ChosenMode()
@@ -673,8 +657,8 @@ local function Build()
         hd:SetAttribute("startingIndex", -4)
         hd:SetAttribute("startingIndex", 1)
     end
-    -- without the snippet (WoW Forever) the new buttons start unsized; size and lay them out now
-    if not USE_INIT_CONFIG then RF:ApplyMode() end
+    -- without the snippet the new buttons start unsized; size and lay them out now
+    RF:ApplyMode()
     -- width / height of each player's frame (the same as Width adjust / Height adjust on the Raid Frames page)
     local function Adj(key, label, lo, hi)
         return { label = label, min = lo, max = hi, get = function() return DB()[key] or 0 end,
@@ -702,10 +686,6 @@ local function EachActive(fn)
     for _, b in pairs(byUnit) do
         if b.unit and UnitExists(b.unit) then fn(b) end
     end
-end
-
-if CysUI.HealEstimateWatchers then
-    table.insert(CysUI.HealEstimateWatchers, function() EachActive(UpdateHealth) end)
 end
 
 local function OnEvent(_, event, unit)

@@ -88,15 +88,6 @@ local function Deliver(db, text)
 end
 
 local lastSent = 0
-local function OnInterrupt(db)
-    local _, sub, _, sourceGUID, _, _, _, _, destName, _, _, spellId, spellName, _, extraId, extraName = CombatLogGetCurrentEventInfo()
-    if sub ~= "SPELL_INTERRUPT" or sourceGUID ~= UnitGUID("player") then return end
-    local now = GetTime()
-    if now - lastSent < 0.5 then return end -- one line per interrupt
-    lastSent = now
-    Deliver(db, Format(db, destName, extraName, spellName))
-end
-
 -- WoW Forever: no combat log for addons. When one of your interrupt spells goes off and, a moment later, your
 -- target's (or focus's) cast is cut short, that was you. Names are read only when the game allows it.
 -- Kick, Pummel, Shield Bash, Earth Shock, Counterspell, Silence, Spell Lock (pet), Feral Charge (bear)
@@ -152,20 +143,18 @@ local function EnableForever()
     end
 end
 
-local frame
+local started
 local function Enable()
-    if frame then return end
-    frame = CreateFrame("Frame")
-    if CUI.isForever then EnableForever() return end
-    frame:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
-    frame:SetScript("OnEvent", function() OnInterrupt(DB()) end)
+    if started then return end
+    started = true
+    EnableForever()
 end
 
 CUI:RegisterModule({
     key = "interrupt",
     name = "Interrupt Announcer",
     addon = "CysUI",
-    -- WoW Forever has no combat log for addons: there it watches your own interrupt spells instead (see above)
+    -- WoW Forever has no combat log for addons: it watches your own interrupt spells instead (see above)
     desc = "Says when you interrupt an enemy cast (to your party or raid, or just to you). Works for every class.",
     onEnable = Enable,
     open = function() CUI:OpenConfig("Interrupts") end,

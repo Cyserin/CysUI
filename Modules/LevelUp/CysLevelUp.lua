@@ -70,7 +70,7 @@ end
 local function ClassGuides()
     local _, cls = UnitClass("player")
     local list = (CUI.LevelGuides and CUI.LevelGuides[cls]) or {}
-    if #list == 0 and CysUICompat and CysUICompat.isForever then list = { TrainerGuide(cls) } end
+    if #list == 0 then list = { TrainerGuide(cls) } end
     return list, cls
 end
 

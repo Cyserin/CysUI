@@ -25,14 +25,14 @@ Every item below has its own switch in `/cui`. Anything marked *(layout)* can be
 - **Your Characters**: a minimap button (or `/cuichars`) opens a window with three tabs: rested XP of all your characters (worked out while they are logged out) and when each will be full; gold on every character with the total; and the currencies each character holds.
 - **Cys's UI Users**: other players in your group or guild who run Cys's UI get a Cys's UI line (with their version) on their tooltip and a small Cys mark on your target, focus and party frames. Hidden addon messages, version only, never in combat; optional chat note when one joins your group. `/cuiusers`.
 - **UI scale**: pixel-perfect scale for your resolution.
-- **Friends window** *(layout)*: game and Battle.net friends grouped by what they're playing, Who, Guild and Ignore, search, whisper and invite. `/cfriends`. Adds **Guild invite** to the right-click menu of players without a guild (for ranks that can invite).
+- **Friends window** *(layout)*: game and Battle.net friends grouped by what they're playing, Guild and Ignore, search, whisper and invite. `/cfriends`. Adds **Guild invite** to the right-click menu of players without a guild (for ranks that can invite).
 - **Layout mode**: drag and resize everything, snap to a grid, reset one or all.
 
 ## Cys's modules
 - **Bags** *(layout)*: one categorized window with a sidebar, search, sort, an "All slots" view, drag to recategorize. **Bank** does the same at any banker.
 - **Armory**: save gear as named sets and put them back on in one click; bind sets to a spec. **Equipment flyout**: hold Alt over a character slot to see bag items that fit it.
 - **Upgrade**: scores gear with stat weights you choose, shows the score and Upgrade / Downgrade on item tooltips, marks bag items that beat what you wear. SixtyUpgrades CSV import, weapon speed counts, profiles switch with your talent spec.
-- **Skills** *(layout)*: when a weapon skill, Defense or profession goes up, a short line like "Axes 13 / 85" floats up above the player frame and fades. Classic Era and WoW Forever.
+- **Skills** *(layout)*: when a weapon skill, Defense or profession goes up, a short line like "Axes 13 / 85" floats up above the player frame and fades.
 - **Mail**: tick mails, shift-click for a range, Open or Return the ticked ones.
 - **Roll Tracker** *(layout)*: tracks /roll and pass results for loot and announces the winner; in raids only the leader, assistants and master looter announce.
 - **Raid Debuffs** *(layout)*: tracks the key debuffs on your target (armor, fire, shadow, attack power, Hunter's Mark, Judgements and more) and only shows the ones your group can apply.
@@ -72,7 +72,7 @@ Every item below has its own switch in `/cui`. Anything marked *(layout)* can be
 - **Class modules** (shown only for that class): **Totems** for Shaman (a totem bar with timers, Drop All, loadouts, expiry alerts, action-bar macros and a weapon-imbue button) and **Warrior** (Battle Shout missing alert).
 
 ## Skins
-Gold-and-dark look for the Blizzard windows: Esc menu, character, reputation, skills, honor, spellbook, talents, macros, quest log and dialogs, gossip, loot, vendor, bank, mail, class trainer, trade, professions, enchanting, inspect, dressing room, battleground queue and scoreboard, world map, flight map, friends / Who / Guild, raid tab, LFG, guild and communities, options and key bindings, chat settings, AddOn list, pop-ups, right-click menus, dropdowns, pet stable, tabard and charters, clock and stopwatch. Also **Questie**'s tracker and the Details! meter, and the stock-looking widgets on other addons' pages inside the options window. Each skin has its own switch.
+Gold-and-dark look for the Blizzard windows: Esc menu, character, reputation, skills, honor, spellbook, talents, macros, quest log and dialogs, gossip, loot, vendor, mail, class trainer, trade, professions, enchanting, inspect, dressing room, battleground queue and scoreboard, world map, flight map, friends / Who / Guild, raid tab, LFG, guild and communities, options and key bindings, chat settings, AddOn list, pop-ups, right-click menus, dropdowns, pet stable, tabard and charters, clock and stopwatch. Also **Questie**'s tracker and the Details! meter, and the stock-looking widgets on other addons' pages inside the options window. Each skin has its own switch.
 
 ## Profiles (`/cui` -> Profiles)
 
@@ -95,7 +95,7 @@ Gold-and-dark look for the Blizzard windows: Esc menu, character, reputation, sk
 
 ## Added in 0.58.2
 - **Window stacking**: the settings, Friends and Heal Advisor windows open side by side with Blizzard's windows and push or close each other like Blizzard's own (switch under General).
-- **Forever debuffs in combat**: target frame buffs and debuffs and your debuffs on nameplates keep working while the game locks aura details. **Raid Debuffs** is Era only (Forever hides other players' debuff names in combat).
+- **Forever debuffs in combat**: target frame buffs and debuffs and your debuffs on nameplates keep working while the game locks aura details.
 
 ## Added in 0.58.1
 - **Forever map and quest log** fully skinned; **weapon imbue timer** on the Totem Bar; **Rockbiter counts as tank** for nameplate threat colors.
@@ -122,7 +122,7 @@ Gold-and-dark look for the Blizzard windows: Esc menu, character, reputation, sk
 - Module switches are **per character**; highlights and hover glows follow the **Border color**.
 
 ## Class support
-What each class-dependent module covers today (Classic Era). Guides and class modules are added as they are made.
+What each class-dependent module covers today. Guides and class modules are added as they are made.
 
 | Module | Supported | To add |
 | --- | --- | --- |

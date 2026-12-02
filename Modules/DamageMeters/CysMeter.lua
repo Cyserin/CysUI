@@ -21,7 +21,6 @@ CysUI:RegisterModule({
     open = function() CysUI:OpenConfig("Damage Meter") end,
     body = function()
 local CUI = CysUI
-if not CUI.isForever then return end
 if not (C_DamageMeter and C_DamageMeter.GetCombatSessionFromType and Enum and Enum.DamageMeterType) then return end
 local W = CUI.W
 local T = W.T

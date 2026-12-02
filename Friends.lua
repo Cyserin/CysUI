@@ -169,31 +169,6 @@ local function CollectIgnores()
     return list
 end
 
-local function CollectWho()
-    local list, total = {}, 0
-    local C = C_FriendList
-    local n, tot
-    if C and C.GetNumWhoResults then n, tot = C.GetNumWhoResults() elseif GetNumWhoResults then n, tot = GetNumWhoResults() end
-    n = tonumber(n) or 0
-    total = tonumber(tot) or n
-    for i = 1, n do
-        local e
-        local info = C and C.GetWhoInfo and C.GetWhoInfo(i)
-        if info then
-            e = { name = info.fullName, guild = info.fullGuildName, level = info.level, race = info.raceStr,
-                class = info.classStr, area = info.area, file = info.filename }
-        elseif GetWhoInfo then
-            local name, guild, level, race, class, zone, file = GetWhoInfo(i)
-            if name then e = { name = name, guild = guild, level = level, race = race, class = class, area = zone, file = file } end
-        end
-        if e and e.name then
-            e.kind, e.online, e.char, e.sameGame, e.key = "who", true, e.name, true, "p:" .. e.name
-            list[#list + 1] = e
-        end
-    end
-    return list, total
-end
-
 local function AgoParts(y, mo, d, h)
     if y and y > 0 then return y .. "y ago" end
     if mo and mo > 0 then return mo .. "mo ago" end
@@ -305,7 +280,7 @@ end
 -- Window
 --------------------------------------------------------------------------------
 local f, list, rows, track, thumb, searchBox, searchHint
-local tabFriends, tabWho, tabGuild, tabIgnore, footM, emptyText
+local tabFriends, tabGuild, tabIgnore, footM, emptyText
 local tabBar, tiles, me, statusDD, bcBox, bcHint, densityDD, addBtn, fline
 local Layout -- set further down
 local menu, catcher, popup
@@ -314,8 +289,6 @@ local view, offset = {}, 0
 local selected
 local query = ""
 local dirty = false
-local whoSearching = false
-local whoSuppress -- until when to keep Blizzard's own Who panel from opening on top of ours
 
 local function Visible() return max(1, floor((f:GetHeight() - TOP - BOTTOM) / ROW_H)) end
 
@@ -574,16 +547,6 @@ local function ShowEntry(r, e)
             short = DIM .. (e.ago or "Offline")
         end
         if e.note and e.note ~= "" then sub = sub .. DIM .. '  "' .. e.note .. '"' end
-    elseif e.kind == "who" then
-        local cr, cg, cb = ClassColor(e.class, e.file)
-        SetIcon(r, "class", e.class, e.file, true, nil)
-        r.name:SetTextColor(cr, cg, cb)
-        r.name:SetText(e.name)
-        if e.level then r.right:SetText(e.level) end
-        local s = format("%s %s", e.race or "", e.class or "")
-        if e.area and e.area ~= "" then s = s .. " - " .. e.area end
-        sub = LIGHT .. s .. ((e.guild and e.guild ~= "") and (DIM .. "  <" .. e.guild .. ">") or "")
-        short = e.area or ""
     else
         local st = nil
         if e.online then
@@ -660,9 +623,7 @@ local function Update()
     end
     if emptyText then
         if total == 0 then
-            if mode == "who" then
-                emptyText:SetText("Type a name, a level range (10-20), a class or a zone\nand press Enter. Leave it empty to list your zone.")
-            elseif mode == "ignore" then
+            if mode == "ignore" then
                 emptyText:SetText("Nobody is ignored.")
             elseif mode == "guild" then
                 emptyText:SetText((IsInGuild and IsInGuild()) and "No members to show yet - the roster is loading." or "You are not in a guild.")
@@ -797,7 +758,7 @@ local function Rebuild()
         AddGroup("fav", "Favorites", fav, true)
         AddGroup("grp", "In my group", cats.grp)
         if d.groupByGame then
-            AddGroup("wow", CysUICompat.isForever and "Playing WoW Forever" or "Playing WoW Classic", cats.wow) -- the game you are in
+            AddGroup("wow", "Playing WoW Forever", cats.wow) -- the game you are in
             AddGroup("wowother", "Playing other WoW versions", cats.wowother)
             table.sort(cats.game, function(a, b)
                 local ga, gb = GameLabel(a), GameLabel(b)
@@ -839,10 +800,6 @@ local function Rebuild()
             AddGroup("gon", "Online", on, true)
             AddGroup("goff", "Offline", off, true)
         end
-        UpdateHeader()
-    elseif mode == "who" then
-        local items = CollectWho()
-        AddGroup("who", "Results", items, true)
         UpdateHeader()
     else
         local items = {}
@@ -919,10 +876,10 @@ local function OpenMenu(row, e)
     else
         if e.online then show[#show + 1] = menu.whisper end
         if e.online and e.sameGame and e.char then show[#show + 1] = menu.invite end
-        show[#show + 1] = (e.kind == "who" or e.kind == "guild") and menu.addfriend or menu.remove
+        show[#show + 1] = e.kind == "guild" and menu.addfriend or menu.remove
     end
     local title = e.char or e.name or ""
-    if e.kind == "guild" or e.kind == "who" then title = Ambiguate(title, "guild") end
+    if e.kind == "guild" then title = Ambiguate(title, "guild") end
     menu.title:SetText(title)
     for _, b in ipairs(menu.items) do b:Hide() end
     for i, b in ipairs(show) do
@@ -990,28 +947,6 @@ local function OpenPopup(title, hint, onOk)
     popup.edit:SetFocus()
 end
 
-local function RunWho()
-    local text = strtrim and strtrim(query or "") or (query or "")
-    if text == "" then
-        local zone = GetRealZoneText and GetRealZoneText() or GetZoneText and GetZoneText() or ""
-        if zone == "" then Print("Type something to search for first.") return end
-        text = 'z-"' .. zone .. '"'
-    end
-    whoSearching = true
-    selected, offset = nil, 0
-    whoSuppress = (FriendsFrame and not FriendsFrame:IsShown()) and (GetTime() + 4) or nil
-    local C = C_FriendList
-    if C and C.SetWhoToUi then C.SetWhoToUi(true) elseif SetWhoToUI then SetWhoToUI(1) end
-    local ok, err
-    if C and C.SendWho then
-        ok, err = pcall(C.SendWho, text, Enum and Enum.SocialWhoOrigin and Enum.SocialWhoOrigin.Social or nil)
-    elseif SendWho then
-        ok, err = pcall(SendWho, text)
-    end
-    if ok == false then whoSearching = false; Print("Could not run that search: " .. tostring(err)) end
-    Rebuild()
-end
-
 -- the Guild tab gets one button at the bottom (Blizzard's Guild & Communities window); the other tabs use the full height
 local function FooterLayout()
     if not (f and footM) then return end
@@ -1023,9 +958,8 @@ local function FooterLayout()
     footM:SetShown(guild)
     if fline then fline:SetShown(guild) end
     if addBtn then
-        -- the gold button: add a friend / ignore a player, or run the search on the Who tab; none on the Guild tab
+        -- the gold button: add a friend / ignore a player; none on the Guild tab
         addBtn:SetShown(not guild)
-        addBtn.glyph:SetKind(mode == "who" and "right" or "plus")
         densityDD:ClearAllPoints()
         if guild then densityDD:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -SEARCH_Y)
         else densityDD:SetPoint("TOPRIGHT", addBtn, "TOPLEFT", -6, 0) end
@@ -1058,7 +992,6 @@ local function SetMode(m)
     if mode == "guild" and m ~= "guild" then LeaveGuild() end
     mode = m
     tabFriends:SetPrimary(m == "friends")
-    tabWho:SetPrimary(m == "who")
     tabGuild:SetPrimary(m == "guild")
     tabIgnore:SetPrimary(m == "ignore")
     if m == "guild" then
@@ -1066,7 +999,7 @@ local function SetMode(m)
         if SetGuildRosterShowOffline then SetGuildRosterShowOffline(true) end -- we sort online / offline ourselves
         RequestRoster()
     end
-    searchHint:SetText(m == "who" and "Search players... (press Enter)" or (m == "friends" and "Search name, zone, note" or "Search..."))
+    searchHint:SetText(m == "friends" and "Search name, zone, note" or "Search...")
     selected, offset, query = nil, 0, ""
     searchBox:SetText("")
     searchHint:Show()
@@ -1216,7 +1149,7 @@ function Layout()
         end
     end
     local shown = {}
-    for _, b in ipairs({ tabFriends, tabWho, tabGuild, tabIgnore }) do if b.usable then shown[#shown + 1] = b end end
+    for _, b in ipairs({ tabFriends, tabGuild, tabIgnore }) do if b.usable then shown[#shown + 1] = b end end
     local bw = (w - 6 - (#shown - 1) * 2) / max(1, #shown)
     for i, b in ipairs(shown) do
         b:ClearAllPoints()
@@ -1340,7 +1273,7 @@ end
 local function BuildControls()
     -- count tiles: friends online, friends in this game, guild online (click Guild to open that tab)
     tiles = {}
-    local TILE_LABELS = { "ONLINE", CysUICompat.isForever and "IN FOREVER" or "IN THIS GAME", "GUILD" }
+    local TILE_LABELS = { "ONLINE", "IN FOREVER", "GUILD" }
     for i = 1, 3 do
         local t = CreateFrame("Button", nil, f)
         t:SetHeight(TILE_H)
@@ -1391,10 +1324,6 @@ local function BuildControls()
     end
     tabFriends = Tab("Friends")
     tabFriends:SetScript("OnClick", function() SetMode("friends") end)
-    tabWho = Tab("Who")
-    tabWho:SetScript("OnClick", function() SetMode("who") end)
-    -- WoW Forever: /who lives in Blizzard's Looking For Group window there, so ours steps aside
-    if CysUICompat.isForever then tabWho.usable = false; tabWho:Hide() end
     tabGuild = Tab("Guild")
     tabGuild:SetScript("OnClick", function() SetMode("guild") end)
     tabIgnore = Tab("Ignore")
@@ -1411,13 +1340,12 @@ local function BuildControls()
     addBtn:SetScript("OnEnter", function(s)
         s.bg:SetAlpha(0.8)
         GameTooltip:SetOwner(s, "ANCHOR_TOP")
-        GameTooltip:AddLine(mode == "who" and "Search" or (mode == "ignore" and "Ignore a player" or "Add a friend"), 1, 0.82, 0)
+        GameTooltip:AddLine(mode == "ignore" and "Ignore a player" or "Add a friend", 1, 0.82, 0)
         GameTooltip:Show()
     end)
     addBtn:SetScript("OnLeave", function(s) s.bg:SetAlpha(1); GameTooltip:Hide() end)
     addBtn:SetScript("OnClick", function()
-        if mode == "who" then RunWho()
-        elseif mode == "ignore" then OpenPopup("Ignore Player", "Character name", AddIgnore)
+        if mode == "ignore" then OpenPopup("Ignore Player", "Character name", AddIgnore)
         else OpenPopup("Add Friend", "Character name, or a BattleTag like Name#1234", AddFriend) end
     end)
 
@@ -1447,14 +1375,13 @@ local function BuildControls()
     searchBox:SetScript("OnTextChanged", function(s)
         query = s:GetText() or ""
         searchHint:SetShown(query == "" and not s:HasFocus())
-        if mode == "who" then return end -- a who search only runs when you press Enter
         offset = 0
         Rebuild()
     end)
     searchBox:SetScript("OnEditFocusGained", function() searchHint:Hide() end)
     searchBox:SetScript("OnEditFocusLost", function(s) searchHint:SetShown((s:GetText() or "") == "") end)
     searchBox:SetScript("OnEscapePressed", function(s) s:SetText(""); s:ClearFocus() end)
-    searchBox:SetScript("OnEnterPressed", function(s) if mode == "who" then RunWho() end s:ClearFocus() end)
+    searchBox:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
 end
 
 local function Build()
@@ -1519,7 +1446,7 @@ local function Build()
     footM:SetPoint("BOTTOM", f, "BOTTOM", 0, 12)
     footM:SetScript("OnClick", OpenGuildWindow)
     footM:Hide()
-    if CysUICompat and CysUICompat.isForever and _G.GuildMicroButton then
+    if _G.GuildMicroButton then
         -- WoW Forever: opening Blizzard's guild window from addon code taints the game's window manager (the
         -- world map's quest pins then get blocked). A secure click on Blizzard's Guild micro button sits over
         -- this button instead. It belongs to UIParent, so this window stays free to open and move in combat,
@@ -1573,21 +1500,14 @@ local function Build()
     end
     -- events: refresh when the lists change (batched)
     for _, ev in ipairs({ "FRIENDLIST_UPDATE", "BN_FRIEND_LIST_SIZE_CHANGED", "BN_FRIEND_INFO_CHANGED",
-        "BN_FRIEND_ACCOUNT_ONLINE", "BN_FRIEND_ACCOUNT_OFFLINE", "IGNORELIST_UPDATE", "WHO_LIST_UPDATE", "GUILD_ROSTER_UPDATE", "GUILD_MOTD", "PLAYER_GUILD_UPDATE",
+        "BN_FRIEND_ACCOUNT_ONLINE", "BN_FRIEND_ACCOUNT_OFFLINE", "IGNORELIST_UPDATE", "GUILD_ROSTER_UPDATE", "GUILD_MOTD", "PLAYER_GUILD_UPDATE",
         "BN_INFO_CHANGED", "PLAYER_LEVEL_UP", "GROUP_ROSTER_UPDATE" }) do
-        if not (ev == "WHO_LIST_UPDATE" and CysUICompat.isForever) then pcall(f.RegisterEvent, f, ev) end
+        pcall(f.RegisterEvent, f, ev)
     end
-    f:SetScript("OnEvent", function(_, event)
-        if event == "WHO_LIST_UPDATE" then whoSearching = false end
-        dirty = true
-    end)
+    f:SetScript("OnEvent", function() dirty = true end)
     local acc = 0
     f:SetScript("OnUpdate", function(_, dt)
         acc = acc + dt
-        if whoSuppress then
-            if GetTime() > whoSuppress then whoSuppress = nil
-            elseif FriendsFrame and FriendsFrame:IsShown() then pcall(FriendsFrame.Hide, FriendsFrame) end -- not HideUIPanel: taints the window manager
-        end
         if dirty and acc > 0.2 then dirty = false; acc = 0; Rebuild() end
     end)
     f:SetScript("OnShow", function()
@@ -1603,7 +1523,6 @@ local function Build()
         CloseMenu()
         if popup then popup:Hide() end
         if mode == "guild" then LeaveGuild() end
-        if C_FriendList and C_FriendList.SetWhoToUi and not (FriendsFrame and FriendsFrame:IsShown()) then C_FriendList.SetWhoToUi(false) end
     end)
     tinsert(UISpecialFrames, "CysFriendsFrame")
     CUI:ManageWindow(f, "left", 0) -- the same spot as Blizzard's Friends window
@@ -1630,28 +1549,7 @@ end
 -- Open / close, Social key
 --------------------------------------------------------------------------------
 function F.Rebuild() if f then Rebuild() end end
-F.SetMode, F.RunWho = SetMode, RunWho
-
--- Open the window on the Who tab and run a search (what /who does when we take it over)
-function F:OpenWho(text)
-    if not f or CysUICompat.isForever then return end
-    CUI:ShowWindow(f)
-    SetMode("who")
-    query = strtrim and strtrim(text or "") or (text or "")
-    searchBox:SetText(query)
-    RunWho()
-end
-
-local origWho
-function F.ApplyWho()
-    if not SlashCmdList then return end
-    if DB().takeKey and f and not CysUICompat.isForever then -- Forever: /who stays Blizzard's (Looking For Group)
-        if not origWho then origWho = SlashCmdList["WHO"] end
-        SlashCmdList["WHO"] = function(msg) F:OpenWho(msg) end
-    elseif origWho then
-        SlashCmdList["WHO"] = origWho
-    end
-end
+F.SetMode = SetMode
 
 function F.IsActive() return f ~= nil and DB().takeKey end
 
@@ -1689,7 +1587,6 @@ function F.Enable()
         ApplyKey()
     end)
     ApplyKey()
-    F.ApplyWho()
 end
 
 --------------------------------------------------------------------------------
@@ -1799,9 +1696,9 @@ CUI:RegisterModule({
 CUI:RegisterPage("Friends", function(page)
     local width = 480
     W.Header(page, "Friends", width):SetPoint("TOPLEFT", 0, -4)
-    local cb = W.Checkbox(page, "Social key (O) and /who open this window instead of Blizzard's",
+    local cb = W.Checkbox(page, "Social key (O) opens this window instead of Blizzard's",
         function() return DB().takeKey end,
-        function(on) DB().takeKey = on; if F.ApplyKey then F.ApplyKey() end; F.ApplyWho() end)
+        function(on) DB().takeKey = on; if F.ApplyKey then F.ApplyKey() end end)
     cb:SetPoint("TOPLEFT", 4, -34)
     local gb = W.Checkbox(page, "Group online friends by the game they are playing",
         function() return DB().groupByGame end,
@@ -1817,7 +1714,7 @@ CUI:RegisterPage("Friends", function(page)
             "Right-click someone for Whisper / Invite / Remove; double-click a name to whisper.",
             "Row size (Comfortable or Compact) is the dropdown next to the search box.",
             "Your status (Online / Away / Busy) and Battle.net broadcast are at the top of the window.",
-            "The Who tab searches players (name, level range, class or zone) when you press Enter.",
+            "/who stays in Blizzard's Looking For Group window.",
             "Blizzard's own friends window is untouched and still opens from the micro menu.",
         })
 end)

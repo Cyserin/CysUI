@@ -834,11 +834,9 @@ charDB.profiles = charDB.profiles or {}
 charDB.specBindings = charDB.specBindings or {}
 local activeSpec = GetActiveTalentGroup and GetActiveTalentGroup() or 1
 local targetProfile = charDB.specBindings[activeSpec]
--- leveling sets are WoW Forever only; on Era a saved level set is ignored
-local levelSetsOn = CysUICompat and CysUICompat.isForever
 -- provided set: add its profiles (your edits are kept) and use it. The first time it also turns on
 -- "Switch profile by level"; if you turn that off later, it stays off.
-if levelSetsOn and provided and (charDB.levelSet or not charDB.providerSeen) then
+if provided and (charDB.levelSet or not charDB.providerSeen) then
 charDB.providerSeen = true
 for _, stage in ipairs(LEVEL_SETS[provided]) do
 if not charDB.profiles[stage.name] then
@@ -853,7 +851,7 @@ else
 provided = nil
 end
 -- "Follow my talents": the leveling set for your main talent tree (only sets you have added)
-if levelSetsOn and not provided and charDB.levelSet and charDB.levelSetByTalents then
+if not provided and charDB.levelSet and charDB.levelSetByTalents then
 local tree = TopTalentTree()
 local _, myClass = UnitClass("player")
 if tree then
@@ -869,7 +867,7 @@ if pick then charDB.levelSet = pick end
 end
 end
 -- a leveling set picks the profile for your level (and wins over the talent spec binding)
-if levelSetsOn and charDB.levelSet then
+if charDB.levelSet then
 local byLevel = LevelSetProfileName(charDB.levelSet, (event == "PLAYER_LEVEL_UP" and tonumber(levelArg)) or nil)
 if byLevel and charDB.profiles[byLevel] then targetProfile = byLevel end
 end
@@ -1890,10 +1888,8 @@ local function BuildUpgradeSettingsPage(page)
     -- leveling sets: ready-made profiles per level range, switched by your level
     local _, myClass = UnitClass("player")
     local mySets = {}
-    -- WoW Forever only: the sets use Forever's stats and talent trees; Era keeps the plain Upgrade page
-    local isForever = CysUICompat and CysUICompat.isForever
     for _, key in ipairs(LEVEL_SET_ORDER) do
-        if isForever and LEVEL_SETS[key] and LEVEL_SETS[key].class == myClass then mySets[#mySets + 1] = key end
+        if LEVEL_SETS[key] and LEVEL_SETS[key].class == myClass then mySets[#mySets + 1] = key end
     end
     local setBtns, byLevel = {}, nil
     if #mySets > 0 then

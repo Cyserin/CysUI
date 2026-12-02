@@ -92,7 +92,6 @@ local MYFAM = FAMILY[myClass]
 local function FamLists(f)
     return { f.main or {}, f.fast or {}, f.group or {} }
 end
-local ht = { on = false, ranks = {}, pending = {} } -- the /cuiheal test: what each rank really healed
 local PV -- preview class token while the made-up sample is showing (nil = your real character)
 
 --------------------------------------------------------------------------------
@@ -784,7 +783,7 @@ local function Refresh(fresh)
         y = y - 18
     end
     y = y - 10
-    y = y - Para(y, "Per mana is heal divided by mana cost. Bonus kept is how much of your bonus healing the rank keeps: spells learned under level 20 and ranks far below your level lose some, which is the downranking penalty. Group heals show the first target. Damage-over-time and heal-over-time parts of spells (Regrowth, Renew) are not counted. These are estimates" .. ((CysUICompat and CysUICompat.isForever) and "." or "; /cuiheal logs the heal preview next to the real heal if a number looks off."), T.dim) - 10
+    y = y - Para(y, "Per mana is heal divided by mana cost. Bonus kept is how much of your bonus healing the rank keeps: spells learned under level 20 and ranks far below your level lose some, which is the downranking penalty. Group heals show the first target. Damage-over-time and heal-over-time parts of spells (Regrowth, Renew) are not counted. These are estimates.", T.dim) - 10
 
     content:SetHeight(math.max(-y + 10, 100))
 end
@@ -993,11 +992,7 @@ function CUI.HealAdvisorReport()
                         castTxt = string.format(" cast game %.1f adv %s", castMs / 1000, Fmt1(r.cast))
                     end
                 end
-                local t = ht.ranks[r.id]
                 local test = castTxt
-                if t then
-                    test = castTxt .. string.format(" | amount %s, overheal %s%s", tostring(t.real), tostring(t.over or 0), t.clean and "" or " (critical, not clean)")
-                end
                 add(string.format("- %s rank %s id %s lvl %s heal %s cost %s%s | %s", name, r.rank, tostring(r.id), tostring(lv), Fmt(r.heal), Fmt(r.cost), test, raw))
             end
         end
@@ -1008,7 +1003,6 @@ function CUI.HealAdvisorReport()
     for _, row in ipairs(rows) do
         add("- " .. row.label .. ": " .. (row.rec and (row.rec.spell .. " " .. row.rec.rank) or "none"))
     end
-    if ht.unmatched then add("Heals heard but not matched to a rank: " .. ht.unmatched) end
     MYFAM, PV = saved, savedPV
 
     -- the Discord /bug command takes 1500 characters, so the report comes in parts of up to 1400
@@ -1106,209 +1100,6 @@ SlashCmdList["CYSRANK"] = function(msg)
     else
         Toggle(msg == "open")
     end
-end
-
-
---------------------------------------------------------------------------------
--- /cuiheal: the heal test. Scans, then logs what each heal rank really heals next to what the numbers say.
---------------------------------------------------------------------------------
-local testBox, testRows
-local ev = CreateFrame("Frame")
-
-local function TestRanks()
-    local out = {}
-    local book = BookRanks()
-    for _, group in ipairs(FamLists(FAMILY[myClass])) do
-        for _, name in ipairs(group) do
-            local ranks = {}
-            for rank, id in pairs(book[name] or {}) do ranks[#ranks + 1] = { name = name, rank = rank, id = id } end
-            table.sort(ranks, function(a, b) return a.rank < b.rank end)
-            for _, r in ipairs(ranks) do out[#out + 1] = r end
-        end
-    end
-    return out
-end
-
-local function RefreshTest()
-    if not testBox then return end
-    for _, o in ipairs(testRows) do o:Hide() end
-    wipe(testRows)
-    local function Line(y, text, color, size, x, width)
-        local fs = W.Text(testBox, size or 12, color or T.text)
-        fs:SetPoint("TOPLEFT", x or 12, y)
-        fs:SetWidth(width or 336)
-        fs:SetJustifyH("LEFT")
-        fs:SetWordWrap(true)
-        fs:SetText(text)
-        testRows[#testRows + 1] = fs
-        return fs
-    end
-    local list = TestRanks()
-    local done = 0
-    for _, r in ipairs(list) do if ht.ranks[r.id] and ht.ranks[r.id].clean then done = done + 1 end end
-    local y = -36
-    local s1 = Line(y, "1. Cast each heal below once on anyone, even yourself at full health. A critical heal does not count (it doubles the number), so just cast that rank again.", T.desc, 11)
-    y = y - math.max(s1:GetStringHeight(), 28) - 6
-    local s2 = Line(y, "2. When it says All ranks logged, click Copy report. In the cysui-feedback channel in Discord type /bug, pick your class under area, and paste the report into text. If the report has more than one part, send each part the same way.", T.desc, 11)
-    y = y - math.max(s2:GetStringHeight(), 28) - 8
-    if #list == 0 then
-        Line(y, "No heal ranks found in your spellbook yet.", T.text, 12)
-        y = y - 20
-    elseif done == #list then
-        Line(y, "|cFF4FD66BAll ranks logged.|r Click Copy report.", T.text, 13)
-        y = y - 22
-    else
-        Line(y, "Ranks logged: |cFFFFD100" .. done .. " / " .. #list .. "|r", T.text, 12)
-        y = y - 20
-    end
-    for _, r in ipairs(list) do
-        local t = ht.ranks[r.id]
-        local mark, text
-        if t and t.clean then
-            mark, text = "|cFF4FD66BOK|r", "healed " .. t.real .. ((t.over or 0) > 0 and (", overheal " .. t.over) or "")
-        elseif t then
-            mark, text = "|cFFFF5555!|r", "cast it again (it was a critical)"
-        else
-            mark, text = "|cFF888888-|r", "|cFF888888waiting|r"
-        end
-        Line(y, mark .. "  " .. r.name .. " Rank " .. r.rank .. "   " .. text, T.text, 12)
-        y = y - 17
-    end
-    if ht.heard then
-        y = y - 6
-        local hl = Line(y, "|cFF888888Last heard: " .. ht.heard .. "|r", T.desc, 10)
-        y = y - math.max(hl:GetStringHeight(), 12)
-    else
-        y = y - 6
-        local hl = Line(y, "|cFF888888Nothing heard yet. Cast a heal.|r", T.desc, 10)
-        y = y - 12
-    end
-    testBox:SetHeight(-y + 14)
-end
-
-local function StopTest()
-    if not ht.on then return end
-    ht.on = false
-    ev:UnregisterAllEvents()
-    CUI:Print("Heal log is off.")
-end
-
-local function BuildTestBox()
-    if testBox then return end
-    testBox = CreateFrame("Frame", "CysHealTestFrame", UIParent)
-    testBox:SetSize(360, 200)
-    testBox:SetPoint("TOP", UIParent, "TOP", 0, -110)
-    testBox:SetFrameStrata("DIALOG")
-    testBox:SetToplevel(true)
-    testBox:SetClampedToScreen(true)
-    testBox:SetMovable(true)
-    testBox:EnableMouse(true)
-    testBox:RegisterForDrag("LeftButton")
-    testBox:SetScript("OnDragStart", testBox.StartMoving)
-    testBox:SetScript("OnDragStop", testBox.StopMovingOrSizing)
-    testBox:Hide()
-    testRows = {}
-    W.Texture(testBox, "BACKGROUND", T.bg):SetAllPoints()
-    W.Border(testBox, 2, T.border, "BORDER")
-    local strip = W.Texture(testBox, "ARTWORK", T.header)
-    strip:SetPoint("TOPLEFT", 2, -2)
-    strip:SetPoint("TOPRIGHT", -2, -2)
-    strip:SetHeight(24)
-    local title = W.Text(testBox, 12, T.accent)
-    title:SetPoint("TOPLEFT", 12, -9)
-    title:SetText("HEAL TEST")
-    local close = W.Button(testBox, 22, 18, "X")
-    close:SetPoint("TOPRIGHT", -6, -7)
-    close:SetScript("OnClick", function() testBox:Hide() end)
-    local copy = W.Button(testBox, 100, 18, "Copy report", true)
-    copy:SetPoint("RIGHT", close, "LEFT", -6, 0)
-    copy:SetScript("OnClick", function() CUI.HealAdvisorReport() end)
-    -- closing the box ends the test: logging turns itself off
-    testBox:SetScript("OnHide", StopTest)
-end
-
-ev:SetScript("OnEvent", function(_, event)
-    if not ht.on then return end
-    if event == "UNIT_SPELLCAST_START" then
-        local name, _, _, _, _, _, _, _, spellID = UnitCastingInfo("player")
-        if not spellID then return end
-        local tgt = UnitExists("target") and UnitIsFriend("player", "target") and "target" or "player"
-        ht.pending[spellID] = UnitGetIncomingHeals and UnitGetIncomingHeals(tgt) or nil
-        ht.lastCast = { name = name, id = spellID }
-        ht.heard = "cast " .. tostring(name) .. " (id " .. tostring(spellID) .. ")"
-        RefreshTest()
-    elseif event == "COMBAT_LOG_EVENT_UNFILTERED" then
-        local _, sub, _, srcGUID, _, _, _, _, _, _, _, spellID, spellName, _, amount, overheal, _, crit = CombatLogGetCurrentEventInfo()
-        if sub ~= "SPELL_HEAL" or srcGUID ~= UnitGUID("player") then return end
-        -- match the heal to a rank: by its spell ID, else by the spell that was just cast
-        local list = TestRanks()
-        local known
-        for _, r in ipairs(list) do if r.id == spellID then known = r.id break end end
-        if not known and ht.lastCast and (spellName == ht.lastCast.name or spellName == nil) then
-            for _, r in ipairs(list) do if r.id == ht.lastCast.id then known = r.id break end end
-        end
-        ht.heard = "heal " .. tostring(spellName) .. " (id " .. tostring(spellID) .. ", amount " .. tostring(amount) .. ")" .. (known and "" or " - not matched to a rank")
-        if not known then
-            ht.unmatched = (ht.unmatched or "") .. string.format("%s id %s; ", tostring(spellName), tostring(spellID))
-            RefreshTest()
-            return
-        end
-        spellID = known
-        local old = ht.ranks[spellID]
-        if old and old.clean then return end
-        ht.ranks[spellID] = {
-            real = amount, pred = ht.pending[spellID], over = overheal, crit = crit and true or false,
-            clean = not crit and (amount or 0) > 0,
-        }
-        RefreshTest()
-        local all = true
-        for _, r in ipairs(TestRanks()) do
-            if not (ht.ranks[r.id] and ht.ranks[r.id].clean) then all = false break end
-        end
-        if all then CUI:Print("Heal test: All ranks logged. Click Copy report.") end
-    end
-end)
-
-SLASH_CUIHEAL1 = "/cuiheal"
-SlashCmdList["CUIHEAL"] = function(msg)
-    msg = strtrim((msg or ""):lower())
-    if CysUICompat and CysUICompat.isForever then
-        CUI:Print("The heal test reads the combat log, which addons can't see on WoW Forever. /cuirank still works.")
-        return
-    end
-    if not FAMILY[myClass] then
-        CUI:Print("The heal test is for Druids, Paladins, Priests and Shamans.")
-        return
-    end
-    BuildTestBox()
-    if msg == "off" then
-        if ht.on then testBox:Hide() else CUI:Print("Heal log is already off.") end
-        return
-    elseif msg == "clear" then
-        wipe(ht.ranks)
-        wipe(ht.pending)
-        RefreshTest()
-        CUI:Print("Heal log cleared.")
-        return
-    end
-    if ht.on then
-        CUI:Print("Heal log is already on")
-        testBox:Show()
-        RefreshTest()
-        return
-    end
-    wipe(ht.ranks)
-    wipe(ht.pending)
-    ht.heard, ht.unmatched, ht.lastCast = nil, nil, nil
-    -- the scan runs by itself, so there is no Scan step
-    TakeSnapshot()
-    if win and win:IsShown() then Refresh(false) end
-    ht.on = true
-    ev:RegisterUnitEvent("UNIT_SPELLCAST_START", "player")
-    ev:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
-    testBox:Show()
-    RefreshTest()
-    CUI:Print("Heal log is ON. Follow the steps in the Heal Test box.")
 end
 
 do

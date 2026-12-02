@@ -106,8 +106,8 @@ local function Apply(found, choice, noReload)
             if pick == "theirs" then off[key] = true end
         end
         if pick == "cys" then
-            -- WoW Forever wants the character's GUID here (a name is silently ignored); Classic Era takes the name
-            local me = (CysUICompat.isForever and UnitGUID("player")) or UnitName("player")
+            -- WoW Forever wants the character's GUID here (a name is silently ignored)
+            local me = UnitGUID("player") or UnitName("player")
             for _, folder in ipairs(Folders(c)) do pcall(DisableAddOn, folder, me) end
         end
     end

@@ -58,7 +58,7 @@ local function ScanBags()
     -- WoW Forever's reagent bag (bag 5) has no Enum entry there, so fall back to one past the normal bags,
     -- the same way Cys's Bags does (crates land in the reagent bag).
     local last = (Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag)
-        or ((CUI.isForever and (NUM_BAG_SLOTS or 4) + 1) or NUM_BAG_SLOTS or 4)
+        or ((NUM_BAG_SLOTS or 4) + 1)
     for bag = 0, last do
         local n = C_Container.GetContainerNumSlots(bag) or 0
         for slot = 1, n do

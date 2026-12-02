@@ -4,7 +4,7 @@
 -- The small hub the other Cys addons plug into:
 --   * a module registry, so every addon shows up in /cui with an on/off switch
 --   * saved settings (CysUIDB)
---   * client detection (Classic Era vs WoW Forever) and /cui debug for compatibility checks
+--   * client info (WoW Forever only) and /cui debug for compatibility checks
 --   * shared widgets (Widgets.lua), the settings window (Config.lua), Vendor module
 --
 -- A module addon (bags, armory, rolls...) starts its main file with:
@@ -34,13 +34,8 @@ local format = string.format
 local _, buildNumber, _, interface = GetBuildInfo()
 interface = tonumber(interface) or 0
 CUI.interface, CUI.build = interface, buildNumber
-if interface >= 16000 and interface < 17000 then
-    CUI.flavor, CUI.isForever = "WoW Forever", true
-elseif interface >= 11000 and interface < 12000 then
-    CUI.flavor, CUI.isEra = "Classic Era", true
-else
-    CUI.flavor = "Unknown client"
-end
+-- CysUI is WoW Forever only. isForever stays (always true) so any older check still reads right.
+CUI.flavor, CUI.isForever = "WoW Forever", true
 
 --------------------------------------------------------------------------------
 -- AddOn API wrappers (these moved into C_AddOns on newer clients)
@@ -182,7 +177,6 @@ local DEFAULTS = {
     chat = { skin = true, hideButtons = true, tabsSolid = true, classColors = true, timestamps = false, use24h = false, fontSize = 14,
              shortChannels = true },
     layout = {},      -- saved positions / sizes / scales from layout mode
-    blueShaman = false, -- draw Shamans blue (the later-expansion color) instead of Classic Era's pink
     snap = true,      -- snap dragged elements to a grid
     snapSize = 8,
     infobar = {
@@ -194,20 +188,6 @@ local DEFAULTS = {
     },
 }
 
--- Shaman blue instead of Classic Era's pink. It changes the game's own class color table, so every
--- Cys's UI frame, the chat names and other addons that read it follow. Turning it off needs a /reload.
-function CUI:ApplyShamanColor()
-    if not (CysUIDB and CysUIDB.blueShaman) then return end
-    -- WoW Forever: Shamans are blue already, and writing into the game's color table there would taint it
-    if CysUICompat and CysUICompat.isForever then return end
-    local t = RAID_CLASS_COLORS and RAID_CLASS_COLORS.SHAMAN
-    if not t then return end
-    t.r, t.g, t.b = 0.0, 0.44, 0.87
-    t.colorStr = "ff0070de"
-    if CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS.SHAMAN then
-        CUSTOM_CLASS_COLORS.SHAMAN.r, CUSTOM_CLASS_COLORS.SHAMAN.g, CUSTOM_CLASS_COLORS.SHAMAN.b = 0.0, 0.44, 0.87
-    end
-end
 
 
 local function CopyDefaults(dst, src)
@@ -276,11 +256,8 @@ function CUI:RegisterModule(def)
 end
 
 -- A module can be limited to a class: class = "SHAMAN" (or a list of class tokens).
--- It can also be left out of WoW Forever with forever = false (Forever has its own version built in).
 -- Every place that hides other classes' modules uses this, so those modules are hidden and never load there.
 function CUI:ClassAllowed(def)
-    if def and def.forever == false and CUI.isForever then return false end
-    if def and def.foreverOnly and not CUI.isForever then return false end -- built on something only WoW Forever has
     local want = def and def.class
     if not want then return true end
     local _, mine = UnitClass("player")
@@ -338,13 +315,8 @@ function CUI:DebugLines()
     L[#L + 1] = "  missing: " .. (#missing > 0 and table.concat(missing, ", ") or "none")
     local sh = CysUICompat and CysUICompat.shimmed or {}
     L[#L + 1] = "  filled in by Compat.lua: " .. (#sh > 0 and table.concat(sh, ", ") or "nothing (all old functions exist)")
-    -- WoW Forever: what is switched off there, and anything the safety net caught (each error once)
-    if self.isForever then
-        local off = {}
-        for _, key in ipairs(self.order) do
-            if self.modules[key].forever == false then off[#off + 1] = key end
-        end
-        L[#L + 1] = "  off on Forever: " .. (#off > 0 and table.concat(off, ", ") or "none")
+    -- anything the safety net caught (each error once)
+    do
         local errs = CysUICompat and CysUICompat.errors or {}
         L[#L + 1] = format("  caught on Forever (%d):", #errs)
         for _, e in ipairs(errs) do L[#L + 1] = "    " .. e end
@@ -388,7 +360,8 @@ events:SetScript("OnEvent", function(_, event, arg1)
         -- Era-only modules removed in 0.58.41 (Combat Log, Combat Numbers, Taunt Alert, Tremor Alert,
         -- Raid Debuffs, Armory, Equipment Flyout, Bank): drop what they left in the saved settings,
         -- in the live settings and in every saved profile. Old Armory sets also stop showing as bag categories.
-        for _, k in ipairs({ "combatLog", "combatText", "taunt", "tremor", "raidDebuffs", "armory" }) do
+        -- Phase 4 cleanup also drops the Era world-map position (map) and the blue Shamans switch (blueShaman).
+        for _, k in ipairs({ "combatLog", "combatText", "taunt", "tremor", "raidDebuffs", "armory", "map", "blueShaman" }) do
             CysUIDB[k] = nil
             local list = type(CysUIDB.profiles) == "table" and CysUIDB.profiles.list
             if type(list) == "table" then
@@ -403,7 +376,6 @@ events:SetScript("OnEvent", function(_, event, arg1)
         if type(CysUICharDB.modules) ~= "table" then CUI:SetModuleSwitches(CysUIDB.modules) end
         if CUI.W and CUI.W.ApplyWindowStyle then CUI.W.ApplyWindowStyle() end -- before any window is built
         if CUI.W and CUI.W.ApplyBorderStyle then CUI.W.ApplyBorderStyle() end
-        CUI:ApplyShamanColor()
         -- modules registered before the settings existed (the ones living in this addon)
         for _, key in ipairs(CUI.order) do
             local def = CUI.modules[key]
@@ -431,7 +403,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         end
         for _, key in ipairs(CUI.order) do
             local def = CUI.modules[key]
-            if def.onEnable and def.loadedEnabled and not (def.forever == false and CUI.isForever) then
+            if def.onEnable and def.loadedEnabled then
                 if CysUIDB.perf and CUI.Perf then pcall(setfenv, def.onEnable, CUI.Perf.Env(key)) end -- measuring mode
                 local ok, err = pcall(def.onEnable)
                 if not ok then CUI:Print("|cFFFF4040" .. key .. " failed to start:|r " .. tostring(err)) end
@@ -534,7 +506,7 @@ SlashCmdList["CYSUI"] = function(msg)
         if CUI.ToggleConfig then CUI:ToggleConfig() end
     else
         CUI:Print("Commands: /cui (settings)  /cui layout (move and resize)  /cui debug  /cui reload")
-        CUI:Print("More: /cfriends (friends)  /cysbags  /crt (rolls)  /cystotems  /cysraid  /cysmap  /way (waypoint)  /cuilevel (Spell Scout)  /cuiscan (trainer scan)  /cuirank (Heal Advisor)  /cuiheal (heal log)  /cuibugs (caught errors)")
+        CUI:Print("More: /cfriends (friends)  /cysbags  /crt (rolls)  /cystotems  /cysraid  /way (waypoint)  /cuilevel (Spell Scout)  /cuiscan (trainer scan)  /cuirank (Heal Advisor)  /cuibugs (caught errors)")
     end
 end
 
@@ -560,6 +532,7 @@ if CysChangelog then
                   "Cleanup: Cys's UI is WoW Forever only now. The Classic Era modules that could never run here are gone: Combat Log, Combat Numbers, Taunt Alert, Tremor Alert, Raid Debuffs, Armory, Equipment Flyout and the Bank window (Forever has its own versions or blocks what they read). The data they left behind is cleared from your saved settings and profiles, and old Armory sets no longer show up as bag categories.",
                   "Cleanup: the Skins page no longer carries Classic Era window skins that never ran on Forever (old Character, Spellbook, Quest Log, quest tracker and flight map).",
                   "Cys's Bags: the Armory Sets section is now called Equipment Sets (it shows your Blizzard Equipment Manager sets).",
+                  "Cleanup: the Classic Era code paths inside the remaining modules are gone too (unused Who tab, blue Shamans option, Edit Mode switch, Era heal estimates and map mover). Nothing you use on Forever changes. The /cuiheal heal log is removed: it read the combat log, which Forever hides from addons.",
               },
             },
             { version = "0.58.40", date = "2026-12-01",

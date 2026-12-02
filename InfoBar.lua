@@ -355,7 +355,7 @@ local function GetButton(key)
     -- (left click). Opening Blizzard windows from addon code taints the game's window manager, and the
     -- world map's quest pins then get blocked (SetPassThroughButtons).
     local dt0 = DT[key]
-    local blizz = CysUICompat and CysUICompat.isForever and dt0.secure and _G[dt0.secure]
+    local blizz = dt0.secure and _G[dt0.secure]
     if dt0.menuToggle then
         -- shows / hides the micro menu panel; the frame ref is set once that panel exists (IB:HookMenu)
         b = CreateFrame("Button", nil, bars[SlotOf(key)] or bars[1], "SecureHandlerClickTemplate")

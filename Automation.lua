@@ -43,7 +43,6 @@ local DEFAULTS = {
     bagBoEText = true,       -- Cys's Bags: small BoE tag on Bind on Equip gear
     bagSortReagent = true,   -- Cys's Bags: sorting also fills the reagent bag (WoW Forever)
     trainAll = true,         -- a Train all button on trainer windows (nothing is bought until you click it)
-    openContainers = true,   -- open clams, sacks and other openable bag items (Classic Era)
     autoResurrect = false,   -- accept a resurrection, unless the caster is still in a fight
     skipCinematics = false,  -- skip in-game cinematics (hold Shift to watch)
     hideErrors = false,      -- hide the red error spam ("Not enough rage", "Out of range"...)
@@ -347,32 +346,6 @@ local function AutoBags(open)
     else
         if bagsOpenedByUs and bags:IsShown() then bags:Close() end
         bagsOpenedByUs = nil
-    end
-end
-
---------------------------------------------------------------------------------
--- Openable bag items (clams, sacks, unlocked boxes) are opened one at a time, out of combat, when nothing
--- else is going on. Each item is tried once per session, so a locked box doesn't keep failing.
--- Classic Era only for now (WoW Forever may block opening items from addon code).
---------------------------------------------------------------------------------
-local tried, busy = {}, false
-local function OpenOne()
-    if not DB().openContainers or (CysUICompat and CysUICompat.isForever) then return end
-    if busy or InCombatLockdown() or UnitIsDeadOrGhost("player") then return end
-    if (LootFrame and LootFrame:IsShown()) or (MerchantFrame and MerchantFrame:IsShown())
-        or (BankFrame and BankFrame:IsShown()) or (MailFrame and MailFrame:IsShown()) or CursorHasItem() then return end
-    if not (C_Container and C_Container.GetContainerItemInfo and C_Container.UseContainerItem) then return end
-    for bag = 0, 4 do
-        for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
-            local info = C_Container.GetContainerItemInfo(bag, slot)
-            if info and info.hasLoot and not info.isLocked and info.hyperlink and not tried[info.hyperlink .. bag .. slot] then
-                tried[info.hyperlink .. bag .. slot] = true
-                busy = true
-                C_Timer.After(1, function() busy = false end)
-                C_Container.UseContainerItem(bag, slot)
-                return
-            end
-        end
     end
 end
 
@@ -724,7 +697,7 @@ local function Enable()
                          "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE", "UNIT_LEVEL", "LFG_LIST_ACTIVE_ENTRY_UPDATE",
                          "MERCHANT_SHOW", "MERCHANT_CLOSED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "MAIL_SHOW",
                          "MAIL_CLOSED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "PARTY_INVITE_REQUEST",
-                         "BAG_UPDATE_DELAYED", "LOOT_CLOSED", "QUEST_LOG_UPDATE", "TRAINER_SHOW", "TRAINER_CLOSED",
+                         "QUEST_LOG_UPDATE", "TRAINER_SHOW", "TRAINER_CLOSED",
                          "RESURRECT_REQUEST", "CINEMATIC_START", "UPDATE_SPELL_TARGET_ITEM_CONTEXT",
                          "CURRENT_SPELL_CAST_CHANGED" }) do
         pcall(frame.RegisterEvent, frame, e)
@@ -754,8 +727,6 @@ local function Enable()
         elseif event == "TRAINER_CLOSED" then
             training = false
             if StaticPopup_Hide then pcall(StaticPopup_Hide, "CYSUI_TRAIN_ALL") end
-        elseif event == "BAG_UPDATE_DELAYED" or event == "LOOT_CLOSED" then
-            C_Timer.After(0.3, function() pcall(OpenOne) end)
         elseif OPEN_EVENTS[event] or CLOSE_EVENTS[event] then
             AutoBags(OPEN_EVENTS[event])
         elseif event == "LOOT_READY" or event == "LOOT_OPENED" then
@@ -821,9 +792,6 @@ CUI:RegisterPage("Automation", function(page)
     Check("Fast loot (takes everything at once when auto-loot is on)", "fastLoot")
     Check("Accept quests and turn in finished ones (hold Shift to pause)", "autoQuest")
     Check("Tell your party when you finish a quest's objectives", "questAnnounce")
-    if not (CysUICompat and CysUICompat.isForever) then
-        Check("Open clams, sacks and other openable items (out of combat)", "openContainers")
-    end
     Gap()
 
     Head("Group and social")
@@ -856,9 +824,7 @@ CUI:RegisterPage("Automation", function(page)
     Head("Handy extras")
     Check("Train all button on trainer windows (cost on mouseover)", "trainAll")
     Check("Skip cinematics (hold Shift when one starts to watch it)", "skipCinematics")
-    if CysUICompat and CysUICompat.isForever then
-        Check("Gear picker for weapon stones, armor kits and enchants", "gearTarget")
-    end
+    Check("Gear picker for weapon stones, armor kits and enchants", "gearTarget")
     Gap()
 
     W.Notes(page, 4, y, width - 8, "", {
@@ -891,9 +857,7 @@ CUI:RegisterPage("Bags", function(page)
     Check("New Items section at the top", "bagRecent", BagsRefresh)
     Check("Alt-click an item to pin or unpin it", "bagPin")
     Check("Own split box on Shift-click (type the amount)", "bagSplit")
-    if CysUICompat and CysUICompat.isForever then
-        Check("Sorting also fills the reagent bag", "bagSortReagent")
-    end
+    Check("Sorting also fills the reagent bag", "bagSortReagent")
     y = y - 16
     W.Header(page, "Look", width):SetPoint("TOPLEFT", 0, y)
     y = y - 30

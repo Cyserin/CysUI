@@ -332,22 +332,6 @@ local function SkinScrollBar(sb)
     track:SetPoint("BOTTOMRIGHT", -3, 0)
 end
 
--- Reputation rows: drop the chunky stone frame, keep a hairline box around the bar itself
-local function SkinRepBar(bar)
-    if bar.cysSkinned then return end
-    bar.cysSkinned = true
-    local n = bar:GetName()
-    for _, k in ipairs({ "ReputationBarLeft", "ReputationBarRight" }) do
-        local t = n and _G[n .. k]
-        if t then t:SetAlpha(0) end
-    end
-    Box(bar, T.line, 0, 0)
-    -- flat fill instead of Blizzard's glossy bar; the standing colour is kept
-    local r, g, b = bar:GetStatusBarColor()
-    bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-    if r then bar:SetStatusBarColor(r, g, b) end
-end
-
 -- Walk a window's children (a few levels deep) and restyle the stone parts found there
 local function Walk(f, fn, depth, skip)
     for _, c in ipairs(Kids(f)) do
@@ -369,9 +353,6 @@ local function SkinTree(f, depth, skip)
             Blank(c)
         elseif t == "Button" then
             if not c.cysSkinned and HasStoneParts(c) then FlatButton(c) end
-        elseif t == "StatusBar" then
-            local n = c:GetName()
-            if n and n:find("^ReputationBar%d") then SkinRepBar(c) end
         end
     end, depth or 3, skip)
 end
@@ -1143,7 +1124,7 @@ end
 -- WoW Forever: windows built on the newer button-frame template put their bottom buttons and scroll bar on the
 -- themed border, outside the frame's own edges. Stretch our panel each time the window shows so they sit inside.
 local function FitPanelToButtons(f, panel, l, t)
-    if not (CysUICompat and CysUICompat.isForever) or not (f and panel) then return end
+    if not (f and panel) then return end
     local function Fit()
         local fb, fr = f:GetBottom(), f:GetRight()
         if not (fb and fr) then return end
@@ -1205,7 +1186,7 @@ local function BrightenDarkText(fr, depth)
     for _, c in ipairs(Kids(fr)) do BrightenDarkText(c, depth + 1) end
 end
 local function BrightenOnShow(f)
-    if not (CysUICompat and CysUICompat.isForever) or not f or f.cysBright then return end
+    if not f or f.cysBright then return end
     f.cysBright = true
     local function Go() Safe(BrightenDarkText, f, 0) end
     f:HookScript("OnShow", function()
@@ -1219,7 +1200,6 @@ end
 -- WoW Forever shows the same quest text (QuestInfo) in two places: the NPC quest window, which Cys's UI makes dark,
 -- and the Map & Quest Log, which keeps Blizzard's light parchment. Light text only belongs in the dark one.
 local function QuestTextOnParchment()
-    if not (CysUICompat and CysUICompat.isForever) then return false end
     local qf = Get("QuestFrame")
     return not (qf and qf:IsShown())
 end
@@ -1272,11 +1252,10 @@ local function LockLight(fs, c)
 end
 
 local function PaintGreeting()
-    local forever = CysUICompat and CysUICompat.isForever
     for _, fs in ipairs({ Get("CurrentQuestsText"), Get("AvailableQuestsText"), Get("QuestFrameNpcNameText") }) do
-        if forever then LockLight(fs, T.accent) else SetColor(fs, T.accent) end
+        LockLight(fs, T.accent)
     end
-    if forever then LockLight(Get("GreetingText"), SKIN_LIGHT) else SetColor(Get("GreetingText"), SKIN_LIGHT) end
+    LockLight(Get("GreetingText"), SKIN_LIGHT)
     for i = 1, 32 do -- the list of quests an NPC offers / wants back
         local b = Get("QuestTitleButton" .. i)
         local fs = b and b.GetFontString and b:GetFontString()
@@ -1352,7 +1331,7 @@ local function SkinQuestDialog()
         if C_Timer and C_Timer.After then C_Timer.After(0, function() Safe(PaintQuestDialog) end) end
     end)
     local panel = Panel(f, 11, -12, -30, 60)
-    if CysUICompat and CysUICompat.isForever then FitPanelToButtons(f, panel, 0, 0) end -- Forever: new window shape
+    FitPanelToButtons(f, panel, 0, 0) -- Forever: new window shape
     SkinClose(Get("QuestFrameCloseButton"), panel)
     SkinTree(f, 3)
     PaintQuestDialog()
@@ -1389,7 +1368,7 @@ local function SkinGossip()
     local function Later() Safe(Paint); if C_Timer and C_Timer.After then C_Timer.After(0.05, function() Safe(Paint) end) end end
     f:HookScript("OnShow", Later)
     BrightenOnShow(f)
-    if CysUICompat and CysUICompat.isForever then
+    do
         local box = f.GreetingPanel and f.GreetingPanel.ScrollBox
         if box and box.RegisterCallback and ScrollBoxListMixin and ScrollBoxListMixin.Event then
             pcall(box.RegisterCallback, box, ScrollBoxListMixin.Event.OnDataRangeChanged, function()
@@ -1758,29 +1737,6 @@ end
 
 -- World map: Blizzard's brown stone border becomes a flat dark panel with a gold edge, like the other windows.
 -- (CysMap also frames this window; both draw at the same size so they just overlap.)
--- World map position and size (this replaces the separate CysMap addon)
-local function MapAddonLoaded()
-    local fn = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
-    return fn and fn("CysMap")
-end
-
-local function MapDB()
-    CysUIDB = CysUIDB or {}
-    CysUIDB.map = CysUIDB.map or {}
-    return CysUIDB.map
-end
-
-local function PlaceMap(map)
-    local db = MapDB()
-    map:SetScale(db.scale or 0.75)
-    map:ClearAllPoints()
-    if db.point and db.x and db.y then
-        map:SetPoint(db.point, UIParent, db.point, db.x, db.y)
-    else
-        map:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    end
-end
-
 -- WoW Forever: the map and the quest log are one window. The CysUI panel stretches over the quest log too, the
 -- quest log's backgrounds go (its zone headers get the flat band), and the World > zone bar along the top
 -- becomes a flat band. Quest text, objectives and map pins are left as Blizzard draws them.
@@ -2231,55 +2187,11 @@ local function SkinWorldMap()
     local f = Get("WorldMapFrame")
     if not f then return end
     local panel = Panel(f, -4, 4, 4, -4)
-    if CysUICompat and CysUICompat.isForever then Safe(ForeverMapExtras, f, panel) end
-    -- Movable map with a drag handle outside the top-left corner, remembered position and a flicker-free show
-    -- (Classic Era only: on WoW Forever the map is a normal window - moving or scaling it squeezed the
-    -- window and its title bar, and repositioning Blizzard's panel risks taint. There it keeps Blizzard's
-    -- own size and spot, like the other Forever windows.)
-    if not f.cysMove and not MapAddonLoaded() and not (CysUICompat and CysUICompat.isForever) then
-        f.cysMove = true
-        f:SetMovable(true)
-        f:SetClampedToScreen(true)
-        local mover = Own(CreateFrame("Button", nil, f))
-        mover:SetSize(16, 24)
-        mover:SetPoint("TOPRIGHT", panel, "TOPLEFT", -2, 0)
-        mover:RegisterForClicks("LeftButtonDown", "LeftButtonUp")
-        local tex = W.Texture(mover, "OVERLAY", T.border)
-        tex:SetAllPoints()
-        mover:SetScript("OnMouseDown", function() f:StartMoving() end)
-        mover:SetScript("OnMouseUp", function()
-            f:StopMovingOrSizing()
-            local point, _, _, x, y = f:GetPoint()
-            local db = MapDB()
-            db.point, db.x, db.y = point, x, y
-        end)
-        mover:SetScript("OnEnter", function() tex:SetColorTexture(T.brand[1], T.brand[2], T.brand[3], 1) end)
-        mover:SetScript("OnLeave", function() tex:SetColorTexture(T.border[1], T.border[2], T.border[3], 1) end)
-        f:HookScript("OnShow", function(self)
-            self:SetAlpha(0)
-            PlaceMap(self)
-            C_Timer.After(0.02, function() PlaceMap(self); self:SetAlpha(1) end)
-        end)
-        PlaceMap(f)
-        SLASH_CYSUIMAP1 = "/cysmap"
-        SLASH_CYSUIMAP2 = "/cuimap"
-        SlashCmdList["CYSUIMAP"] = function(msg)
-            local db = MapDB()
-            local n = tonumber(msg and msg:match("scale%s+([%d%.]+)"))
-            if n then
-                db.scale = math.max(0.4, math.min(1.2, n))
-                print("|cFFFFD100Cys's UI:|r Map scale set to " .. db.scale)
-            else
-                db.point, db.x, db.y, db.scale = nil, nil, nil, 0.75
-                print("|cFFFFD100Cys's UI:|r Map position and scale reset. Use /cysmap scale 0.8 to resize it.")
-            end
-            PlaceMap(f)
-        end
-    end
+    Safe(ForeverMapExtras, f, panel)
     -- Blizzard shows/hides these as you switch between the full and small map, so fade them rather than hide them
     -- (on WoW Forever the BorderFrame holds the window's title, + and X: its art is faded above instead)
     for _, k in ipairs({ "BorderFrame", "MiniBorderFrame", "BlackoutFrame" }) do
-        if f[k] and not (k == "BorderFrame" and CysUICompat and CysUICompat.isForever) then f[k]:SetAlpha(0) end
+        if f[k] and k ~= "BorderFrame" then f[k]:SetAlpha(0) end
     end
     SkinDropdown(f.ContinentDropdown)
     SkinDropdown(f.ZoneDropdown)
@@ -2293,61 +2205,6 @@ local function SkinWorldMap()
         SkinArrow(mm.MinimizeButton, "-")
     end
     local sc = f.ScrollContainer
-    -- (on WoW Forever the map picture sits flush in the window, without its own outline)
-    if sc and not sc.cysEdge and not (CysUICompat and CysUICompat.isForever) then
-        sc.cysEdge = true
-        local edge = Own(CreateFrame("Frame", nil, f))
-        edge:SetPoint("TOPLEFT", sc, "TOPLEFT", -1, 1)
-        edge:SetPoint("BOTTOMRIGHT", sc, "BOTTOMRIGHT", 1, -1)
-        edge:SetFrameLevel(sc:GetFrameLevel())
-        -- on Forever the whole window has the frame edge, so the map picture only gets a quiet line
-        W.Border(edge, 1, T.border, "BORDER")
-    end
-    -- The canvas turns the mouse position into a map position without allowing for the map's own scale (it only works at 100%),
-    -- so with the map scaled down (CysMap uses 75%) the hover highlight and coordinates land on the wrong zone. Allow for it.
-    -- WoW Forever's map already allows for its own scale, and replacing this function there taints the map
-    -- (quest pins then fail with SetPassThroughButtons blocked), so only Classic Era gets the fix.
-    if sc and not sc.cysCursor and not (CysUICompat and CysUICompat.isForever) then
-        sc.cysCursor = true
-        sc.GetCursorPosition = function(self)
-            local x, y = GetCursorPosition()
-            local scale = self:GetEffectiveScale()
-            if scale and scale > 0 then return x / scale, y / scale end
-            return x, y
-        end
-    end
-    -- Coordinates strip along the bottom of the map: where you are and where the mouse is
-    -- (WoW Forever's map shows its own player / cursor coordinates, so ours are left off there)
-    if sc and not f.cysCoords and not (CysUICompat and CysUICompat.isForever) then
-        local bar = Own(CreateFrame("Frame", nil, f))
-        bar:SetFrameLevel(sc:GetFrameLevel() + 20)
-        bar:SetPoint("BOTTOMLEFT", sc, "BOTTOMLEFT", 0, 0)
-        bar:SetPoint("BOTTOMRIGHT", sc, "BOTTOMRIGHT", 0, 0)
-        bar:SetHeight(18)
-        W.Texture(bar, "BACKGROUND", { 0, 0, 0, 0.55 }):SetAllPoints()
-        local txt = bar:CreateFontString(nil, "OVERLAY")
-        txt:SetFont(CysUICompat.Font(), CysUICompat.FontSize(11), "")
-        txt:SetPoint("CENTER")
-        txt:SetTextColor(T.text[1], T.text[2], T.text[3])
-        f.cysCoords = bar
-        local acc = 0
-        bar:SetScript("OnUpdate", function(_, dt)
-            acc = acc + dt
-            if acc < 0.05 then return end
-            acc = 0
-            local pl, cu = "--", "--"
-            local mapID = f.GetMapID and f:GetMapID()
-            if mapID and C_Map and C_Map.GetPlayerMapPosition then
-                local pos = C_Map.GetPlayerMapPosition(mapID, "player")
-                if pos then pl = string.format("%.1f, %.1f", pos.x * 100, pos.y * 100) end
-            end
-            if sc.GetNormalizedCursorPosition and sc:IsMouseOver() then
-                local x, y = sc:GetNormalizedCursorPosition()
-                if x and y and x >= 0 and x <= 1 and y >= 0 and y <= 1 then cu = string.format("%.1f, %.1f", x * 100, y * 100) end
-            end
-            txt:SetText("Player: " .. pl .. "     Cursor: " .. cu)
-        end)
-    end
     -- Blizzard re-anchors the close button every time the map changes size, so keep ours in the corner
     local function Place()
         -- hug the map canvas (the frame itself can be the whole screen); leave room on top for the dropdowns when they show
@@ -2368,17 +2225,6 @@ local function SkinWorldMap()
         for _, k in ipairs({ "BorderFrame", "MiniBorderFrame", "BlackoutFrame" }) do
             if f[k] and f[k]:GetAlpha() > 0 then f[k]:SetAlpha(0) end
         end
-    end
-    -- (Classic Era only: on WoW Forever this fitted the panel to the map picture alone, faded the title bar and moved
-    -- the X, so the quest log stuck out and the zone bar floated. Forever's panel is fitted in ForeverMapExtras.)
-    if not f.cysPoll and not (CysUICompat and CysUICompat.isForever) then
-        local acc = 0
-        f.cysPoll = CreateFrame("Frame", nil, f)
-        f.cysPoll:SetScript("OnUpdate", function(_, dt)
-            acc = acc + dt
-            if acc > 0.25 then acc = 0; Safe(Place) end
-        end)
-        f:HookScript("OnShow", function() Safe(Place) end)
     end
     Place()
 end
@@ -2724,7 +2570,7 @@ local function SkinTrainer()
     if not f then return end
     Strip(f)
     local panel = Panel(f, 11, -12, -32, 76)
-    if CysUICompat and CysUICompat.isForever then FitPanelToButtons(f, panel, 0, 0) end -- Forever: Train button / money sit lower
+    FitPanelToButtons(f, panel, 0, 0) -- Forever: Train button / money sit lower
     SkinClose(Get("ClassTrainerFrameCloseButton"), panel)
     TitleText(Get("ClassTrainerNameText"))
     Strip(Get("ClassTrainerExpandButtonFrame"))
@@ -3301,7 +3147,7 @@ do
     local Base = GenericWindow
     GenericWindow = function(name, o)
         local f, panel = Base(name, o)
-        if f and panel and CysUICompat and CysUICompat.isForever and not (o and o.tabs) then
+        if f and panel and not (o and o.tabs) then
             local pp = o and o.panel or { 0, 0, 0, 0 }
             FitPanelToButtons(f, panel, pp[1], pp[2])
             BrightenOnShow(f)
@@ -3568,42 +3414,6 @@ end
 
 local function SkinAddonList()
     GenericWindow("AddonList", { panel = { 0, 0, 0, 0 }, depth = 5, live = true, buttons = { "EnableAllButton", "DisableAllButton", "OkayButton", "CancelButton" } })
-end
-
--- Blizzard's bank window (Cys's Bags' own bank replaces it when that module is on)
-local function SkinBank()
-    -- WoW Forever has the rebuilt retail bank: this skin was made for the Classic one, and touching the new bank
-    -- taints it (its first-tab purchase then gets blocked when it opens). Left to Blizzard there for now.
-    if CysUICompat and CysUICompat.isForever then return end
-    local f = Get("BankFrame")
-    if not f then return end
-    Strip(f)
-    local panel = Panel(f, 11, -12, -30, 70)
-    SkinClose(Get("BankCloseButton"), panel)
-    TitleText(Get("BankFrameTitleText"))
-    local btns = {}
-    for i = 1, 28 do btns[#btns + 1] = Get("BankFrameItem" .. i) or (BankSlotsFrame and BankSlotsFrame["Item" .. i]) end
-    for i = 1, 6 do btns[#btns + 1] = BankSlotsFrame and BankSlotsFrame["Bag" .. i] end
-    for _, b in ipairs(btns) do
-        if b and not b.cysItemBox then
-            b.cysItemBox = Box(b, T.line, 0, 0)
-            b.cysItemBox:SetFrameLevel(max(b:GetFrameLevel() - 1, 0))
-        end
-    end
-    FlatButton(Get("BankFramePurchaseButton"))
-    -- Blizzard re-textures the slots as the bank changes; keep the stock slot art off them
-    local function Paint()
-        for _, b in ipairs(btns) do
-            local nt = b and b.GetNormalTexture and b:GetNormalTexture()
-            if nt then nt:SetAlpha(0) end
-        end
-    end
-    if hooksecurefunc and BankFrameItemButton_Update and not f.cysHooked then
-        f.cysHooked = true
-        hooksecurefunc("BankFrameItemButton_Update", function() Safe(Paint) end)
-    end
-    f:HookScript("OnShow", function() Safe(Paint) end)
-    Paint()
 end
 
 -- The combat log's "My actions / What happened to me?" bar above the Log chat tab (Blizzard_CombatLog)
@@ -4033,7 +3843,6 @@ Skins.list = {
     { key = "extras",    label = "Pet stable, tabard and charters", apply = SkinExtras },
     { key = "timemanager", label = "Clock and stopwatch", apply = SkinTimeManager, addon = "Blizzard_TimeManager" },
     { key = "addonlist", label = "AddOn list", apply = SkinAddonList, addon = "Blizzard_AddOnList" },
-    { key = "bank",      label = "Bank window (Blizzard's)", apply = SkinBank },
     { key = "merchant",  label = "Vendor window", apply = SkinMerchant },
 }
 
@@ -4045,12 +3854,8 @@ local function IsLoaded(addon)
     return fn and fn(addon)
 end
 
--- Skins marked foreverOnly are for windows only WoW Forever has (forever = false would hide one there)
-local function Allowed(entry)
-    local isForever = CysUICompat and CysUICompat.isForever
-    if entry.foreverOnly and not isForever then return false end
-    return not (entry.forever == false and isForever)
-end
+-- (foreverOnly on an entry is only a note now: CysUI is WoW Forever only)
+local function Allowed(entry) return entry ~= nil end
 
 local function Apply(entry)
     if not Allowed(entry) then return end

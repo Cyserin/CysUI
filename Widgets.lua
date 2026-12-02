@@ -132,17 +132,14 @@ W.BORDER_STYLES = {
     { key = "class", label = "Class color" },
     { key = "black", label = "Black" },
     { key = "grey",  label = "Grey" },
-    { key = "shaman", label = "Shaman blue", class = "SHAMAN" },
 }
 
--- Styles this character can use (the Shaman blue only shows for Shamans, and not on WoW Forever,
--- where Shamans are already blue so Class color gives the same thing)
+-- Styles this character can use (a style with class = "X" only shows for that class)
 function W.AvailableBorderStyles()
     local _, class = UnitClass("player")
-    local isForever = CysUICompat and CysUICompat.isForever
     local out = {}
     for _, st in ipairs(W.BORDER_STYLES) do
-        if (not st.class or st.class == class) and not (isForever and st.key == "shaman") then out[#out + 1] = st end
+        if not st.class or st.class == class then out[#out + 1] = st end
     end
     return out
 end
@@ -152,9 +149,6 @@ function W.BorderStyleColor(key)
         local _, class = UnitClass("player")
         local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
         if c then return { c.r, c.g, c.b } end
-    elseif key == "shaman" then
-        local _, class = UnitClass("player")
-        if class == "SHAMAN" then return { 0, 0.44, 0.87 } end
     elseif key == "black" then
         return { 0, 0, 0 }
     elseif key == "grey" then

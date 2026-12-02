@@ -85,10 +85,7 @@ local buttons = {
 }
 
 -- Blizzard's own micro buttons (Character, Spellbook, Talents, Quests, Social, Guild / Communities,
--- Group Finder, Help, the "!" chat button...). Tucked away in a hidden frame: invisible and unclickable,
--- and the game can't bring them back by showing them.
-local hiddenParent = CreateFrame("Frame")
-hiddenParent:Hide()
+-- Group Finder, Help, the "!" chat button...). Faded out and unclickable (see MM:HideBlizzard).
 
 local BLIZZ_MICRO = {
     "CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "AchievementMicroButton",
@@ -101,50 +98,28 @@ local BLIZZ_MICRO = {
 
 function MM:HideBlizzard()
     local seen = {}
-    if CysUICompat and CysUICompat.isForever then
-        -- WoW Forever: alpha and mouse only. Replacing the micro bar's Layout or moving its buttons to another
-        -- parent spreads taint into Edit Mode and the window manager, so Blizzard's bar stays where it is,
-        -- just invisible and unclickable. Our panel clicks its buttons securely.
-        local function Fade(frame)
-            if not frame or seen[frame] then return end
-            seen[frame] = true
-            if frame.SetAlpha then frame:SetAlpha(0) end
-            if frame.EnableMouse then pcall(frame.EnableMouse, frame, false) end
-        end
-        for _, name in ipairs(BLIZZ_MICRO) do Fade(_G[name]) end
-        if type(MICRO_BUTTONS) == "table" then
-            for _, name in ipairs(MICRO_BUTTONS) do Fade(_G[name]) end
-        end
-        -- every button on Blizzard's micro bar, also ones not named above (like Professions): a faded button
-        -- that still takes the mouse shows its tooltip over whatever sits there (our right-hand bars)
-        for _, name in ipairs({ "MicroMenu", "MicroMenuContainer", "MicroButtonAndBagsBar" }) do
-            local bar = _G[name]
-            if bar and bar.GetChildren then
-                for _, child in ipairs({ bar:GetChildren() }) do
-                    if child ~= _G.QueueStatusButton then Fade(child) end -- keep the queue (LFG) eye
-                end
-            end
-        end
-        return
-    end
-    -- Blizzard re-runs the micro bar's Layout whenever a button is moved out of it, and with the buttons
-    -- gone that layout compares nil positions and errors. Nobody needs it once the bar is hidden.
-    for _, name in ipairs({ "MicroMenu", "MicroMenuContainer", "MicroButtonAndBagsBar" }) do
-        local f = _G[name]
-        if f then
-            f.Layout = function() end
-            f.UpdateHelpTicketButtonAnchor = function() end
-        end
-    end
-    local function Hide(frame)
+    -- WoW Forever: alpha and mouse only. Replacing the micro bar's Layout or moving its buttons to another
+    -- parent spreads taint into Edit Mode and the window manager, so Blizzard's bar stays where it is,
+    -- just invisible and unclickable. Our panel clicks its buttons securely.
+    local function Fade(frame)
         if not frame or seen[frame] then return end
         seen[frame] = true
-        if frame.SetParent then pcall(frame.SetParent, frame, hiddenParent) end
-        if frame.Hide then frame:Hide() end
+        if frame.SetAlpha then frame:SetAlpha(0) end
+        if frame.EnableMouse then pcall(frame.EnableMouse, frame, false) end
     end
-    for _, name in ipairs(BLIZZ_MICRO) do Hide(_G[name]) end
+    for _, name in ipairs(BLIZZ_MICRO) do Fade(_G[name]) end
     if type(MICRO_BUTTONS) == "table" then
-        for _, name in ipairs(MICRO_BUTTONS) do Hide(_G[name]) end
+        for _, name in ipairs(MICRO_BUTTONS) do Fade(_G[name]) end
+    end
+    -- every button on Blizzard's micro bar, also ones not named above (like Professions): a faded button
+    -- that still takes the mouse shows its tooltip over whatever sits there (our right-hand bars)
+    for _, name in ipairs({ "MicroMenu", "MicroMenuContainer", "MicroButtonAndBagsBar" }) do
+        local bar = _G[name]
+        if bar and bar.GetChildren then
+            for _, child in ipairs({ bar:GetChildren() }) do
+                if child ~= _G.QueueStatusButton then Fade(child) end -- keep the queue (LFG) eye
+            end
+        end
     end
 end
 
@@ -224,10 +199,9 @@ function MM.Enable()
     bg:SetColorTexture(T.bg[1] or 0.08, T.bg[2] or 0.08, T.bg[3] or 0.08, 0.9)
     if W and W.Border then W.Border(holder, 1, T.border, "OVERLAY") end
 
-    local forever = CysUICompat and CysUICompat.isForever
     local secureBtns = {}
     for i, info in ipairs(buttons) do
-        local blizz = forever and info.secure and _G[info.secure]
+        local blizz = info.secure and _G[info.secure]
         local btn
         if blizz then
             btn = CreateFrame("Button", nil, holder, "SecureActionButtonTemplate")
@@ -365,4 +339,4 @@ CUI:RegisterPage("Micro Menu", function(page)
         function() return db.popup end, function(on) MM.SetPopup(on) end)
     pop:SetPoint("TOPLEFT", 4, -86)
 
-end)
+end)

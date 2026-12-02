@@ -131,8 +131,9 @@ local function UpdateAuras(f)
     local pools = f.auras
     local rowShift = 0
     -- WoW Forever: addons can't read the target's auras in combat, so the game draws them into our icons
-    -- through an aura container (debuffs on the first row, buffs below). Era keeps the code further down.
-    if CysUICompat.isForever and unit ~= "player" then
+    -- through an aura container (debuffs on the first row, buffs below). The code further down is for the
+    -- player frame and the fallback when the game's containers are missing.
+    if unit ~= "player" then
         if f.cysAuraBox == nil then
             f.cysAuraBox = CysUICompat.AuraContainer(f, unit, {
                 -- above the frame: the target cast bar sits right under it
@@ -234,73 +235,6 @@ end
 --------------------------------------------------------------------------------
 -- Updating a frame
 --------------------------------------------------------------------------------
---------------------------------------------------------------------------------
--- Heal estimate. Classic Era has no incoming-heal data from the game (UnitGetIncomingHeals gives nothing),
--- so the heal being cast is estimated from the spell's own description ("heals for 143 to 169" -> the middle).
--- Only your own cast is covered. Shared with the raid frames through CysUI.HealEstimate.
---------------------------------------------------------------------------------
-CysUI.HealEstimateWatchers = CysUI.HealEstimateWatchers or {}
-local healEst, healTarget
-local function EstimateFromSpell(spellID)
-    -- WoW Forever gives real incoming heals (drawn by CysUICompat.ForeverHealBar); its bonus healing is locked
-    if CysUICompat.isForever then return nil end
-    local getDesc = GetSpellDescription or (C_Spell and C_Spell.GetSpellDescription)
-    if not (getDesc and spellID) then return nil end
-    local ok, desc = pcall(getDesc, spellID)
-    if not ok or type(desc) ~= "string" then return nil end
-    desc = desc:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub(",", "")
-    if not desc:lower():find("heal") then return nil end
-    local base
-    local lo, hi = desc:match("(%d+) to (%d+)")
-    if lo and hi then base = (tonumber(lo) + tonumber(hi)) / 2 end
-    if not base then
-        local one = desc:match("(%d+)")
-        base = one and tonumber(one) or nil
-    end
-    if not base then return nil end
-    -- bonus healing (+healing gear): the usual Classic rule of thumb, cast time / 3.5 of the bonus, trimmed for
-    -- low-level spells and for ranks well below your level. An estimate; with no +healing it adds nothing.
-    local bonus = GetSpellBonusHealing and GetSpellBonusHealing() or 0
-    if bonus > 0 then
-        local castMs = select(4, GetSpellInfo(spellID))
-        local coeff = math.min(1, math.max(1.5, (castMs or 3500) / 1000) / 3.5)
-        local learned = GetSpellLevelLearned and GetSpellLevelLearned(spellID) or 0
-        if learned > 0 then
-            if learned < 20 then coeff = coeff * (1 - (20 - learned) * 0.0375) end
-            coeff = coeff * math.min(1, (learned + 6) / math.max(UnitLevel("player"), 1))
-        end
-        base = base + bonus * coeff
-    end
-    return base
-end
-function CysUI.HealEstimate(unit)
-    if not healEst or not unit then return 0 end
-    if healTarget and healTarget ~= "" then
-        if UnitName(unit) == healTarget then return healEst end
-        return 0
-    end
-    return UnitIsUnit(unit, "player") and healEst or 0
-end
-do
-    local ev = CreateFrame("Frame")
-    for _, e in ipairs({ "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
-                         "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_SUCCEEDED" }) do
-        pcall(ev.RegisterUnitEvent, ev, e, "player")
-    end
-    ev:SetScript("OnEvent", function(_, event, _, target, _, spellID)
-        if event == "UNIT_SPELLCAST_SENT" then
-            healEst, healTarget = EstimateFromSpell(spellID), target
-            if healEst and (not target or target == "") and UnitExists("target") and UnitIsFriend("player", "target") then
-                healTarget = UnitName("target")
-            end
-        else
-            -- SUCCEEDED also fires for instants; either way nothing is being cast any more
-            healEst, healTarget = nil, nil
-        end
-        for _, fn in ipairs(CysUI.HealEstimateWatchers) do pcall(fn) end
-    end)
-end
-
 local function UpdateHealth(f)
     local unit = f.unit
     if not UnitExists(unit) then return end
@@ -309,10 +243,7 @@ local function UpdateHealth(f)
         -- WoW Forever: this unit's health is locked. The bar can still show it; the math and text can't run.
         pcall(f.health.SetMinMaxValues, f.health, 0, mx)
         pcall(f.health.SetValue, f.health, cur)
-        if f.healTex then
-            f.healTex:Hide(); f.overhealTex:Hide()
-            if CysUICompat.isForever then CysUICompat.ForeverHealBar(f, f.health, unit) end
-        end
+        if f.healTex then CysUICompat.ForeverHealBar(f, f.health, unit) end
         -- the text is made by the game instead (Compat.LockedUnitText)
         local dead = CysUICompat.Plain(UnitIsDeadOrGhost and UnitIsDeadOrGhost(unit))
         local online = CysUICompat.Plain(UnitIsConnected and UnitIsConnected(unit))
@@ -330,41 +261,9 @@ local function UpdateHealth(f)
     f.health:SetMinMaxValues(0, max(mx, 1))
     f.health:SetValue(cur)
 
-    -- Incoming heals: a segment that starts where the health fill ends and only covers missing health;
-    -- anything beyond max health shows as a small sliver past the frame's edge.
-    if f.healTex and CysUICompat.isForever then
-        -- WoW Forever: the incoming-heal amount is locked; draw it with a status bar instead (see Compat)
-        f.healTex:Hide(); f.overhealTex:Hide()
+    -- Incoming heals: the amount is locked on WoW Forever, so it is drawn with a status bar (see Compat)
+    if f.healTex then
         CysUICompat.ForeverHealBar(f, f.health, unit)
-    elseif f.healTex then
-        local incoming = (UnitGetIncomingHeals and UnitGetIncomingHeals(unit)) or 0
-        if incoming <= 0 then incoming = CysUI.HealEstimate(unit) end
-        local width = f.health:GetWidth()
-        if incoming > 0 and mx > 0 and not UnitIsDeadOrGhost(unit) then
-            local fit = min(incoming, max(mx - cur, 0))
-            if fit > 0 then
-                f.healTex:SetWidth(max(1, width * fit / mx))
-                f.healTex:Show()
-            else
-                f.healTex:Hide()
-            end
-            local over = incoming - fit
-            if over > 0 then
-                -- the wasted part reaches out past the frame, as long as it is big (up to 60% of the frame's width);
-                -- teal when it is small, yellow when it is a lot, red when most of the heal is wasted
-                local ratio = over / incoming
-                f.overhealTex:SetWidth(max(2, min(width * 0.6, width * over / mx)))
-                if ratio > 0.6 then f.overhealTex:SetVertexColor(1.0, 0.2, 0.2, 0.85)
-                elseif ratio > 0.3 then f.overhealTex:SetVertexColor(1.0, 0.8, 0.1, 0.85)
-                else f.overhealTex:SetVertexColor(0.0, 0.9, 0.8, 0.75) end
-                f.overhealTex:Show()
-            else
-                f.overhealTex:Hide()
-            end
-        else
-            f.healTex:Hide()
-            f.overhealTex:Hide()
-        end
     end
 
     if UnitIsDeadOrGhost and UnitIsDeadOrGhost(unit) then
@@ -478,12 +377,6 @@ local function UpdatePower(f)
     end
 end
 
-table.insert(CysUI.HealEstimateWatchers, function()
-    for _, f in pairs(UF.frames) do
-        if f.unit and f.healTex and UnitExists(f.unit) then UpdateHealth(f) end
-    end
-end)
-
 local function UpdateName(f)
     local unit = f.unit
     if not UnitExists(unit) then return end
@@ -543,12 +436,9 @@ UpdateName = function(f)
     f.name:SetText(prefix .. (unitName or ""))
 end
 
--- WoW Forever: run each part on its own so one locked value can't blank the whole frame (on Classic Era the
--- parts are called directly, exactly as before)
-local IS_FOREVER = CysUICompat.isForever
+-- WoW Forever: run each part on its own so one locked value can't blank the whole frame
 local stepErrors = {}
 local function Step(label, fn, f)
-    if not IS_FOREVER then return fn(f) end
     local ok, err = pcall(fn, f)
     if not ok then
         err = tostring(err)
@@ -618,7 +508,7 @@ local function UpdatePartyAuras(f)
     local showOutline = db.partyDispel ~= false
     local onlyMine = db.partyDispelOnly ~= false
 
-    if CysUICompat.isForever then
+    do
         if f.cysAuraBox == nil then
             local box = CysUICompat.AuraContainer(f, unit, {
                 point = { "TOPLEFT", f, "TOPRIGHT", 4, 0 },
@@ -653,7 +543,7 @@ local function UpdatePartyAuras(f)
         end
     end
 
-    -- Classic Era (and Forever if the game's containers are missing): read the debuffs ourselves
+    -- the game's containers are missing: read the debuffs ourselves
     f.partyIcons = f.partyIcons or {}
     if not f.dispelEdges then
         f.dispelEdges = W.Border(f.overlay or f, 3, { 1, 1, 1 }, "OVERLAY", 4) -- above the health bar
@@ -769,7 +659,7 @@ local function CreateUnitFrame(def)
     f:SetAttribute("*type1", "target")
     -- right-click menu: WoW Forever's "menu" action needs a menu function we don't have; its "togglemenu" opens
     -- Blizzard's own unit menu (Self / Party / Target...)
-    f:SetAttribute("*type2", (CysUICompat and CysUICompat.isForever) and "togglemenu" or "menu")
+    f:SetAttribute("*type2", "togglemenu")
     f:RegisterForClicks("AnyUp", "AnyDown")
     -- the game's ping key works on these frames (pings the unit the frame shows)
     if PingableType_UnitFrameMixin and Mixin then
@@ -941,7 +831,7 @@ local DEFS = {
                      noHealthText = true, label = "Target of Target", point = "CENTER", x = 262, y = -246 },
     pet          = { unit = "pet", name = "CysUIPetFrame", w = 130, h = 32, power = true, watch = true, fontSize = 10,
                      noHealthText = true, label = "Pet Frame", point = "CENTER", x = -250, y = -246 },
-    -- WoW Forever only (Classic Era has no focus); on unless switched off
+    -- on unless switched off
     focus        = { unit = "focus", name = "CysUIFocusFrame", w = 150, h = 32, power = true, watch = true, fontSize = 10,
                      noHealthText = true, label = "Focus Frame", point = "CENTER", x = -420, y = -60 },
 }
@@ -1259,7 +1149,7 @@ function UF.Enable()
     local db = DB()
     for key in pairs(DEFS) do
         local on = db[key]
-        if key == "focus" then on = db.focus ~= false and CysUICompat and CysUICompat.isForever end
+        if key == "focus" then on = db.focus ~= false end
         if on then
             local ok, err = pcall(Build, key)
             if not ok then CUI:Print("|cFFFF9F43Unit Frames: " .. key .. " skipped (" .. tostring(err) .. ")|r") end
@@ -1556,7 +1446,7 @@ function UF.StartRangeCheck()
             local txt = ""
             if db.targetRange ~= false and UnitExists("target") and UnitIsPlayer("target") and not UnitIsUnit("target", "player")
                 and not UnitIsDead("target") and CheckInteractDistance
-                and not (CysUICompat.isForever and InCombatLockdown()) then -- Forever blocks it in combat
+                and not InCombatLockdown() then -- Forever blocks it in combat
                 if CheckInteractDistance("target", 3) then txt = "10 yd"
                 elseif CheckInteractDistance("target", 1) then txt = "28 yd"
                 else txt = "28+ yd" end
@@ -1760,20 +1650,6 @@ CUI:RegisterPage("Unit Frames", function(page)
     local rtext = W.Checkbox(page, "Show a rough distance on a player you target (10 / 28 / 28+ yd)", function() return db.targetRange ~= false end,
         function(on) db.targetRange = on end)
     rtext:SetPoint("TOPLEFT", 4, -182)
-
-    local blue = W.Checkbox(page, "Blue Shamans instead of pink (turning off needs a /reload)",
-        function() return CysUIDB.blueShaman end,
-        function(on)
-            CysUIDB.blueShaman = on and true or false
-            if on then
-                CUI:ApplyShamanColor()
-                for _, f in pairs(UF.frames) do if UnitExists(f.unit) then UF:Update(f) end end
-            else
-                CUI:Print("Shamans go back to pink after a /reload.")
-            end
-        end)
-    blue:SetPoint("TOPLEFT", 4, -130)
-    if CysUICompat and CysUICompat.isForever then blue:Hide() end -- Shamans are already blue on WoW Forever
 
     W.Header(page, "Which frames (needs a /reload)", width):SetPoint("TOPLEFT", 0, -222)
     local y = -252

@@ -84,7 +84,7 @@ end
 --------------------------------------------------------------------------------
 -- returns "timer", durationObject (WoW Forever)  |  "plain", seconds left (0 = ready)  |  nil = can't tell
 local function Cooldown(id)
-    if Compat.isForever and C_Spell and C_Spell.GetSpellCooldownDuration then
+    if C_Spell and C_Spell.GetSpellCooldownDuration then
         local ok, dur = pcall(C_Spell.GetSpellCooldownDuration, id, true) -- true: leave the global cooldown out
         if ok and dur then return "timer", dur end
         return nil

@@ -703,12 +703,8 @@ f:SetScript("OnUpdate", function(self, elapsed)
     self.tick = (self.tick or 0) + elapsed
     if self.tick < 0.1 then return end
     self.tick = 0
-    if CysUICompat and CysUICompat.isForever then
-        local ok, err = pcall(UpdateTimersAndAlerts)
-        if not ok and not self.reported then self.reported = true; print("|cFFFFD100[Cys's UI]|r Totems: " .. tostring(err)) end
-    else
-        UpdateTimersAndAlerts()
-    end
+    local ok, err = pcall(UpdateTimersAndAlerts)
+    if not ok and not self.reported then self.reported = true; print("|cFFFFD100[Cys's UI]|r Totems: " .. tostring(err)) end
 end)
 
 -- /cystotems for macros and quick use
@@ -974,8 +970,7 @@ f:RegisterEvent("PLAYER_LEVEL_UP")
 f:RegisterEvent("SPELLS_CHANGED")
 f:RegisterEvent("UNIT_AURA")
 f:RegisterEvent("PLAYER_REGEN_ENABLED")
--- the combat log only times the Searing Totem pulse; addons can't see it on WoW Forever, so the bar runs without it there
-if not CysUI.isForever then f:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED") end
+-- (the Searing Totem pulse can't be timed: addons can't see the combat log on WoW Forever)
 f:SetScript("OnEvent", function(self, event, unit, _, spellID)
 if event == "PLAYER_LOGIN" or event == "PLAYER_LEVEL_UP" or event == "SPELLS_CHANGED" then
 ApplyChoices()
@@ -1022,13 +1017,6 @@ UpdateLayoutAndTotems()
 
 
 
-elseif event == "COMBAT_LOG_EVENT_UNFILTERED" then
-local timestamp, subEvent, hideCaster, sourceGUID, sourceName, sourceFlags, sourceFlags2, destGUID, destName, destFlags, destFlags2, spellId, spellName = CombatLogGetCurrentEventInfo()
-if sourceName and string.find(sourceName, "Searing Totem") then
-if subEvent == "SPELL_DAMAGE" or subEvent == "SPELL_CAST_SUCCESS" or subEvent == "SPELL_MISSED" then
-lastFireTime = GetTime()
-end
-end
 end
 end)
 -- Smart Update Timer (0.3s loop)

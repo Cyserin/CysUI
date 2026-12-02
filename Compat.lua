@@ -17,11 +17,8 @@ local function Shim(name, fn)
     end
 end
 
--- WoW Forever runs on the retail client (interface 16xxx). Core sets CysUI.isForever the same way; this copy
--- exists because Compat loads before Core.
-local _, _, _, interface = GetBuildInfo()
-interface = tonumber(interface) or 0
-Compat.isForever = interface >= 16000 and interface < 17000
+-- CysUI is WoW Forever only. The flag stays (always true) so any older check still reads right.
+Compat.isForever = true
 
 --------------------------------------------------------------------------------
 -- UI font: every CysUI text asks here (CysUICompat.Font() / FontSize(size)) instead of naming a font file,
@@ -93,10 +90,10 @@ local Secret = Compat.Secret
 -- CysUI when that frame reads auras: "Auras cannot be accessed when secret while tainted by 'CysUI'".
 -- On Forever the frame is instead hidden by the game's secure state driver (so its OnHide runs as Blizzard),
 -- faded out and made unclickable; it is never moved to another parent. Returns true when it handled the frame,
--- false when the caller should hide it the old way (Classic Era, or in combat when nothing secure can change).
+-- In combat nothing secure can change, so it waits (still returns true: never the tainting way).
 --------------------------------------------------------------------------------
 function Compat.HideEditModeFrame(frame)
-    if not (Compat.isForever and frame) then return false end
+    if not frame then return false end
     if InCombatLockdown() then return true end -- try again out of combat; never fall back to the tainting way
     if frame.SetAlpha then frame:SetAlpha(0) end
     if frame.EnableMouse then pcall(frame.EnableMouse, frame, false) end
@@ -188,14 +185,13 @@ function Compat.AurasLocked()
 end
 
 -- One aura as a table (name, icon, applications, dispelName, duration, expirationTime, spellId, ...), or nil.
--- On Classic Era this is exactly C_UnitAuras.GetAuraDataByIndex. On WoW Forever it answers nil while auras are
--- locked and gives back plain copies of the fields, so aura rows just stay empty instead of erroring.
+-- Answers nil while auras are locked and gives back plain copies of the fields, so aura rows just stay
+-- empty instead of erroring.
 -- Like AuraData, but tells "no aura at this index" (nil) apart from "an aura whose details are locked"
 -- ({ locked = true, icon = <locked icon> }), so a list keeps going past a locked aura instead of stopping there.
 -- The locked icon can still go on a Texture as it is.
 function Compat.AuraEntry(unit, index, filter)
     if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
-    if not Compat.isForever then return C_UnitAuras.GetAuraDataByIndex(unit, index, filter) end
     local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, unit, index, filter)
     if not ok or a == nil then return nil end
     if Secret(a) then return { locked = true, applications = 0, duration = 0, expirationTime = 0 } end
@@ -211,7 +207,6 @@ end
 
 function Compat.AuraData(unit, index, filter)
     if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
-    if not Compat.isForever then return C_UnitAuras.GetAuraDataByIndex(unit, index, filter) end
     if Compat.AurasLocked() then return nil end
     local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, unit, index, filter)
     if not ok or not a or Secret(a) then return nil end
@@ -232,14 +227,6 @@ end
 -- Second return: the aura table when one was read (its fields can still be locked: use Plain on them).
 function Compat.PlayerBuff(name, ids)
     if not name then return nil end
-    if not Compat.isForever then
-        for i = 1, 40 do
-            local n = UnitBuff("player", i)
-            if not n then return false end
-            if n == name then return true end
-        end
-        return false
-    end
     if not (C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName) then return nil end
     if Compat.AurasLocked() or (InCombatLockdown and InCombatLockdown()) then
         if not (ids and C_Secrets and C_Secrets.ShouldSpellAuraBeSecret) then return nil end
@@ -257,13 +244,13 @@ end
 --------------------------------------------------------------------------------
 -- Forever safety net
 --
--- Guard(label, fn) returns fn unchanged on Classic Era. On WoW Forever it returns a protected copy: if a
+-- Guard(label, fn) returns a protected copy of fn: if a
 -- locked value makes fn throw, that one update is skipped instead of erroring every frame (the client stops
 -- reporting errors after 100 in a session). Each different error is printed once and listed in /cui debug.
 -- Only for functions whose return value nobody uses.
 --------------------------------------------------------------------------------
 function Compat.Guard(label, fn)
-    if not Compat.isForever or type(fn) ~= "function" then return fn end
+    if type(fn) ~= "function" then return fn end
     local seen = {}
     return function(...)
         local ok, err = pcall(fn, ...)
@@ -342,20 +329,16 @@ end
 -- reloading: ReloadUI() is blocked for addons on WoW Forever (calling it only gets an "Interface action failed"
 -- message, not an error a script can catch), so buttons and commands that reload call this instead.
 function Compat.Reload()
-    if Compat.isForever then
-        local spot
-        for _, r in ipairs(Compat.reloadSpots or {}) do
-            if r.owner:IsShown() then spot = r break end
-        end
-        if spot and not InCombatLockdown() then
-            spot.sync()
-            print("|cFFFFD100Cys's UI|r: click Reload UI once more (Forever needs the click itself), or type |cFFFFFFFF/reload|r.")
-            return
-        end
-        print("|cFFFFD100Cys's UI|r: the game doesn't let addons reload the interface on WoW Forever - type |cFFFFFFFF/reload|r.")
+    local spot
+    for _, r in ipairs(Compat.reloadSpots or {}) do
+        if r.owner:IsShown() then spot = r break end
+    end
+    if spot and not InCombatLockdown() then
+        spot.sync()
+        print("|cFFFFD100Cys's UI|r: click Reload UI once more (Forever needs the click itself), or type |cFFFFFFFF/reload|r.")
         return
     end
-    ReloadUI()
+    print("|cFFFFD100Cys's UI|r: the game doesn't let addons reload the interface on WoW Forever - type |cFFFFFFFF/reload|r.")
 end
 
 -- WoW Forever: ReloadUI is blocked for addons, but a click on a secure button running the /reload macro
@@ -365,7 +348,7 @@ end
 -- before (optional): runs on that same click, right before the reload (the Conflicts window saves its answers there).
 -- Returns the function that puts the secure button back over the plain one (call it after moving the button).
 function Compat.SecureReload(btn, owner, before)
-    if not (Compat.isForever and btn and owner) then return end
+    if not (btn and owner) then return end
     local sec
     local function Sync()
         if InCombatLockdown() then return end
@@ -418,7 +401,7 @@ end
 -- combat) a secure macro button sits over it and takes the click. It only exists during the hover, so it can't
 -- drift when a page scrolls or changes. Returns true when the click will be handled this way.
 function Compat.SecureClick(btn, macro)
-    if not (Compat.isForever and btn and macro) then return false end
+    if not (btn and macro) then return false end
     local sec
     btn:HookScript("OnEnter", function()
         if InCombatLockdown() then return end
@@ -455,7 +438,7 @@ end
 --------------------------------------------------------------------------------
 -- kind ("cast" or "channel"), name, texture, duration object - only when the unit is casting and it is locked
 function Compat.LockedCast(unit)
-    if not Compat.isForever or not unit then return end
+    if not unit then return end
     local name, _, texture = UnitCastingInfo(unit)
     local kind
     if Secret(name) then
@@ -613,7 +596,7 @@ local function DispelCurve()
 end
 
 function Compat.AuraIcons(unit, filter, maxCount)
-    if not (Compat.isForever and C_UnitAuras and C_UnitAuras.GetUnitAuraInstanceIDs) then return nil end
+    if not (C_UnitAuras and C_UnitAuras.GetUnitAuraInstanceIDs) then return nil end
     local ok, ids = pcall(C_UnitAuras.GetUnitAuraInstanceIDs, unit, filter, maxCount)
     if not ok or Secret(ids) or type(ids) ~= "table" then return nil end
     local out = {}
@@ -768,10 +751,9 @@ end
 --   spec = { groups = { { key = "debuffs", filter = "HARMFUL", max = 16 }, ... },
 --            size = 20, gap = 2, lineWidth = 180, anchor = "TOPLEFT", growH = "RIGHT", growV = "DOWN",
 --            noClicks = true (nameplates: clicks go through to the plate) }
--- Returns the container, or nil where the system isn't there (Classic Era).
+-- Returns the container, or nil where the system isn't there.
 --------------------------------------------------------------------------------
 function Compat.HasAuraContainers()
-    if not Compat.isForever then return false end
     if C_AddOns and C_AddOns.IsAddOnLoaded and not C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer") then
         pcall(C_AddOns.LoadAddOn, "Blizzard_AuraContainer")
     end

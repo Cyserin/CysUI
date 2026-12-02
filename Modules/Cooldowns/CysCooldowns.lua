@@ -17,7 +17,6 @@ CysUI:RegisterModule({
     open = function() CysUI:OpenConfig("Cooldown Manager") end,
     body = function()
 local CUI = CysUI
-if not CUI.isForever then return end
 local W = CUI.W
 local T = W.T
 

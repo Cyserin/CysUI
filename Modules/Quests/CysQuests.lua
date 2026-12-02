@@ -23,7 +23,6 @@ CysUI:RegisterModule({
     open = function() CysUI:OpenConfig("Quest Tracker") end,
     body = function()
 local CUI = CysUI
-if not CUI.isForever then return end
 local W = CUI.W
 local T = W.T
 local Secret = CysUICompat.Secret
@@ -376,17 +375,11 @@ end
 -- opens its quest pins are blocked (SetPassThroughButtons). Changing the focused (super-tracked) quest or the
 -- watch list from addon code does the same: SUPER_TRACKING_CHANGED / QUEST_WATCH_LIST_CHANGED fire inside our
 -- call and the map refreshes its pins tainted (it keeps listening for focus changes even while closed).
--- So on Forever a click only selects the quest in the quest log; the map (M) then shows it. Focus and
+-- So a click only selects the quest in the quest log; the map (M) then shows it. Focus and
 -- track / untrack are done in Blizzard's quest log or map.
 local function OpenOnMap(questID)
-    if (CysUICompat and CysUICompat.isForever) or InCombatLockdown() or type(QuestMapFrame_OpenToQuestDetails) ~= "function" then
-        if not (CysUICompat and CysUICompat.isForever) then C_SuperTrack.SetSuperTrackedQuestID(questID) end
-        if C_QuestLog.SetSelectedQuest then pcall(C_QuestLog.SetSelectedQuest, questID) end
-        return
-    end
-    QuestMapFrame_OpenToQuestDetails(questID)
+    if C_QuestLog.SetSelectedQuest then pcall(C_QuestLog.SetSelectedQuest, questID) end
 end
-local FOREVER = CysUICompat and CysUICompat.isForever
 
 local function Share(questID)
     if QuestUtil and QuestUtil.ShareQuest then QuestUtil.ShareQuest(questID); return end
@@ -398,32 +391,14 @@ OnQuestClick = function(row, button)
     if not id then return end
     if button == "LeftButton" then
         if ChatFrameUtil and ChatFrameUtil.TryInsertQuestLinkForQuestID and ChatFrameUtil.TryInsertQuestLinkForQuestID(id) then return end
-        if IsShiftKeyDown() then
-            if FOREVER then return end
-            if IsWatched(id) then C_QuestLog.RemoveQuestWatch(id) else C_QuestLog.AddQuestWatch(id) end
-            return
-        end
+        if IsShiftKeyDown() then return end -- tracking changes from addon code block the map's quest pins
         OpenOnMap(id)
         return
     end
     if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
     MenuUtil.CreateContextMenu(row, function(_, root)
         root:CreateTitle(C_QuestLog.GetTitleForQuestID(id) or "")
-        if FOREVER then
-            -- focus / track changes from addon code block the map's quest pins on Forever (see OpenOnMap)
-        elseif C_SuperTrack.GetSuperTrackedQuestID() ~= id then
-            root:CreateButton("Focus this quest", function() C_SuperTrack.SetSuperTrackedQuestID(id) end)
-        else
-            root:CreateButton("Stop focusing", function() C_SuperTrack.SetSuperTrackedQuestID(0) end)
-        end
-        if not FOREVER then root:CreateButton("Show in the quest log", function() OpenOnMap(id) end) end
-        if FOREVER then
-            -- see above
-        elseif IsWatched(id) then
-            root:CreateButton("Stop tracking", function() C_QuestLog.RemoveQuestWatch(id) end)
-        else
-            root:CreateButton("Track", function() C_QuestLog.AddQuestWatch(id) end)
-        end
+        -- (no Focus / Track here: changing them from addon code blocks the map's quest pins, see OpenOnMap)
         local okP, push = pcall(C_QuestLog.IsPushableQuest, id)
         if okP and push and IsInGroup() then
             root:CreateButton("Share with party", function() Share(id) end)
@@ -566,7 +541,7 @@ local function ClickProxy()
 end
 
 local function ShowProxy(row)
-    if not FOREVER or InCombatLockdown() or not row or not row.questID then return end
+    if InCombatLockdown() or not row or not row.questID then return end
     local ok, l, b, w, h = pcall(function()
         local s = row:GetEffectiveScale() / UIParent:GetEffectiveScale()
         return row:GetLeft() * s, row:GetBottom() * s, row:GetWidth() * s, row:GetHeight() * s
@@ -596,13 +571,8 @@ OnQuestEnter = function(row)
     GameTooltip:SetText(C_QuestLog.GetTitleForQuestID(id) or "", 1, 0.82, 0)
     if row.zone then GameTooltip:AddLine(row.zone, 0.7, 0.7, 0.7) end
     GameTooltip:AddLine(" ")
-    if FOREVER then
-        GameTooltip:AddLine("Click: select it in the quest log (M shows it on the map)", 1, 1, 1)
-        GameTooltip:AddLine("Focus or stop tracking it from the quest log or map.", 0.7, 0.7, 0.7, true)
-    else
-        GameTooltip:AddLine("Click: show in the quest log", 1, 1, 1)
-        GameTooltip:AddLine("Shift-click: " .. (IsWatched(id) and "stop tracking" or "track"), 1, 1, 1)
-    end
+    GameTooltip:AddLine("Click: select it in the quest log (M shows it on the map)", 1, 1, 1)
+    GameTooltip:AddLine("Focus or stop tracking it from the quest log or map.", 0.7, 0.7, 0.7, true)
     GameTooltip:AddLine("Right-click: more", 1, 1, 1)
     GameTooltip:Show()
 end

@@ -48,7 +48,6 @@ local DEFAULTS = {
     showEmpty = true,      -- draw a dark slot behind every button, even empty ones
     goldBorders = true,    -- Cys gold edge on every slot (off = a quiet dark edge)
     thinBorders = true,    -- the slot edge is 1 pixel (off = the older 2 pixel edge)
-    blockEditMode = true,  -- Blizzard's HUD Edit Mode is switched off (it puts the old bars back); use /cui layout
     hideStatusBars = true, -- hide Blizzard's experience / reputation bars (Cys's XP bar replaces them)
     hideBagButtons = true, -- hide Blizzard's backpack / bag slot buttons (Cys's Bags has its own bag bar)
     bars = {
@@ -394,13 +393,8 @@ function AB:LayoutBar(key)
         if not def.keepSize then b:SetSize(w, h) end
         b:SetPoint("TOPLEFT", bar.container, "TOPLEFT", col * (w + gap), -row * (h + gap))
         if def.skin then Guard(key .. " button", SkinButton, b) end
-        -- WoW Forever: SetAttribute / ShowGrid from addon code taints the button (its cooldowns then break);
-        -- there, Edit Mode's "Always show buttons" setting shows empty slots instead.
-        if (def.blizz or key == "main") and DB().showEmpty and not b.cysGrid and not (CysUICompat and CysUICompat.isForever) then
-            b.cysGrid = true -- ask the game to draw empty slots too
-            b:SetAttribute("showgrid", 1)
-            if ActionButton_ShowGrid then pcall(ActionButton_ShowGrid, b) end
-        end
+        -- WoW Forever: SetAttribute / ShowGrid from addon code taints the button (its cooldowns then break), so
+        -- Edit Mode's "Always show buttons" setting shows the game's empty slots; our dark slot sits behind them.
 
         -- a dark slot behind the button, owned by us, so empty slots stay visible
         local slot = bar.slots[i]
@@ -484,9 +478,8 @@ local EDIT_FRAMES = { "MainActionBar", "MainMenuBar", "MultiBarBottomLeft", "Mul
                       "MainMenuBarArtFrame", "OverrideActionBar", "ExtraAbilityContainer", "MicroMenu",
                       "MicroMenuContainer", "BagsBar", "StatusTrackingBarManager", "MainStatusTrackingBarContainer",
                       "SecondaryStatusTrackingBarContainer", "MultiCastActionBarFrame" }
-local function Noop() end
--- WoW Forever: replacing Blizzard's own functions (f.HighlightSystem = Noop) taints Edit Mode, and then
--- opening it breaks party frames and blocks ClearTarget. There, hooksecurefunc (the safe way) hides the
+-- WoW Forever: replacing Blizzard's own functions (like f.HighlightSystem) taints Edit Mode, and then
+-- opening it breaks party frames and blocks ClearTarget. So hooksecurefunc (the safe way) hides the
 -- selection box right after Blizzard shows it, and nothing of Blizzard's is replaced.
 local function QuietEditModeForever(f)
     -- the old bar holders stay where Blizzard put them; don't let them take clicks from the real buttons
@@ -504,27 +497,9 @@ local function QuietEditModeForever(f)
 end
 
 function AB:NeutralizeEditMode()
-    local isForever = CysUICompat and CysUICompat.isForever
     for _, name in ipairs(EDIT_FRAMES) do
         local f = _G[name]
-        if f and isForever then
-            QuietEditModeForever(f)
-        elseif f then
-            pcall(function()
-                f.HighlightSystem = Noop
-                f.SelectSystem = Noop
-                local sel = f.Selection
-                if sel then
-                    sel:Hide()
-                    if sel.EnableMouse then sel:EnableMouse(false) end
-                    if not sel.cysQuiet and hooksecurefunc then
-                        sel.cysQuiet = true
-                        hooksecurefunc(sel, "Show", function(self) self:Hide() end)
-                    end
-                end
-                if not InCombatLockdown() and f.EnableMouse then f:EnableMouse(false) end
-            end)
-        end
+        if f then QuietEditModeForever(f) end
     end
 end
 
@@ -541,7 +516,7 @@ function AB:HideBagButtons()
     -- WoW Forever: the bag buttons live in BagsBar, an Edit Mode piece with its own frame art. Fade it all out
     -- and stop it taking clicks instead of moving Blizzard's buttons around.
     local bagsBar = _G.BagsBar
-    if CysUICompat and CysUICompat.isForever and bagsBar then
+    if bagsBar then
         pcall(bagsBar.SetAlpha, bagsBar, 0)
         -- Every piece of it, however deep, and again whenever the game lays the bar out anew: a faded slot that
         -- still takes the mouse shows bag tooltips over whatever of ours is parked in that corner (seen on
@@ -609,7 +584,6 @@ end
 -- re-anchor themselves after load, so parking them doesn't stick. Fade them to invisible instead: the game
 -- never resets their alpha, and alpha changes don't taint anything.
 local function FadeForeverArt()
-    if not (CysUICompat and CysUICompat.isForever) then return end
     local mab = _G.MainActionBar
     if not mab then return end
     local caps = mab.EndCaps
@@ -627,7 +601,7 @@ end
 AB.FadeForeverArt = FadeForeverArt
 
 function AB:SweepArt()
-    if CysUICompat and CysUICompat.isForever and DB().hideBagButtons then AB:HideBagButtons() end
+    if DB().hideBagButtons then AB:HideBagButtons() end
     if not DB().art then return end
     FadeForeverArt()
     if InCombatLockdown() then return end
@@ -780,8 +754,7 @@ function AB.Enable()
         end
         -- newer client layouts keep the gryphons, background and page arrows as parts of the main bar
         -- (WoW Forever fades them instead: see FadeForeverArt)
-        local isForever = CysUICompat and CysUICompat.isForever
-        for _, parent in pairs({ _G.MainMenuBar, _G.MainMenuBarArtFrame, (not isForever) and _G.MainActionBar or nil }) do
+        for _, parent in pairs({ _G.MainMenuBar, _G.MainMenuBarArtFrame }) do
             if parent then
                 for _, k in ipairs({ "ActionBarPageNumber", "PageNumber", "UpButton", "DownButton", "EndCaps",
                                      "ActionBarUpButton", "ActionBarDownButton",
@@ -793,27 +766,8 @@ function AB.Enable()
     end
     if db.hideStatusBars then AB:HideStatusBars() end
     AB:SweepArt()
-    -- Blizzard's HUD Edit Mode redraws every old bar (and the page number and stance slots) over the screen
-    -- and takes clicks from the real buttons. CysUI has its own layout mode, so Edit Mode just closes again.
-    if EditModeManagerFrame and EditModeManagerFrame.HookScript and not AB.editHooked then
-        AB.editHooked = true
-        EditModeManagerFrame:HookScript("OnShow", function(self)
-            -- WoW Forever: closing Edit Mode from addon code taints it, and some settings (Always Show Buttons)
-            -- only live there, so it stays open on Forever
-            if CysUICompat and CysUICompat.isForever then return end
-            if not DB().blockEditMode or InCombatLockdown() then return end
-            if AB.editBlockedAt and GetTime() - AB.editBlockedAt < 2 then return end
-            AB.editBlockedAt = GetTime()
-            C_Timer.After(0, function()
-                if InCombatLockdown() then return end
-                local ok = pcall(function() if self.ExitEditMode then self:ExitEditMode() end end)
-                if self:IsShown() then pcall(HideUIPanel, self) end
-                if self:IsShown() then self:Hide() end
-                CUI:Print("Blizzard's Edit Mode is turned off by Cys's UI. Use |cFFFFD100/cui layout|r to move things "
-                    .. "(Action Bars page: untick the Edit Mode option to bring it back).")
-            end)
-        end)
-    end
+    -- (WoW Forever: Edit Mode stays usable - closing it from addon code taints it, and some settings such as
+    -- Always Show Buttons only live there. Its selection boxes over our bars are quieted instead.)
     AB:NeutralizeEditMode()
     C_Timer.After(2, function() if not InCombatLockdown() then AB:NeutralizeEditMode() end end)
     if EditModeManagerFrame and EditModeManagerFrame.HookScript then
@@ -850,48 +804,13 @@ function AB.Enable()
         end)
     end
 
-    -- Stance / form changes and the first moments after login can leave button icons un-drawn until the mouse
-    -- passes over them (macros that name stance spells especially). Ask each action button to redraw itself.
-    local refreshQueued
-    local function RefreshButtons()
-        refreshQueued = false
-        -- WoW Forever: calling the game's button updates from addon code taints every action button (their
-        -- cooldowns then error on locked values). The retail client redraws its own buttons, so skip it there.
-        if CysUICompat and CysUICompat.isForever then return end
-        -- the game's own "redraw every action bar" routine, when this client has it
-        if ActionBarController_UpdateAll then pcall(ActionBarController_UpdateAll, true) end
-        for _, def in pairs(DEFS) do
-            if def.prefix and def.skin and not def.pet and not def.alt then
-                for _, b in ipairs(ButtonsFor(def)) do
-                    -- newer clients give each button its own methods; older ones use global functions
-                    if b.UpdateAction then pcall(b.UpdateAction, b, true)
-                    elseif ActionButton_UpdateAction then pcall(ActionButton_UpdateAction, b, true) end
-                    if b.Update then pcall(b.Update, b)
-                    elseif ActionButton_Update then pcall(ActionButton_Update, b) end
-                end
-            end
-        end
-    end
-    local function QueueRefresh(delay)
-        if C_Timer and C_Timer.After then
-            if delay then C_Timer.After(delay, RefreshButtons)
-            elseif not refreshQueued then refreshQueued = true; C_Timer.After(0.05, RefreshButtons) end
-        end
-    end
-
+    -- (WoW Forever redraws its own action buttons; calling the game's button updates from addon code would
+    -- taint every button, so CysUI never asks them to redraw.)
     local f = CreateFrame("Frame")
-    for _, ev in ipairs({ "PLAYER_REGEN_ENABLED", "UPDATE_SHAPESHIFT_FORMS", "PET_BAR_UPDATE", "UNIT_PET", "SPELLS_CHANGED", "PLAYER_ENTERING_WORLD",
-                          "UPDATE_BONUS_ACTIONBAR", "ACTIONBAR_PAGE_CHANGED", "UPDATE_SHAPESHIFT_FORM" }) do
+    for _, ev in ipairs({ "PLAYER_REGEN_ENABLED", "UPDATE_SHAPESHIFT_FORMS", "PET_BAR_UPDATE", "UNIT_PET", "SPELLS_CHANGED", "PLAYER_ENTERING_WORLD" }) do
         pcall(f.RegisterEvent, f, ev)
     end
     f:SetScript("OnEvent", function(_, event)
-        if event == "UPDATE_BONUS_ACTIONBAR" or event == "ACTIONBAR_PAGE_CHANGED" or event == "UPDATE_SHAPESHIFT_FORM" then
-            QueueRefresh()
-            return
-        end
-        if event == "PLAYER_ENTERING_WORLD" then
-            QueueRefresh(0.5); QueueRefresh(1.5); QueueRefresh(4)
-        end
         if event == "PLAYER_REGEN_ENABLED" then
             for key in pairs(AB.pending) do
                 AB.pending[key] = nil
@@ -1001,10 +920,6 @@ CUI:RegisterPage("Action Bars", function(page)
         function() if DB().hideStatusBars then AB:HideStatusBars() end end)
     Check("Hide Blizzard's bag buttons (turning off needs a /reload)", "hideBagButtons",
         function() if DB().hideBagButtons then AB:HideBagButtons() end end)
-    -- WoW Forever: Edit Mode can't be closed from an addon without breaking it, and it holds settings Forever needs
-    if not (CysUICompat and CysUICompat.isForever) then
-        Check("Turn off Blizzard's Edit Mode (use /cui layout instead)", "blockEditMode")
-    end
     Check("Hide macro names", "hideNames", function() AB:ApplyNames() end)
     Check("Show cooldown numbers", "cooldownNumbers", function() AB:ApplyCooldownNumbers() end)
     Check("Red icon when my target is out of range", "rangeColor")

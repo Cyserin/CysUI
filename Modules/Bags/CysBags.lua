@@ -75,9 +75,7 @@ local FIRST_BAG, LAST_BAG = 0, NUM_BAG_SLOTS or 4
 -- the like land in it). Its items are shown with the rest; its slots are not counted as free space, since only
 -- reagents fit there.
 local LAST_NORMAL_BAG = LAST_BAG
-if CysUICompat and CysUICompat.isForever then
-    LAST_BAG = (Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag) or (LAST_BAG + 1)
-end
+LAST_BAG = (Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag) or (LAST_BAG + 1)
 -- The keyring (bag -2): keys sit there and show under a Keyring section of their own. Its slots don't count as
 -- free space (only keys fit). BAG_LIST is every bag we draw: backpack, bags, reagent bag, keyring.
 local KEYRING = (Enum and Enum.BagIndex and Enum.BagIndex.Keyring) or KEYRING_CONTAINER or -2
@@ -217,14 +215,10 @@ local frame, header, sidebar, footer, scroll, content
 local holders, buttons = {}, {}
 
 -- WoW Forever runs on the retail client: item buttons are their own frame type ("ItemButton")
--- and ItemButtonTemplate no longer exists as an XML template. Era keeps the old Button + template.
-local IS_FOREVER = CysUICompat and CysUICompat.isForever
+-- and ItemButtonTemplate no longer exists as an XML template.
 local function NewItemButton(name, parent, template)
-    if IS_FOREVER then
-        if template == "ItemButtonTemplate" then template = nil end
-        return CreateFrame("ItemButton", name, parent, template)
-    end
-    return CreateFrame("Button", name, parent, template)
+    if template == "ItemButtonTemplate" then template = nil end
+    return CreateFrame("ItemButton", name, parent, template)
 end
 local sidebarButtons = {}
 local sectionHeaders = {}
@@ -2795,82 +2789,55 @@ local function InstallBagHooks()
     hooksInstalled = true
     CysBags.InstallSplitBox()
 
-    if IS_FOREVER and hooksecurefunc then
-        -- WoW Forever: Blizzard's bag functions are never replaced. Replacing them left addon "taint" in the
-        -- path Blizzard's bank runs when it opens (OpenAllBags), and the bank's protected first-tab purchase
-        -- got blocked. Instead Blizzard's own bag windows are tucked into a hidden frame, its functions run as
-        -- normal, and ours follows whether Blizzard thinks the bags are open.
-        local hidden = CreateFrame("Frame")
-        hidden:Hide()
-        local function Tuck(f) if f and f.SetParent then pcall(f.SetParent, f, hidden) end end
-        Tuck(_G.ContainerFrameCombinedBags)
-        for i = 1, (NUM_CONTAINER_FRAMES or 13) do Tuck(_G["ContainerFrame" .. i]) end
+    -- WoW Forever: Blizzard's bag functions are never replaced. Replacing them left addon "taint" in the
+    -- path Blizzard's bank runs when it opens (OpenAllBags), and the bank's protected first-tab purchase
+    -- got blocked. Instead Blizzard's own bag windows are tucked into a hidden frame, its functions run as
+    -- normal, and ours follows whether Blizzard thinks the bags are open.
+    local hidden = CreateFrame("Frame")
+    hidden:Hide()
+    local function Tuck(f) if f and f.SetParent then pcall(f.SetParent, f, hidden) end end
+    Tuck(_G.ContainerFrameCombinedBags)
+    for i = 1, (NUM_CONTAINER_FRAMES or 13) do Tuck(_G["ContainerFrame" .. i]) end
 
-        local function BlizzardOpen()
-            for _, id in ipairs(BAG_LIST) do
-                local ok, open = pcall(IsBagOpen, id)
-                if ok and open then return true end
-            end
-            local cb = _G.ContainerFrameCombinedBags
-            return cb and cb.IsShown and cb:IsShown() or false
+    local function BlizzardOpen()
+        for _, id in ipairs(BAG_LIST) do
+            local ok, open = pcall(IsBagOpen, id)
+            if ok and open then return true end
         end
-        -- A toggle (the bag key) flips ours, whatever Blizzard's hidden bags think; an open or close (bank,
-        -- mailbox, vendor, Escape...) makes ours match Blizzard's. Calls in the same frame are handled once,
-        -- because Blizzard's toggle runs its own open and close calls inside.
-        local pending, toggled, keys = false, false, false
-        local function Sync()
-            pending = false
-            if toggled then
-                toggled = false
-                if keys then keys = false; CysBags:ToggleKeyring() else CysBags:Toggle() end
-            elseif BlizzardOpen() then
-                CysBags:Open()
-            else
-                CysBags:Close()
-            end
-        end
-        local function Later()
-            if pending then return end
-            pending = true
-            C_Timer.After(0, Sync)
-        end
-        for _, name in ipairs({ "OpenBackpack", "CloseBackpack", "OpenAllBags", "CloseAllBags", "OpenBag", "CloseBag" }) do
-            if _G[name] then hooksecurefunc(name, Later) end
-        end
-        local function Toggled(id)
-            if id ~= nil and not IsOurBag(id) then return end
-            toggled = true
-            keys = id == KEYRING
-            Later()
-        end
-        for _, name in ipairs({ "ToggleBackpack", "ToggleAllBags", "ToggleBag" }) do
-            if _G[name] then hooksecurefunc(name, Toggled) end
-        end
-        return
+        local cb = _G.ContainerFrameCombinedBags
+        return cb and cb.IsShown and cb:IsShown() or false
     end
-
-    local origToggleBag, origOpenBag, origCloseBag = ToggleBag, OpenBag, CloseBag
-    local function Ours(id) return type(id) == "number" and id >= FIRST_BAG and id <= LAST_BAG end
-    -- the keyring button opens our bags on the Keyring section
-    local origToggleKeyRing = ToggleKeyRing
-    if origToggleKeyRing then _G.ToggleKeyRing = function() CysBags:ToggleKeyring() end end
-
-    _G.ToggleBackpack = function() CysBags:Toggle() end
-    _G.OpenBackpack   = function() CysBags:Open() end
-    _G.CloseBackpack  = function() CysBags:Close() end
-    _G.ToggleAllBags  = function() CysBags:Toggle() end
-    _G.OpenAllBags    = function() CysBags:Open() end
-    _G.CloseAllBags   = function() CysBags:Close() end
-
-    _G.ToggleBag = function(id)
-        if id == KEYRING then CysBags:ToggleKeyring()
-        elseif Ours(id) or not origToggleBag then CysBags:Toggle() else origToggleBag(id) end
+    -- A toggle (the bag key) flips ours, whatever Blizzard's hidden bags think; an open or close (bank,
+    -- mailbox, vendor, Escape...) makes ours match Blizzard's. Calls in the same frame are handled once,
+    -- because Blizzard's toggle runs its own open and close calls inside.
+    local pending, toggled, keys = false, false, false
+    local function Sync()
+        pending = false
+        if toggled then
+            toggled = false
+            if keys then keys = false; CysBags:ToggleKeyring() else CysBags:Toggle() end
+        elseif BlizzardOpen() then
+            CysBags:Open()
+        else
+            CysBags:Close()
+        end
     end
-    _G.OpenBag = function(id)
-        if Ours(id) or not origOpenBag then CysBags:Open() else origOpenBag(id) end
+    local function Later()
+        if pending then return end
+        pending = true
+        C_Timer.After(0, Sync)
     end
-    _G.CloseBag = function(id)
-        if Ours(id) or not origCloseBag then CysBags:Close() else origCloseBag(id) end
+    for _, name in ipairs({ "OpenBackpack", "CloseBackpack", "OpenAllBags", "CloseAllBags", "OpenBag", "CloseBag" }) do
+        if _G[name] then hooksecurefunc(name, Later) end
+    end
+    local function Toggled(id)
+        if id ~= nil and not IsOurBag(id) then return end
+        toggled = true
+        keys = id == KEYRING
+        Later()
+    end
+    for _, name in ipairs({ "ToggleBackpack", "ToggleAllBags", "ToggleBag" }) do
+        if _G[name] then hooksecurefunc(name, Toggled) end
     end
 end
 

@@ -3,7 +3,7 @@
 --
 -- Movable buff and debuff rows that replace Blizzard's. Right-click a buff to cancel it
 -- (just like Blizzard's own buff frame), hover for the tooltip, optional timers below the icons.
--- These are plain buttons (not secure ones), so everything updates in combat too.
+-- The buff icons are secure buttons (see below), so they update out of combat only.
 --------------------------------------------------------------------------------
 local CUI = CysUI
 local W = CUI.W
@@ -47,13 +47,12 @@ local function PlaceTimer(f)
     end
 end
 
--- WoW Forever only lets Blizzard's own secure code cancel buffs, so there the buff icons are secure buttons whose
+-- WoW Forever only lets Blizzard's own secure code cancel buffs, so the buff icons are secure buttons whose
 -- right-click runs the game's "cancelaura" action (set up in Fill). Secure buttons can't be changed in combat, which
--- fits: auras are locked in combat on Forever anyway, so the icons are only updated out of combat there.
-local IS_FOREVER = CysUICompat and CysUICompat.isForever
+-- fits: auras are locked in combat on Forever anyway, so the icons are only updated out of combat.
 
 local function CreateAuraIcon(parent, size, isDebuff)
-    local secure = IS_FOREVER and not isDebuff
+    local secure = not isDebuff
     local f = CreateFrame("Button", nil, parent, secure and "SecureActionButtonTemplate" or nil)
     f:SetSize(size, size)
     if secure then
@@ -223,7 +222,7 @@ local function KillBox(box)
     box:Hide()
 end
 local function BuildForeverBoxes()
-    if not (IS_FOREVER and CysUICompat.HasAuraContainers and CysUICompat.HasAuraContainers()) then return false end
+    if not (CysUICompat.HasAuraContainers and CysUICompat.HasAuraContainers()) then return false end
     if InCombatLockdown() then return buffBox ~= nil end
     local db = DB()
     KillBox(buffBox); KillBox(debuffBox)
@@ -273,7 +272,7 @@ local function UpdateAuras()
     end
     -- WoW Forever: the buff icons are secure there, so nothing may be shown, hidden or moved in combat
     -- (auras are locked in combat anyway); PLAYER_REGEN_ENABLED brings it up to date afterwards
-    if IS_FOREVER and InCombatLockdown() then return end
+    if InCombatLockdown() then return end
     if not db.enabled then buffHolder:Hide(); debuffHolder:Hide() return end
     buffHolder:Show()
     debuffHolder:Show()
@@ -378,7 +377,7 @@ function PlayerAuras.Enable()
     ev:RegisterEvent("UNIT_AURA")
     ev:RegisterEvent("UNIT_INVENTORY_CHANGED")
     ev:RegisterEvent("PLAYER_ENTERING_WORLD")
-    if CUI.isForever then ev:RegisterEvent("PLAYER_REGEN_ENABLED") end -- catch up after the in-combat aura lock
+    ev:RegisterEvent("PLAYER_REGEN_ENABLED") -- catch up after the in-combat aura lock
     ev:SetScript("OnEvent", function(_, event, unit)
         if event == "PLAYER_REGEN_ENABLED" then C_Timer.After(1, UpdateAuras) return end -- the lock lifts just after
         if event ~= "UNIT_AURA" and event ~= "UNIT_INVENTORY_CHANGED" or unit == "player" then UpdateAuras() end

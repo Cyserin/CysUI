@@ -21,7 +21,6 @@ CysUI:RegisterModule({
     open = function() CysUI:OpenConfig("Spell Ranks") end,
     body = function()
 local CUI = CysUI
-if not CUI.isForever then return end
 local W = CUI.W
 local T = W.T
 

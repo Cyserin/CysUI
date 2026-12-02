@@ -71,15 +71,7 @@ local function HasAuraForever(unit, names)
 end
 
 local function HasAura(unit, names)
-    if CysUICompat and CysUICompat.isForever and C_UnitAuras then return HasAuraForever(unit, names) end
-    for i = 1, 40 do
-        local name = UnitBuff(unit, i)
-        if not name then return false end
-        for _, n in ipairs(names) do
-            if name == n then return true end
-        end
-    end
-    return false
+    return HasAuraForever(unit, names)
 end
 
 local function GroupUnits()

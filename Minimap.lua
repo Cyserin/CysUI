@@ -356,7 +356,7 @@ function MM.Enable()
 
     -- WoW Forever: the queue icon (LFG, battlegrounds) is an Edit Mode piece, so its place is yours to set in
     -- Edit Mode. We only lift it above the map so it can't hide underneath; its position is left alone.
-    if CUI.isForever and _G.QueueStatusButton then
+    if _G.QueueStatusButton then
         Step("queue icon", function()
             local q = _G.QueueStatusButton
             local function Lift()
@@ -386,7 +386,7 @@ function MM.Enable()
         -- WoW Forever: opening the map from addon code taints Blizzard's window manager (the map's quest pins
         -- then get blocked with SetPassThroughButtons). So the bar is a secure button that clicks Blizzard's own
         -- (hidden) zone text button, which opens the map the game's own way.
-        local blizz = CUI.isForever and MinimapCluster and MinimapCluster.ZoneTextButton
+        local blizz = MinimapCluster and MinimapCluster.ZoneTextButton
         if blizz then
             zoneBar = CreateFrame("Button", "CysUIZoneBar", holder, "SecureActionButtonTemplate")
             zoneBar.cysSecure = true

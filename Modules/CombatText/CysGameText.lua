@@ -22,7 +22,7 @@ SlashCmdList.CYSGAMETEXT = function()
     end
     local tag = "|cffd9a521Game Combat Text|r "
     local def = CysUI.modules and CysUI.modules.gametext
-    print(tag .. "module running: " .. tostring(def and def.ran or false) .. ", WoW Forever: " .. tostring(CysUI.isForever))
+    print(tag .. "module running: " .. tostring(def and def.ran or false))
     for _, n in ipairs({ "WorldTextScale", "floatingCombatTextCombatDamage", "floatingCombatTextDodgeParryMiss",
         "floatingCombatTextCombatDamageDirectionalScale", "floatingCombatTextPetMeleeDamage", "floatingCombatTextCombatHealing" }) do
         local v1, v2 = Get(n), Get(n .. "_v2")
@@ -36,7 +36,6 @@ CysUI:RegisterModule({
     open = function() CysUI:OpenConfig("Game Combat Text") end,
     body = function()
 local CUI = CysUI
-if not CUI.isForever then return end
 local W = CUI.W
 
 CysUIDB.gameText = CysUIDB.gameText or {}

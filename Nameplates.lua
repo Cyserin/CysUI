@@ -259,98 +259,7 @@ end
 --------------------------------------------------------------------------------
 -- Auras (your own debuffs)
 --------------------------------------------------------------------------------
-local function GetAura(unit, index, filter)
-    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
-        local a = CysUICompat.AuraData(unit, index, filter)
-        if a then return a.name, a.icon, a.applications, a.dispelName, a.duration, a.expirationTime end
-        return
-    end
-    local name, icon, count, debuffType, duration, expirationTime = UnitAura(unit, index, filter)
-    return name, icon, count, debuffType, duration, expirationTime
-end
-
 local MAX_AURAS = 5
-
-local function NewPlateAura(p)
-    local a = CreateFrame("Frame", nil, p)
-    a.icon = a:CreateTexture(nil, "ARTWORK")
-    a.icon:SetPoint("TOPLEFT", 1, -1)
-    a.icon:SetPoint("BOTTOMRIGHT", -1, 1)
-    a.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    a.edges = W.Border(a, 1, { 0, 0, 0, 1 }, "OVERLAY")
-    a.count = a:CreateFontString(nil, "OVERLAY")
-    a.count:SetFont(CysUICompat.Font(), CysUICompat.FontSize(9), "OUTLINE")
-    a.count:SetPoint("BOTTOMRIGHT", 1, 0)
-    a.cd = CreateFrame("Cooldown", nil, a, "CooldownFrameTemplate")
-    a.cd:SetAllPoints(a.icon)
-    if a.cd.SetDrawEdge then a.cd:SetDrawEdge(false) end
-    CysUICompat.SmallCooldownText(a.cd, 18)
-    return a
-end
-
-local function UpdateAuras(p)
-    local db = DB()
-    local shown = 0
-    -- WoW Forever: whether you can attack a nameplate unit can be locked in combat; the "only my debuffs" filter
-    -- below already keeps friendly plates empty, so a locked answer counts as yes
-    local attackable = UnitCanAttack("player", p.unit)
-    local mine = db.myDebuffs and (Secret(attackable) or attackable)
-    -- WoW Forever: your debuffs on the mob are locked in combat; draw them from aura instance IDs instead
-    local list = mine and CysUICompat.AuraIcons(p.unit, "HARMFUL|PLAYER", MAX_AURAS)
-    if list then
-        for _, e in ipairs(list) do
-            if shown >= MAX_AURAS then break end
-            shown = shown + 1
-            local a = p.auras[shown] or NewPlateAura(p)
-            p.auras[shown] = a
-            local size = db.debuffSize or 20
-            a:SetSize(size, size)
-            CysUICompat.ShowAuraIcon(a, e)
-            CysUICompat.SmallCooldownText(a.cd, size)
-            a:ClearAllPoints()
-            a:SetPoint("BOTTOMLEFT", p, "TOPLEFT", (shown - 1) * (size + 2), 16)
-            a:Show()
-        end
-    elseif mine then
-        for i = 1, 40 do
-            if shown >= MAX_AURAS then break end
-            local name, icon, count, _, duration, expiration = GetAura(p.unit, i, "HARMFUL|PLAYER")
-            if not name then break end
-            shown = shown + 1
-            local a = p.auras[shown]
-            if not a then
-                a = CreateFrame("Frame", nil, p)
-                a.icon = a:CreateTexture(nil, "ARTWORK")
-                a.icon:SetPoint("TOPLEFT", 1, -1)
-                a.icon:SetPoint("BOTTOMRIGHT", -1, 1)
-                a.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-                a.edges = W.Border(a, 1, { 0, 0, 0, 1 }, "OVERLAY")
-                a.count = a:CreateFontString(nil, "OVERLAY")
-                a.count:SetFont(CysUICompat.Font(), CysUICompat.FontSize(9), "OUTLINE")
-                a.count:SetPoint("BOTTOMRIGHT", 1, 0)
-                a.cd = CreateFrame("Cooldown", nil, a, "CooldownFrameTemplate")
-                a.cd:SetAllPoints(a.icon)
-                if a.cd.SetDrawEdge then a.cd:SetDrawEdge(false) end
-                CysUICompat.SmallCooldownText(a.cd, a:GetHeight() > 0 and a:GetHeight() or 18)
-                p.auras[shown] = a
-            end
-            local size = db.debuffSize or 20
-            a:SetSize(size, size)
-            a.icon:SetTexture(icon)
-            a.count:SetText((count and count > 1) and count or "")
-            if duration and duration > 0 and expiration then
-                a.cd:SetCooldown(expiration - duration, duration)
-                a.cd:Show()
-            else
-                a.cd:Hide()
-            end
-            a:ClearAllPoints()
-            a:SetPoint("BOTTOMLEFT", p, "TOPLEFT", (shown - 1) * (size + 2), 16)
-            a:Show()
-        end
-    end
-    for i = shown + 1, #p.auras do p.auras[i]:Hide() end
-end
 
 --------------------------------------------------------------------------------
 -- Cast bar
@@ -548,7 +457,6 @@ local function CreatePlate(base)
     p.cast.time:SetJustifyH("RIGHT")
     p.cast:Hide()
 
-    p.auras = {}
     NP:ApplySize(p)
 
     p:SetScript("OnEvent", function(self, event)
@@ -617,20 +525,17 @@ function NP:Update(p)
     local unit = p.unit
     if not (unit and UnitExists(unit)) then return end
     local db = DB()
-    -- WoW Forever: addons can't read the mob's auras in combat, so the game's own debuff row is used instead
-    if CysUICompat.isForever then
-        -- the game's own debuff row shows your debuffs here (see ShowBlizzardAuras); ours stay hidden
-        for i = 1, #p.auras do p.auras[i]:Hide() end
-        if p.cysAuraBox then
-            local want = db.myDebuffs and MAX_AURAS or 0
-            if p.cysAuraCap ~= want then
-                p.cysAuraCap = want
-                CysUICompat.AuraContainerCap(p.cysAuraBox, "mine", want)
-            end
-        else
-            local af = p.base and p.base.UnitFrame and p.base.UnitFrame.AurasFrame
-            if af then pcall(af.SetAlpha, af, db.myDebuffs and 1 or 0) end
+    -- WoW Forever: addons can't read the mob's auras in combat. The game fills our aura container itself, or
+    -- (without containers) its own debuff row stays visible (see ShowBlizzardAuras)
+    if p.cysAuraBox then
+        local want = db.myDebuffs and MAX_AURAS or 0
+        if p.cysAuraCap ~= want then
+            p.cysAuraCap = want
+            CysUICompat.AuraContainerCap(p.cysAuraBox, "mine", want)
         end
+    else
+        local af = p.base and p.base.UnitFrame and p.base.UnitFrame.AurasFrame
+        if af then pcall(af.SetAlpha, af, db.myDebuffs and 1 or 0) end
     end
 
     -- keep Blizzard's own plate art invisible
@@ -749,8 +654,6 @@ function NP:Update(p)
     else
         p.raid:Hide()
     end
-
-    if not CysUICompat.isForever then UpdateAuras(p) end
 end
 NP.Update = Guard("Nameplates", NP.Update) -- WoW Forever: a locked value skips one update instead of erroring
 
@@ -789,9 +692,9 @@ end
 
 -- WoW Forever: addons can't read other units' auras at all in combat ("Auras cannot be accessed when secret
 -- while tainted"), but the game's own plate still draws your debuffs. So on Forever the game's debuff row is
--- left visible on top of our plate instead of being hidden with the rest. Only its transparency is touched.
+-- left visible on top of our plate instead of being hidden with the rest (when containers are missing). Only its transparency is touched.
 local function ForeverAuras(uf)
-    if not CysUICompat.isForever or CysUICompat.HasAuraContainers() then return nil end -- containers draw our own
+    if CysUICompat.HasAuraContainers() then return nil end -- containers draw our own
     return uf and uf.AurasFrame or nil
 end
 
@@ -843,7 +746,7 @@ function NP.RebuildAuras()
             p.cysAuraBox:Hide()
             p.cysAuraBox = nil
         end
-        if p.unit and CysUICompat.isForever then NP.MakeAuraBox(p, p.unit) end
+        if p.unit then NP.MakeAuraBox(p, p.unit) end
         if p.unit then NP:Update(p) end
     end
 end
@@ -965,12 +868,10 @@ function NP:Add(unit)
     p.unit = unit
     p.questNeed = nil
     -- WoW Forever: the game fills our debuff icons itself through an aura container (works in combat)
-    if CysUICompat.isForever then
-        if p.cysAuraBox == nil then
-            NP.MakeAuraBox(p, unit)
-        else
-            CysUICompat.AuraContainerUnit(p.cysAuraBox, unit)
-        end
+    if p.cysAuraBox == nil then
+        NP.MakeAuraBox(p, unit)
+    else
+        CysUICompat.AuraContainerUnit(p.cysAuraBox, unit)
     end
     p:UnregisterAllEvents()
     for _, ev in ipairs(PLATE_EVENTS) do pcall(p.RegisterUnitEvent, p, ev, unit) end

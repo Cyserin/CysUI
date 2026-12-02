@@ -15,7 +15,6 @@ CysUI:RegisterModule({
     open = function() CysUI:OpenConfig("Swing Timer") end,
     body = function()
 local CUI = CysUI
-if not CUI.isForever then return end
 local W = CUI.W
 local T = W.T
 local Secret = CysUICompat.Secret
