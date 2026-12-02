@@ -61,9 +61,8 @@ local zoneBar, coordsText
 --------------------------------------------------------------------------------
 -- Right-click tracking menu
 --
--- Classic Era tracking (Find Herbs, Track Beasts...) is a spell, one at a time. Addons can't cast
--- spells by themselves, so each row is one of the game's secure spell buttons: your click casts it.
--- Clients with the newer tracking list (C_Minimap tracking types) use that instead.
+-- Tracking uses the newer tracking list (C_Minimap tracking types). The fallback, for tracking that is a
+-- spell (Find Herbs, Track Beasts...), makes each row one of the game's secure spell buttons: your click casts it.
 --------------------------------------------------------------------------------
 local TRACKING_SPELLS = {
     2383, 2580, 2481,                       -- Find Herbs, Find Minerals, Find Treasure (Dwarf)

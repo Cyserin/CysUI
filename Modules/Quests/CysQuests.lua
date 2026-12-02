@@ -18,7 +18,7 @@
 -- numbers and colors still update; a quest that is added or removed mid-fight shows after the fight.
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
-    key = "questlist", name = "Cys's Quest Tracker", foreverOnly = true, defaultOff = true,
+    key = "questlist", name = "Cys's Quest Tracker", defaultOff = true,
     desc = "WoW Forever: your tracked quests grouped by zone (the zone you are in first), with a This zone only switch, counts colored by progress, sounds when an objective or quest is done, hide grey quests, party progress notes, quest item buttons, and fading. Replaces the game's tracker while on.",
     open = function() CysUI:OpenConfig("Quest Tracker") end,
     body = function()

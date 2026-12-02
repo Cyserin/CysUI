@@ -3,7 +3,7 @@
 --
 -- When a skill goes up, a short line floats up and fades out on screen, e.g. "Axes 13 / 85", so you don't
 -- have to open the skill page. Weapon skills, Defense and professions. It starts just above the player
--- frame; move it in layout mode. Works on Classic Era and WoW Forever (it reads the game's own
+-- frame; move it in layout mode. It reads the game's own
 -- "Your skill in X has increased to N." message).
 --------------------------------------------------------------------------------
 local CUI = CysUI

@@ -197,7 +197,6 @@ CUI:RegisterModule({
     key = "clickcast",
     name = "Click-Casting",
     addon = "CysUI",
-    foreverOnly = true,
     desc = "Click Cys's unit frames with a mouse button (plus Shift, Ctrl or Alt) to cast a spell or macro on that unit.",
     onEnable = CC.Enable,
     open = function() CUI:OpenConfig("Click-Casting") end,

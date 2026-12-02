@@ -16,7 +16,7 @@
 --   /cuiranks check    print what was read (handy when something looks wrong)
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
-    key = "ranks", name = "Cys's Spell Ranks", foreverOnly = true,
+    key = "ranks", name = "Cys's Spell Ranks",
     desc = "WoW Forever: a window beside the spellbook that lists what you can train now and what it costs, what comes at later levels, which spells are behind their best rank, and your weapon skills. Open your class trainer once to fill in the prices.",
     open = function() CysUI:OpenConfig("Spell Ranks") end,
     body = function()

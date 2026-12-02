@@ -191,7 +191,7 @@ local function OnUnit(tip)
                 local line = _G["GameTooltipTextLeft" .. i]
                 if line then
                     local text = CysUICompat.Plain(line:GetText())
-                    -- Classic Era writes "<Guild>"; WoW Forever writes the bare guild name on its own line
+                    -- WoW Forever writes the bare guild name on its own line ("<Guild>" is the older form)
                     if text and ((text:find("<") and text:find(">")) or text == guildName) then
                         hasGuildLine = true
                         line:SetText("<" .. guildName .. ">")

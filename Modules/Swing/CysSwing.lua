@@ -10,7 +10,7 @@
 -- nothing. The game's own swing timer is left alone (it has its own switch in the game's Options).
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
-    key = "swing", name = "Cys's Swing Timer", foreverOnly = true, defaultOff = true,
+    key = "swing", name = "Cys's Swing Timer", defaultOff = true,
     desc = "WoW Forever: your auto attack as a thin bar that fills from swing to swing, with extra lines for an off hand and a ranged weapon. Move it in Layout mode; it can match the width of Cys's main cooldown bar.",
     open = function() CysUI:OpenConfig("Swing Timer") end,
     body = function()

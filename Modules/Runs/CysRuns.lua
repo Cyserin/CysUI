@@ -9,7 +9,7 @@
 -- Average(instanceID), ThisHour(). If Level Pace is loaded the summary also says how many runs your goal takes.
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
-    key = "runs", name = "Dungeon Runs", foreverOnly = true,
+    key = "runs", name = "Dungeon Runs",
     desc = "Times each dungeon run, counts its XP (kills and quests), and prints a summary in your chat when you leave: XP per hour and runs to level.",
     open = function() CysUI:OpenConfig("Dungeon Runs") end,
     body = function()

@@ -13,7 +13,7 @@
 -- The window shows only while you track a recipe.
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
-    key = "recipes", name = "Tracked Recipes", foreverOnly = true,
+    key = "recipes", name = "Tracked Recipes",
     desc = "Recipes you track in a profession window show in a small window with every material, how many you carry and how many you need.",
     open = function() CysUI:OpenConfig("Tracked Recipes") end,
     body = function()

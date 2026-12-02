@@ -389,7 +389,7 @@ local function GetButton(key)
     local function Click(self, button)
         local dt = DT[key]
         if self.cysMenu then
-            -- a menu panel the game doesn't guard (Classic Era): our own code toggles it
+            -- a menu panel the game doesn't guard: our own code toggles it
             local mm = CUI.MicroMenu
             if mm and mm.holder and not self.cysMenuRef and not (InCombatLockdown() and mm.holder:IsProtected()) then
                 mm.holder:SetShown(not mm.holder:IsShown())

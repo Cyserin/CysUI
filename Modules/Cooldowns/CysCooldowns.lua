@@ -12,7 +12,7 @@
 -- State is kept in our own weak table, never written onto Blizzard's frames.
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
-    key = "cooldowns", name = "Cys's Cooldowns", foreverOnly = true,
+    key = "cooldowns", name = "Cys's Cooldowns",
     desc = "WoW Forever: gives Blizzard's Cooldown Manager (cooldown, utility and buff icons, buff bars) the Cys look - square icons with a thin edge in your Border color, and timer and stack numbers at your size.",
     open = function() CysUI:OpenConfig("Cooldown Manager") end,
     body = function()

@@ -31,7 +31,7 @@ SlashCmdList.CYSGAMETEXT = function()
 end
 
 CysUI:RegisterModule({
-    key = "gametext", name = "Game Combat Text", foreverOnly = true,
+    key = "gametext", name = "Game Combat Text",
     desc = "WoW Forever: restyles the game's own floating damage numbers over enemies - the Cys font, a smaller size, and an optional spread. Pick which numbers show (pet, damage over time, heals).",
     open = function() CysUI:OpenConfig("Game Combat Text") end,
     body = function()

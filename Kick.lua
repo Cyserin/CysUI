@@ -11,8 +11,7 @@
 -- WoW Forever locks other units' cast times, so no math is done on them. The game hands out timer objects for
 -- the cast and for your cooldown; their values go straight into two invisible bars whose fill edges mark the
 -- spot: the first is filled to how far the cast is now, the second starts at that edge and is filled by the time
--- your cooldown still needs. Where the second one ends is where the tick sits. Classic Era uses the same two
--- bars with ordinary numbers.
+-- your cooldown still needs. Where the second one ends is where the tick sits.
 --------------------------------------------------------------------------------
 local CUI = CysUI
 local Compat = CysUICompat

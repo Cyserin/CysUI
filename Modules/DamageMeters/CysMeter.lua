@@ -16,7 +16,7 @@
 -- The game's own meter window is only faded out (never hidden, moved or re-parented).
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
-    key = "meter", name = "Cys's Damage Meter", foreverOnly = true, defaultOff = true,
+    key = "meter", name = "Cys's Damage Meter", defaultOff = true,
     desc = "WoW Forever: damage meter windows in the Cys look, fed by the game's built-in meter - damage, DPS, healing, HPS, damage taken, interrupts, dispels; current fight, overall or an earlier fight; as many windows as you like. Light on the CPU: no combat log reading.",
     open = function() CysUI:OpenConfig("Damage Meter") end,
     body = function()

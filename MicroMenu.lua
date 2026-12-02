@@ -24,9 +24,8 @@ end
 
 local holder
 
--- Newer clients (Forever) replaced the old spellbook, talent and quest log windows. The Era way is tried
--- first, so Era behaves exactly as before; otherwise the newer call, and last of all a click on Blizzard's
--- own (hidden) micro button, which still opens the right window.
+-- Forever replaced the old spellbook, talent and quest log windows. The openers below try the old call, then the newer
+-- one, and last of all a click on Blizzard's own (hidden) micro button, which still opens the right window.
 local function ClickBlizz(...)
     for i = 1, select("#", ...) do
         local b = _G[select(i, ...)]

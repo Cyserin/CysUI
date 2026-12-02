@@ -10,7 +10,7 @@
 -- That event does not say who dealt the hit, so the target frame shows every hit your target takes.
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
-    key = "frametext", name = "Frame Combat Text", foreverOnly = true,
+    key = "frametext", name = "Frame Combat Text",
     desc = "WoW Forever: the last hit shown as one still number in the middle of your player and target frames - damage, heals, Miss / Dodge / Parry / Block. Nothing floats or scrolls; each new one replaces the last.",
     open = function() CysUI:OpenConfig("Frame Combat Text") end,
     body = function()

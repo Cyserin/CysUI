@@ -6,7 +6,7 @@
 -- button is only faded and made click-through (never moved or hidden), so its Edit Mode spot is untouched.
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
-    key = "vehicleexit", name = "Vehicle Exit Button", foreverOnly = true,
+    key = "vehicleexit", name = "Vehicle Exit Button",
     desc = "WoW Forever: a Leave button for vehicles and flight paths that you place yourself in Layout mode.",
     open = function() CysUI:OpenConfig("Vehicle Exit") end,
     body = function()

@@ -18,7 +18,7 @@ local W = CUI.W
 local T = W.T
 
 local format, floor, max, min = string.format, math.floor, math.max, math.min
-local Secret, Guard = CysUICompat.Secret, CysUICompat.Guard -- WoW Forever locked values (no-ops on Era)
+local Secret, Guard = CysUICompat.Secret, CysUICompat.Guard -- WoW Forever locked values
 
 local UF = {}
 CUI.UnitFrames = UF
@@ -243,7 +243,7 @@ local function UpdateHealth(f)
         -- WoW Forever: this unit's health is locked. The bar can still show it; the math and text can't run.
         pcall(f.health.SetMinMaxValues, f.health, 0, mx)
         pcall(f.health.SetValue, f.health, cur)
-        if f.healTex then CysUICompat.ForeverHealBar(f, f.health, unit) end
+        CysUICompat.ForeverHealBar(f, f.health, unit)
         -- the text is made by the game instead (Compat.LockedUnitText)
         local dead = CysUICompat.Plain(UnitIsDeadOrGhost and UnitIsDeadOrGhost(unit))
         local online = CysUICompat.Plain(UnitIsConnected and UnitIsConnected(unit))
@@ -262,9 +262,7 @@ local function UpdateHealth(f)
     f.health:SetValue(cur)
 
     -- Incoming heals: the amount is locked on WoW Forever, so it is drawn with a status bar (see Compat)
-    if f.healTex then
-        CysUICompat.ForeverHealBar(f, f.health, unit)
-    end
+    CysUICompat.ForeverHealBar(f, f.health, unit)
 
     if UnitIsDeadOrGhost and UnitIsDeadOrGhost(unit) then
         f.healthText:SetText("|cFF999999Dead|r")
@@ -713,20 +711,7 @@ local function CreateUnitFrame(def)
     f.healthBg = W.Texture(f.health, "BACKGROUND", { T.field[1], T.field[2], T.field[3], 1 })
     f.healthBg:SetAllPoints()
 
-    -- Heal prediction: starts at the end of the health fill (see UpdateHealth)
-    f.healTex = f.health:CreateTexture(nil, "ARTWORK", nil, 1)
-    f.healTex:SetTexture(FLAT)
-    f.healTex:SetVertexColor(0.0, 0.75, 0.45, 0.6)
-    f.healTex:SetPoint("TOPLEFT", f.health:GetStatusBarTexture(), "TOPRIGHT", 0, 0)
-    f.healTex:SetPoint("BOTTOMLEFT", f.health:GetStatusBarTexture(), "BOTTOMRIGHT", 0, 0)
-    f.healTex:Hide()
-    -- the part of a heal that would be wasted: a thin sliver just outside the frame
-    f.overhealTex = f.health:CreateTexture(nil, "ARTWORK", nil, 1)
-    f.overhealTex:SetTexture(FLAT)
-    f.overhealTex:SetVertexColor(0.0, 0.9, 0.8, 0.75)
-    f.overhealTex:SetPoint("TOPLEFT", f.health, "TOPRIGHT", 1, 0)
-    f.overhealTex:SetPoint("BOTTOMLEFT", f.health, "BOTTOMRIGHT", 1, 0)
-    f.overhealTex:Hide()
+    -- heal prediction is drawn by CysUICompat.ForeverHealBar (see UpdateHealth)
     f.health:SetScript("OnSizeChanged", function() if f.unit and UnitExists(f.unit) then UpdateHealth(f) end end)
     -- a faint top highlight on the health bar: a modern glassy edge without a texture
     local hl = f.health:CreateTexture(nil, "ARTWORK", nil, 3)
@@ -1049,7 +1034,7 @@ local function FillPartyPreview(f, d)
     f.health:SetMinMaxValues(0, 4200)
     f.health:SetValue(floor(4200 * d.pct))
     Paint(f.health, f.healthBg, r, g, b, HealthStyle())
-    if f.healTex then f.healTex:Hide(); f.overhealTex:Hide() end
+    if f.cysForeverHeal then f.cysForeverHeal:Hide(); f.cysForeverStrip:Hide() end
     f.name:SetText(format("|cFFFFD100%d|r %s", d.level, d.name))
     f.healthText:SetText(f.noHealthText and "" or HealthString(floor(4200 * d.pct), 4200))
     if f.power and PartyPowerShown(f, d.ptype) then

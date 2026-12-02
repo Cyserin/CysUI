@@ -17,7 +17,6 @@ pcall(CysUpgrade.RegisterEvent, CysUpgrade, "CHARACTER_POINTS_CHANGED")
 pcall(CysUpgrade.RegisterEvent, CysUpgrade, "PLAYER_TALENT_UPDATE")
 
 -- Ready-made leveling sets: one profile per level range, picked by your level when "Switch by level" is on.
--- WoW FOREVER ONLY: the page shows them and the switch uses them only on the Forever client (Era is untouched).
 -- ALL OF THESE come from WoW Forever beta advice (level 30 cap, Nov 2026 guides: wow.gg, Warcraft Tavern, the
 -- shaman tank guide). Expect them to change as the game is tuned and the level cap rises; revisit at 60.
 -- Earth Warden (Shaman tank), from the WoW Forever shaman tank guide's weights (Conquest Capped, level 30 beta

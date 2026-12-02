@@ -533,6 +533,7 @@ if CysChangelog then
                   "Cleanup: the Skins page no longer carries Classic Era window skins that never ran on Forever (old Character, Spellbook, Quest Log, quest tracker and flight map).",
                   "Cys's Bags: the Armory Sets section is now called Equipment Sets (it shows your Blizzard Equipment Manager sets).",
                   "Cleanup: the Classic Era code paths inside the remaining modules are gone too (unused Who tab, blue Shamans option, Edit Mode switch, Era heal estimates and map mover). Nothing you use on Forever changes. The /cuiheal heal log is removed: it read the combat log, which Forever hides from addons.",
+                  "Cleanup: leftover Classic Era bits removed from the totem bar (old Searing Totem timer) and the unit frames (unused heal textures), plus old Era notes in the code. Nothing changes in game.",
               },
             },
             { version = "0.58.40", date = "2026-12-01",

@@ -283,7 +283,7 @@ local function SkinButton(b)
     -- Blizzard puts its pressed picture back (46x45 at the top-left) whenever the bar's art is refreshed
     if b.UpdateButtonArt and hooksecurefunc then hooksecurefunc(b, "UpdateButtonArt", function() FlatStates(b) end) end
 
-    -- Newer button art only (nil on Classic Era): the stone slot behind empty buttons and the rounded icon
+    -- Newer button art: the stone slot behind empty buttons and the rounded icon
     -- mask. Cys's UI draws its own flat slot and square icons.
     if b.SlotArt then b.SlotArt:SetAlpha(0) end
     if b.SlotBackground then b.SlotBackground:SetAlpha(0) end

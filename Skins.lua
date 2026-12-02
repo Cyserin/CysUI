@@ -3873,8 +3873,8 @@ Skins.list = {
     { key = "popups",    label = "Pop-up dialogs (logout, confirmations)", apply = SkinPopups },
     { key = "dropdowns", label = "Right-click menus and dropdown lists", apply = SkinDropdowns },
     { key = "menu",      label = "Main Menu (Esc menu)", apply = SkinMenu },
-    { key = "damagemeterForever", label = "Damage meter (Blizzard's built-in one)", apply = SkinDamageMeter, addon = "Blizzard_DamageMeter", foreverOnly = true },
-    { key = "characterForever", label = "Character window (Reputation, Skills, PvP, Currency)", apply = SkinCharacterForever, foreverOnly = true },
+    { key = "damagemeterForever", label = "Damage meter (Blizzard's built-in one)", apply = SkinDamageMeter, addon = "Blizzard_DamageMeter" },
+    { key = "characterForever", label = "Character window (Reputation, Skills, PvP, Currency)", apply = SkinCharacterForever },
     { key = "talents",   label = "Talents",   apply = SkinTalents, addon = "Blizzard_TalentUI" },
     { key = "macros",    label = "Macros",    apply = SkinMacros,  addon = "Blizzard_MacroUI" },
     { key = "loot",      label = "Loot window", apply = SkinLoot },
@@ -3893,11 +3893,11 @@ Skins.list = {
     { key = "tradeskill", label = "Profession windows (Alchemy, Cooking...)", apply = SkinTradeSkill, addon = "Blizzard_TradeSkillUI" },
     { key = "trade",     label = "Player trade window", apply = SkinTrade },
     { key = "craft",     label = "Enchanting window", apply = SkinCraft, addon = "Blizzard_CraftUI" },
-    { key = "inspect",   label = "Inspect window", apply = SkinInspect, addon = "Blizzard_InspectUI", foreverOnly = true },
+    { key = "inspect",   label = "Inspect window", apply = SkinInspect, addon = "Blizzard_InspectUI" },
     { key = "battleground", label = "Battleground queue and scoreboard", apply = SkinBattleground },
-    { key = "dressup",   label = "Dressing room (outfits and appearance list)", apply = SkinDressUp, foreverOnly = true },
+    { key = "dressup",   label = "Dressing room (outfits and appearance list)", apply = SkinDressUp },
     { key = "questie",   label = "Questie quest tracker", apply = SkinQuestie, addon = "Questie" },
-    { key = "objtracker", label = "Quest tracker: soft dark background", apply = SkinObjectiveTracker, foreverOnly = true },
+    { key = "objtracker", label = "Quest tracker: soft dark background", apply = SkinObjectiveTracker },
     { key = "options",   label = "Game options and key bindings", apply = SkinOptions },
     { key = "chatconfig", label = "Chat settings window", apply = SkinChatConfig },
     { key = "enchants",  label = "Character window: enchant check (chest, wrists, hands, legs, feet)", apply = SkinEnchants },
@@ -3916,7 +3916,6 @@ local function IsLoaded(addon)
     return fn and fn(addon)
 end
 
--- (foreverOnly on an entry is only a note now: CysUI is WoW Forever only)
 local function Allowed(entry) return entry ~= nil end
 
 local function Apply(entry)

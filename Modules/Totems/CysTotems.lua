@@ -146,7 +146,7 @@ local function CreateIconBox(parent, size, labelText, secure, name)
 end
 
 -- Ordered strictly by unlock level: Earth (4), Fire (10), Water (20), Air (30)
--- Classic Era API element indices: 2=Earth, 1=Fire, 3=Water, 4=Air
+-- Totem element indices: 2=Earth, 1=Fire, 3=Water, 4=Air
 local slots = {}
 local elementData = {
     { key = "earth", name = "Earth", elementID = 2, levelReq = 4,  defaultIcon = "Interface\\Icons\\Spell_Nature_StoneSkinTotem", color = { 0.2, 0.8, 0.2 },
@@ -154,7 +154,6 @@ local elementData = {
       totems = { "Stoneclaw Totem", "Stoneskin Totem", "Earthbind Totem", "Strength of Earth Totem", "Tremor Totem" },
       prefer = { "Strength of Earth Totem", "Stoneskin Totem", "Stoneclaw Totem", "Earthbind Totem" } },
     { key = "fire",  name = "Fire",  elementID = 1, levelReq = 10, defaultIcon = "Interface\\Icons\\Spell_Fire_SearingTotem",     color = { 1.0, 0.3, 0.2 },
-      isCombatTracked = true,
       totems = { "Searing Totem", "Fire Nova Totem", "Magma Totem", "Flametongue Totem", "Frost Resistance Totem" },
       prefer = { "Searing Totem", "Flametongue Totem", "Magma Totem", "Fire Nova Totem" } },
     { key = "water", name = "Water", elementID = 3, levelReq = 20, defaultIcon = "Interface\\Icons\\Spell_Nature_ManaRegenTotem",  color = { 0.2, 0.6, 1.0 },
@@ -186,9 +185,6 @@ for i = 1, 4 do
     iconBox.data = data
     slots[i] = iconBox
 end
-
--- Tracking state for Searing Totem last action timestamp
-local lastFireTime = nil
 
 -- Create Secure Clickable Weapon Imbue Slot with full textures and backgrounds restored
 local imbueBox = CreateFrame("Button", "CysTotemsImbueButton", f, "SecureActionButtonTemplate")
@@ -247,7 +243,7 @@ local function UpdateImbueMacro()
 
     local spellName = CysTotemsDB.selectedImbue or "Rockbiter Weapon"
     
-    -- Classic Era native assignment pattern
+    -- native assignment pattern
     imbueBox:SetAttribute("type", "macro")
     imbueBox:SetAttribute("macrotext", string.format("/cast %s\n/use 16", spellName))
 end
@@ -725,14 +721,11 @@ SlashCmdList["CYSTOTEMS"] = function(msg)
 end
 
 --------------------------------------------------------------------------------
--- Range Evaluation Logic (Buff Scan vs Combat Log Activity)
+-- Range Evaluation Logic (buff scan for buff totems; everything else counts as in range)
 --------------------------------------------------------------------------------
 local function EvaluateTotemRange(box, haveTotem)
     local data = box.data
     if not haveTotem then
-        if data.isCombatTracked then
-            lastFireTime = nil
-        end
         return false
     end
 
@@ -752,12 +745,6 @@ local function EvaluateTotemRange(box, haveTotem)
             end
         end
         return hasBuff
-    elseif data.isCombatTracked then
-        if not lastFireTime then
-            return true 
-        end
-        local elapsed = GetTime() - lastFireTime
-        return elapsed <= 2.5
     end
 
     return true

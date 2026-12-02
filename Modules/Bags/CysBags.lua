@@ -1,5 +1,5 @@
 --------------------------------------------------------------------------------
--- CysBags - categorized all-in-one bags for WoW Classic Era (1.15.x)
+-- CysBags - categorized all-in-one bags for WoW Forever
 --
 -- Public API (global table `CysBags`):
 --   CysBags:RegisterSetHighlighter(func)   func(itemID, bagID, slotID, itemLink) -> boolean
@@ -173,7 +173,7 @@ local function Opt(key)
 end
 
 --------------------------------------------------------------------------------
--- API compatibility (C_Container on newer 1.14/1.15 clients, globals on older)
+-- API compatibility (C_Container, with the old globals as a fallback)
 --------------------------------------------------------------------------------
 local CC = C_Container
 
@@ -1541,7 +1541,7 @@ end
 --------------------------------------------------------------------------------
 -- Sorting
 --------------------------------------------------------------------------------
--- Classic Era has no C_Container.SortBags, so we move the items ourselves: one
+-- We move the items ourselves (not C_Container.SortBags), so the categories hold: one
 -- pick-up/drop per tick, waiting for the server to unlock the slots in between.
 -- Only normal bags are touched (backpack + bags of family 0). Ammo / profession
 -- bags and the keyring are left alone, so a move can never be rejected by a bag

@@ -61,7 +61,7 @@ local function IsTank()
 end
 
 -- WoW Forever can hand any of these back as a locked ("secret") value. Plain() turns a locked value into nil and
--- Flag() a locked true/false into false, so nothing below tests or does math on one. On Era both pass through.
+-- Flag() a locked true/false into false, so nothing below tests or does math on one.
 local Plain, Flag, Secret = CysUICompat.Plain, CysUICompat.Flag, CysUICompat.Secret
 
 local function HostileTarget()

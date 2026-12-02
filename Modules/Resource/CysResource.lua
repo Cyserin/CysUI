@@ -5,7 +5,7 @@
 -- Layout mode and sized on its settings page. Made to sit with the cooldown bars: it can take the main cooldown
 -- bar's width so the two line up.
 --
--- Works on Classic Era and WoW Forever. The amounts go straight from the game into the bar and its text, so
+-- The amounts go straight from the game into the bar and its text, so
 -- nothing here does math on a value the game may lock.
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
@@ -96,7 +96,7 @@ local function Update()
     if mode == "off" then
         text:SetText("")
     elseif mode == "percent" and not Secret(cur) and not Secret(mx) and type(mx) == "number" and mx > 0 then
-        text:SetFormattedText("%d%%", cur / mx * 100 + 0.5) -- plain numbers (Classic Era, or unlocked): our own math is fine
+        text:SetFormattedText("%d%%", cur / mx * 100 + 0.5) -- plain (unlocked) numbers: our own math is fine
     else
         CysUICompat.LockedUnitText(text, "player", "power", mode == "max" and "max" or mode)
     end

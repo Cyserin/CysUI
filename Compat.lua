@@ -3,8 +3,8 @@
 --
 -- Loaded first. Newer game clients (and new Classic versions built on them) move old global functions into
 -- C_ namespaces and drop the old names. Where an old name is gone, this file puts it back from the new one so
--- the rest of the UI keeps working unchanged. Nothing is touched while the old function still exists, so on
--- today's Classic Era client this file does nothing. /cui debug lists anything it had to fill in.
+-- the rest of the UI keeps working unchanged. Nothing is touched while the old function still exists.
+-- /cui debug lists anything it had to fill in.
 --------------------------------------------------------------------------------
 CysUICompat = { shimmed = {}, errors = {} }
 local Compat = CysUICompat
@@ -70,8 +70,8 @@ end
 --
 -- The game hands addons some values as "secret": other units' health, casts, creature names in instances,
 -- and every aura while you are in combat. A secret can still go on a status bar or into a font string, but
--- any math, comparison or true/false test on it throws an error. issecretvalue doesn't exist on Classic Era,
--- so there all of these simply pass values through and nothing changes.
+-- any math, comparison or true/false test on it throws an error. If issecretvalue is missing, all of these
+-- simply pass values through and nothing changes.
 --------------------------------------------------------------------------------
 local issecret = issecretvalue
 
@@ -155,7 +155,7 @@ function Compat.ForeverHealBar(owner, health, unit, color)
     bar:SetWidth(w)
     local over, strip = owner.cysForeverOver, owner.cysForeverStrip
     over:SetWidth(w)
-    strip:SetWidth(math.max(w * 0.6, 2)) -- up to 60% of the frame's width, like on Classic Era
+    strip:SetWidth(math.max(w * 0.6, 2)) -- up to 60% of the frame's width
     local incoming = UnitGetIncomingHeals and UnitGetIncomingHeals(unit)
     local mx = UnitHealthMax(unit)
     local dead = UnitIsDeadOrGhost and Compat.Flag(UnitIsDeadOrGhost(unit)) -- may be locked for others

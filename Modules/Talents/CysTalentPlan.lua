@@ -12,7 +12,7 @@
 -- itself is used as an anchor and never changed.
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
-    key = "talentplan", name = "Talent Planner", foreverOnly = true,
+    key = "talentplan", name = "Talent Planner",
     desc = "WoW Forever: plan your leveling talents in a window beside the talents window, see the level each pick comes at, and have them learned for you as you level.",
     open = function() CysUI:OpenConfig("Talent Planner") end,
     body = function()

@@ -20,7 +20,7 @@ local W = CUI.W
 local T = W.T
 
 local format, floor, max, min = string.format, math.floor, math.max, math.min
-local Secret, Guard = CysUICompat.Secret, CysUICompat.Guard -- WoW Forever locked values (no-ops on Era)
+local Secret, Guard = CysUICompat.Secret, CysUICompat.Guard -- WoW Forever locked values
 
 local NP = {}
 CUI.Nameplates = NP
@@ -194,7 +194,7 @@ local function ProtectionBuild()
     if not tab then return false end
     local ok, points, protTab = pcall(TraitTreePoints)
     if not ok or not points then
-        -- Classic Era: the old talent tabs
+        -- fallback: the old talent tabs
         points = { TalentPoints(1), TalentPoints(2), TalentPoints(3) }
     end
     tab = protTab or tab

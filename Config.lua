@@ -1513,7 +1513,7 @@ end
 --------------------------------------------------------------------------------
 -- A "Cys's UI" button in the Esc menu (like ElvUI / EllesmereUI), between Shop and AddOns in its own section.
 -- WoW Forever (new-style menu): added through the menu's own AddButton each time it builds its buttons, slotted in
--- by layout order. Classic Era (old-style menu): our button takes the AddOns button's spot and AddOns moves below it.
+-- by layout order. (Fallback for an old-style menu: our button takes the AddOns button's spot.)
 -- The Esc menu skin restyles it with the other buttons. Switch: General page.
 --------------------------------------------------------------------------------
 do

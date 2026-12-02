@@ -13,7 +13,7 @@
 -- Also recruiting: guildies running this recruiter right now, and their levels (guild addon channel).
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
-    key = "recruit", name = "Guild Recruiter", foreverOnly = true,
+    key = "recruit", name = "Guild Recruiter",
     desc = "Finds players without a guild with /who, whispers them your message and lists the ones who answer so you can invite them.",
     open = function() CysUI:OpenConfig("Guild Recruiter") end,
     body = function()
