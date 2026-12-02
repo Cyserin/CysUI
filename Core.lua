@@ -548,12 +548,17 @@ if CysChangelog then
         db = function() return CysUIDB end,
         entries = {
             { version = "0.58.41", date = "2026-12-01",
+              added = {
+                  "Inspect window skin: the new Forever Inspect window gets the Cys look, matching your Character window. Flat panel, square side tabs (Character, PvP, Guild), and gear slot edges colored by item quality.",
+                  "Dressing Room skin: flat panel, the model on a dark background with a thin edge, a flat outfit dropdown and buttons, and the appearance list on the right in its own Cys panel.",
+              },
               fixed = {
                   "Importing a settings string could freeze the game and disconnect you to the title screen. Exported strings were carrying your Combat Log's saved dungeon runs, which made them huge. They now hold settings only (often hundreds of times shorter), and the Import box takes even a long paste without locking up.",
                   "Import settings, Reset everything and swapping profiles now keep your learned flight times and trainer scans instead of wiping or replacing them.",
               },
               improved = {
                   "Cleanup: Cys's UI is WoW Forever only now. The Classic Era modules that could never run here are gone: Combat Log, Combat Numbers, Taunt Alert, Tremor Alert, Raid Debuffs, Armory, Equipment Flyout and the Bank window (Forever has its own versions or blocks what they read). The data they left behind is cleared from your saved settings and profiles, and old Armory sets no longer show up as bag categories.",
+                  "Cleanup: the Skins page no longer carries Classic Era window skins that never ran on Forever (old Character, Spellbook, Quest Log, quest tracker and flight map).",
               },
             },
             { version = "0.58.40", date = "2026-12-01",

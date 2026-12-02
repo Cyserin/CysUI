@@ -407,40 +407,6 @@ local function SkinMenu()
     f:HookScript("OnShow", BoxAll) -- buttons some versions add later
 end
 
--- Character window: the name / level / guild lines sit on the middle of Blizzard's wider frame, not of our panel
-local function CenterCharacterTexts(f, panel)
-    local list = {}
-    for _, n in ipairs({ "CharacterNameText", "CharacterLevelText", "CharacterGuildText" }) do
-        local fs = Get(n)
-        if fs and fs.SetPoint then list[#list + 1] = fs end
-    end
-    local busy
-    local function Place()
-        for _, fs in ipairs(list) do
-            if not fs.cysDY then
-                local t, pt = fs:GetTop(), panel:GetTop()
-                if t and pt then fs.cysDY = t - pt end
-            end
-            if fs.cysDY then
-                busy = true
-                fs:ClearAllPoints()
-                fs:SetPoint("TOP", panel, "TOP", 0, fs.cysDY)
-                fs:SetJustifyH("CENTER")
-                busy = false
-            end
-        end
-    end
-    for _, fs in ipairs(list) do
-        hooksecurefunc(fs, "SetPoint", function(self)
-            if busy or not self.cysDY then return end
-            Place()
-        end)
-    end
-    f:HookScript("OnShow", Place)
-    if PaperDollFrame then PaperDollFrame:HookScript("OnShow", Place) end
-    Place()
-end
-
 -- Equipment slots: flat dark boxes with a thin edge that takes the colour of the item, like the rest of the UI
 local SLOT_NAMES = { "Head", "Neck", "Shoulder", "Back", "Chest", "Shirt", "Tabard", "Wrist", "Hands", "Waist", "Legs",
     "Feet", "Finger0", "Finger1", "Trinket0", "Trinket1", "MainHand", "SecondaryHand", "Ranged", "Ammo" }
@@ -481,116 +447,6 @@ local function SkinSlots(f)
     ev:SetScript("OnEvent", PaintAll)
     f:HookScript("OnShow", PaintAll)
     PaintAll()
-end
-
--- Skills tab: flat gold-brown bars in a hairline box instead of the blue glossy ones
-local function SkinSkillBars()
-    for i = 1, 40 do
-        local bar = Get("SkillRankFrame" .. i)
-        if bar and not bar.cysSkinned then
-            bar.cysSkinned = true
-            local n = bar:GetName()
-            for _, k in ipairs({ "Border", "Background" }) do
-                local t = Get(n .. k)
-                if t and t.SetAlpha then t:SetAlpha(0) end
-            end
-            bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-            local busy
-            local function Tint(self)
-                if busy then return end
-                busy = true
-                self:SetStatusBarColor(T.brand[1] * 0.55, T.brand[2] * 0.55, T.brand[3] * 0.4)
-                busy = false
-            end
-            Tint(bar)
-            hooksecurefunc(bar, "SetStatusBarColor", Tint)
-            Box(bar, T.line, 0, 0)
-        end
-    end
-end
-
--- Skills tab: the list only filled the top half of the window; spread its 12 rows down to the Close button
-local function LayoutSkills(sf)
-    if sf.cysLaid or not sf:IsShown() then return end
-    local first = Get("SkillRankFrame1") or Get("SkillTypeLabel1")
-    local cf = Get("CharacterFrame")
-    local panel = cf and cf.cysPanel
-    if not (first and first:GetTop() and sf:GetTop() and panel and panel:GetBottom()) then return end
-    local close = Get("SkillFrameCancelButton")
-    local limit = (close and close:GetTop() and (close:GetTop() + 8)) or (panel:GetBottom() + 40)
-    local second = Get("SkillRankFrame2") or Get("SkillTypeLabel2")
-    local base = (second and second:GetTop()) and (first:GetTop() - second:GetTop()) or 16
-    local rows = 12
-    local spacing = (first:GetTop() - limit) / rows
-    spacing = math.min(spacing, 30)
-    if spacing < base + 2 then sf.cysLaid = true return end
-    sf.cysLaid = true
-    local fl, ft = sf:GetLeft(), sf:GetTop()
-    for _, prefix in ipairs({ "SkillTypeLabel", "SkillRankFrame" }) do
-        local row1 = Get(prefix .. "1")
-        if row1 and row1:GetTop() then
-            local y0 = ft - row1:GetTop()
-            for i = 1, rows do
-                local row = Get(prefix .. i)
-                if row and row:GetLeft() then
-                    local x = row:GetLeft() - fl
-                    row:ClearAllPoints()
-                    row:SetPoint("TOPLEFT", sf, "TOPLEFT", x, -(y0 + (i - 1) * spacing))
-                end
-            end
-        end
-    end
-    -- the scroll bar follows the taller list
-    local scroll = Get("SkillListScrollFrame")
-    local extra = (spacing - base) * rows
-    if scroll and extra > 0 then
-        local pts = {}
-        for i = 1, scroll:GetNumPoints() do pts[i] = { scroll:GetPoint(i) } end
-        if #pts == 1 then
-            scroll:SetHeight(scroll:GetHeight() + extra)
-        else
-            scroll:ClearAllPoints()
-            for _, pt in ipairs(pts) do
-                local y = pt[5] or 0
-                if string.find(pt[1], "BOTTOM", 1, true) then y = y - extra end
-                scroll:SetPoint(pt[1], pt[2], pt[3], pt[4] or 0, y)
-            end
-        end
-    end
-end
-
-local function SkinCharacter()
-    local f = Get("CharacterFrame")
-    if not f then return end
-    for _, name in ipairs({ "CharacterFrame", "PaperDollFrame", "ReputationFrame", "SkillFrame", "HonorFrame", "TokenFrame" }) do
-        Strip(Get(name))
-    end
-    local panel = Panel(f, 11, -12, -32, 76)
-    SkinClose(Get("CharacterFrameCloseButton"), panel)
-    TitleText(Get("CharacterNameText"))
-    HookTabs()
-    SkinTabs("CharacterFrameTab", tonumber(f.numTabs) or 5, function() return PanelTemplates_GetSelectedTab and PanelTemplates_GetSelectedTab(f) end, nil, panel)
-    SkinTree(f, 3)
-    Safe(CenterCharacterTexts, f, panel)
-    Safe(SkinSlots, f)
-    Safe(SkinSkillBars)
-    -- Honor tab: the progress bar becomes flat, in a hairline box
-    local hb = Get("HonorFrameProgressBar")
-    if hb and not hb.cysSkinned then
-        hb.cysSkinned = true
-        Blank(hb)
-        local r, g, b = hb:GetStatusBarColor()
-        Box(hb, T.line, 0, 0)
-        hb:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-        if r then hb:SetStatusBarColor(r, g, b) end
-    end
-    local sf = Get("SkillFrame")
-    if sf then
-        sf:HookScript("OnShow", function(self)
-            Safe(SkinSkillBars)
-            if C_Timer and C_Timer.After then C_Timer.After(0, function() Safe(LayoutSkills, self) end) else Safe(LayoutSkills, self) end
-        end)
-    end
 end
 
 --------------------------------------------------------------------------------
@@ -971,78 +827,6 @@ local function SkinDamageMeter()
     end
 end
 
--- Rank / subtext under spell names is dark grey by default; make it easy to read
-local function PaintSpellText()
-    for i = 1, 12 do
-        local sub = Get("SpellButton" .. i .. "SubSpellName")
-        if sub then sub:SetTextColor(0.9, 0.9, 0.9) end
-        -- the brown stone "empty slot" square becomes a plain dark box, shown only while the slot is empty
-        local b = Get("SpellButton" .. i)
-        local empty = b and (b.EmptySlot or Get("SpellButton" .. i .. "Background"))
-        if empty then
-            empty:SetAlpha(0)
-            if not b.cysEmpty then
-                b.cysEmpty = Box(b, T.line, 0, 0)
-            end
-            b.cysEmpty:SetShown(empty:IsShown())
-        end
-    end
-end
-
--- The skill-line tabs down the right edge (and addon tabs like Clique's): square gold-edged icons
-local function PaintSideTabs()
-    local f = Get("SpellBookFrame")
-    if not f then return end
-    local function Paint(c)
-        if c.cysBox then
-            local on = c.GetChecked and c:GetChecked()
-            W.SetBorder(c.cysBox.edges, on and T.glow or T.border)
-        end
-    end
-    local function Consider(c)
-        if c.cysOwn or c.GetObjectType == nil or c:GetObjectType() ~= "CheckButton" then return end
-        local n = c:GetName()
-        if not n or not n:lower():find("tab") then return end
-        if not c.cysBox then
-            local icon, glow = c:GetNormalTexture(), c:GetHighlightTexture()
-            Blank(c, function(r) return r == icon or r == glow end) -- keep the icon; only the stone wedge goes
-            local ch = c.GetCheckedTexture and c:GetCheckedTexture()
-            if ch then ch:SetAlpha(0) end
-            c.cysBox = Box(c, T.border, -2, -2)
-            c.cysBox:SetFrameLevel(max(c:GetFrameLevel() - 1, 0))
-            c:HookScript("OnEnter", function() W.SetBorder(c.cysBox.edges, T.glow) end)
-            c:HookScript("OnLeave", function() Paint(c) end)
-            c:HookScript("OnClick", function() PaintSideTabs() end)
-        end
-        Paint(c)
-    end
-    for _, c in ipairs(Kids(f)) do
-        Consider(c)
-        for _, cc in ipairs(Kids(c)) do Consider(cc) end
-    end
-end
-
-local function SkinSpellbook()
-    local f = Get("SpellBookFrame")
-    if not f then return end
-    Strip(f)
-    PaintSpellText()
-    PaintSideTabs()
-    f:HookScript("OnShow", function() PaintSpellText(); PaintSideTabs() end) -- addon tabs appear late
-    if hooksecurefunc then
-        if SpellBookFrame_Update then hooksecurefunc("SpellBookFrame_Update", function() PaintSpellText(); PaintSideTabs() end) end
-        for i = 1, 12 do
-            local b = Get("SpellButton" .. i)
-            if b and b.UpdateButton then hooksecurefunc(b, "UpdateButton", PaintSpellText) end
-        end
-    end
-    local panel = Panel(f, 11, -12, -32, 76)
-    SkinClose(Get("SpellBookCloseButton"), panel)
-    HookTabs()
-    SkinTabs("SpellBookFrameTabButton", 3, function() return f.selectedTab end, nil, panel)
-    SkinTree(f, 3)
-end
-
 -- Blizzard's own class art for the open talent tree, drawn dim behind the talent buttons
 local TALENT_ART = { -- fallback file names per class and tab, in tab order
     DRUID = { "DruidBalance", "DruidFeralCombat", "DruidRestoration" },
@@ -1211,60 +995,6 @@ local function SkinMacros()
             ticker = C_Timer.NewTicker(0.4, SlotPass)
         end
     end
-end
-
--- The quest text is dark ink meant for parchment; recolour it for the dark panel
-local QUEST_TITLES = { "QuestLogQuestTitle", "QuestLogDescriptionTitle", "QuestLogRewardTitleText" }
-local QUEST_BODY = { "QuestLogObjectivesText", "QuestLogQuestDescription", "QuestLogItemChooseText",
-    "QuestLogItemReceiveText", "QuestLogSpellLearnText", "QuestLogRequiredMoneyText", "QuestLogTimerText" }
-local function PaintQuestText()
-    for _, n in ipairs(QUEST_TITLES) do
-        local fs = Get(n)
-        if fs then fs:SetTextColor(T.accent[1], T.accent[2], T.accent[3]) end
-    end
-    for _, n in ipairs(QUEST_BODY) do
-        local fs = Get(n)
-        if fs then fs:SetTextColor(0.88, 0.88, 0.88) end
-    end
-    for i = 1, 10 do -- objectives: Blizzard colours finished ones 0.2 grey and open ones black
-        local fs = Get("QuestLogObjective" .. i)
-        if fs then
-            local r = fs:GetTextColor()
-            if type(r) == "number" and r > 0.1 and r < 0.5 then
-                fs:SetTextColor(0.40, 0.85, 0.40) -- done
-            else
-                fs:SetTextColor(0.95, 0.95, 0.95)
-            end
-        end
-    end
-end
-
-local function SkinQuestLog()
-    local f = Get("QuestLogFrame")
-    if not f then return end
-    Strip(f)
-    local panel = Panel(f, 11, -12, -35, 74)
-    SkinClose(Get("QuestLogFrameCloseButton"), panel)
-    for _, n in ipairs({ "QuestLogExpandTabLeft", "QuestLogExpandTabMiddle", "QuestLogExpandTabRight" }) do
-        local t = Get(n)
-        if t then t:SetAlpha(0) end
-    end
-    TitleText(Get("QuestLogTitleText"))
-    -- the "All" (collapse everything) button keeps its +/- icon but loses the stone tab and its bracket
-    for _, n in ipairs({ "QuestLogExpandButtonFrame", "QuestLogCollapseAllButton" }) do
-        local fr = Get(n)
-        if fr then
-            local icon = fr.GetNormalTexture and fr:GetNormalTexture()
-            local glow = fr.GetHighlightTexture and fr:GetHighlightTexture()
-            Blank(fr, function(r) return r == icon or r == glow end)
-        end
-    end
-    SkinTree(f, 3)
-    PaintQuestText()
-    if hooksecurefunc and QuestLog_UpdateQuestDetails then
-        hooksecurefunc("QuestLog_UpdateQuestDetails", function() Safe(PaintQuestText) end)
-    end
-    f:HookScript("OnShow", function() Safe(PaintQuestText) end)
 end
 
 -- Loot window (the "Items" box): flat panel that shrinks to fit the items, plain X, full-width flat rows
@@ -3253,28 +2983,42 @@ local function SkinTrade()
     ev:SetScript("OnEvent", function() if f:IsShown() then Reflat() end end)
 end
 
--- Inspect window (another player's gear, talents and honor)
+-- WoW Forever's Inspect window. It is built like the Character window (side tabs for Character, PvP and Guild),
+-- so it gets the same look: flat panel, atlas art faded, square side tabs, slot edges in the item's colour.
+-- Only alpha changes and hooksecurefunc are used, so nothing of Blizzard's is tainted.
+local INSPECT_MODEL_ART = { "BackgroundTopLeft", "BackgroundTopRight", "BackgroundBotLeft", "BackgroundBotRight", "BackgroundOverlay" }
+local INSPECT_MODEL_EDGES = { "TopLeft", "TopRight", "BottomLeft", "BottomRight", "Left", "Right", "Top", "Bottom", "Bottom2" }
+
 local function SkinInspect()
     local f = Get("InspectFrame")
-    if not f then return end
-    for _, n in ipairs({ "InspectFrame", "InspectPaperDollFrame", "InspectHonorFrame", "InspectTalentFrame", "InspectPVPFrame", "InspectGuildFrame" }) do
-        local x = Get(n)
-        if x then Strip(x) end
+    if not f or f.cysForeverSkin then return end
+    f.cysForeverSkin = true
+    Strip(f)
+    if f.TitleContainer then Blank(f.TitleContainer) end
+    local panel = Panel(f, 0, 0, 0, 0)
+    SkinClose(f.CloseButton or Get("InspectFrameCloseButton"), panel)
+    local function Title()
+        TitleText((f.TitleContainer and f.TitleContainer.TitleText) or Get("InspectFrameTitleText"))
     end
-    local panel = Panel(f, 11, -12, -32, 76)
-    local lo = Get("InspectMainHandSlot") or Get("InspectRangedSlot")
-    FitPanel(panel, f, Get("InspectHeadSlot"), Get("InspectHandsSlot"), Get("InspectNameText"), lo, 10)
-    SkinClose(Get("InspectFrameCloseButton"), panel)
-    TitleText(Get("InspectNameText"))
-    HookTabs()
-    SkinTabs("InspectFrameTab", tonumber(f.numTabs) or 3, function() return PanelTemplates_GetSelectedTab and PanelTemplates_GetSelectedTab(f) end, nil, panel)
-    SkinTree(f, 4)
+    Title()
+
+    -- the model stands on the dark panel: Blizzard's race picture and the stone edge around it go
     local m = Get("InspectModelFrame")
     if m then
-        Blank(m)
-        for _, c in ipairs(Kids(m)) do if c.GetObjectType and c:GetObjectType() ~= "Model" then Blank(c) end end
+        for _, k in ipairs(INSPECT_MODEL_ART) do
+            if m[k] and m[k].SetAlpha then m[k]:SetAlpha(0) end
+        end
+        for _, k in ipairs(INSPECT_MODEL_EDGES) do
+            local t = Get("InspectModelFrameBorder" .. k)
+            if t and t.SetAlpha then t:SetAlpha(0) end
+        end
     end
-    -- equipment slots: flat boxes whose edge takes the item colour
+    local pd = Get("InspectPaperDollFrame")
+    if pd and pd.ViewButton then FlatButton(pd.ViewButton) end
+    local gbg = Get("InspectGuildFrameBG") -- the guild tab's parchment; the banner and tabard stay
+    if gbg and gbg.SetAlpha then gbg:SetAlpha(0) end
+
+    -- equipment slots: flat boxes whose edge takes the item colour (empty and plain items: a quiet edge)
     local slots = {}
     for _, n in ipairs(SLOT_NAMES) do
         local b = Get("Inspect" .. n .. "Slot")
@@ -3282,6 +3026,7 @@ local function SkinInspect()
             b.cysSlotSkinned = true
             local icon = b.icon or b.Icon or Get("Inspect" .. n .. "SlotIconTexture")
             Blank(b, function(r) return r == icon end)
+            if b.BorderFrame then Blank(b.BorderFrame) end -- the round gear-slot ring
             if icon and icon.SetTexCoord then icon:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
             b.cysSlotBox = Box(b, T.line, -1, -1)
             b:HookScript("OnEnter", function() W.SetBorder(b.cysSlotBox.edges, T.glow) end)
@@ -3300,16 +3045,31 @@ local function SkinInspect()
             if b.cysSlotBox then W.SetBorder(b.cysSlotBox.edges, col) end
             local nt = b.GetNormalTexture and b:GetNormalTexture()
             if nt then nt:SetAlpha(0) end
+            if b.IconBorder and b.IconBorder.SetAlpha then b.IconBorder:SetAlpha(0) end
         end
     end
-    f:HookScript("OnShow", function() if C_Timer and C_Timer.After then C_Timer.After(0.2, function() Safe(Paint) end) end Safe(Paint) end)
+
+    local function Refresh()
+        Safe(Title)
+        Safe(ForeverFadeTree, f, 0)
+        local tabs = f.ModeTabs and f.ModeTabs.Tabs
+        if tabs then for _, t in ipairs(tabs) do Safe(SkinForeverSideTab, t); if t.cysPaint then Safe(t.cysPaint) end end end
+        Safe(Paint)
+    end
+    f:HookScript("OnShow", function()
+        Refresh()
+        if C_Timer and C_Timer.After then C_Timer.After(0.2, function() Safe(Paint) end) end
+    end)
     if hooksecurefunc and InspectPaperDollItemSlotButton_Update then
         hooksecurefunc("InspectPaperDollItemSlotButton_Update", function() Safe(Paint) end)
+    end
+    if hooksecurefunc and InspectSwitchTabs then
+        hooksecurefunc("InspectSwitchTabs", function() Safe(ForeverFadeTree, f, 0) end) -- PvP / Guild tabs fill in on first open
     end
     local ev = CreateFrame("Frame")
     ev:RegisterEvent("INSPECT_READY")
     ev:SetScript("OnEvent", function() if C_Timer and C_Timer.After then C_Timer.After(0.1, function() Safe(Paint) end) end end)
-    Paint()
+    Refresh()
 end
 
 -- Battleground queue window and the end-of-match scoreboard
@@ -3343,64 +3103,62 @@ local function SkinBattleground()
     end
 end
 
--- Dressing room (ctrl-click an item)
+-- WoW Forever's Dressing Room (ctrl-click an item): the outfit dropdown, the model, and the appearance list that
+-- slides out on the right. The model stands on the dark panel with a quiet edge; the side list gets its own panel.
 local function SkinDressUp()
     local f = Get("DressUpFrame")
-    if not f then return end
-    Strip(f)
-    local panel = Panel(f, 11, -12, -32, 76)
-    SkinClose(Get("DressUpFrameCloseButton"), panel)
-    local cancel = Get("DressUpFrameCancelButton")
-    -- the title may be named differently in this client: look in the frame and its title container
-    local titles = {}
-    local function Collect(o)
-        if not o then return end
-        if o.GetObjectType and o:GetObjectType() == "FontString" then titles[#titles + 1] = o return end
-        if o.GetRegions then
-            for _, r in ipairs({ o:GetRegions() }) do
-                if r.GetObjectType and r:GetObjectType() == "FontString" and r.GetText and r:GetText() and r:GetText() ~= "" then titles[#titles + 1] = r end
-            end
-        end
+    if not f or f.cysForeverSkin then return end
+    f.cysForeverSkin = true
+    Strip(f) -- (also the class picture behind the model)
+    if f.TitleContainer then Blank(f.TitleContainer) end
+    local panel = Panel(f, 0, 0, 0, 0)
+    SkinClose(f.CloseButton or Get("DressUpFrameCloseButton"), panel)
+    local function Title()
+        TitleText((f.TitleContainer and f.TitleContainer.TitleText) or Get("DressUpFrameTitleText"))
     end
-    Collect(Get("DressUpFrameTitleText")); Collect(f.TitleText); Collect(f.TitleContainer); Collect(f.TitleContainer and f.TitleContainer.TitleText)
-    local function Layout()
-        -- the panel wraps the model, the text and the Reset / Close buttons
-        local b, fb, r, fr = cancel and cancel:GetBottom(), f:GetBottom(), cancel and cancel:GetRight(), f:GetRight()
-        if b and fb and r and fr then
-            panel:ClearAllPoints()
-            panel:SetPoint("TOPLEFT", f, "TOPLEFT", 11, -12)
-            panel:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", max(r + 12 - fr, -32), b - 12 - fb)
-        end
-        for _, t in ipairs(titles) do
-            TitleText(t)
-            t:ClearAllPoints()
-            t:SetPoint("TOP", panel, "TOP", 0, -8)
-        end
+    Title()
+    local mm = f.MaximizeMinimizeFrame
+    if mm then
+        SkinArrow(mm.MaximizeButton, "+")
+        SkinArrow(mm.MinimizeButton, "-")
     end
-    f:HookScript("OnShow", function() Layout(); if C_Timer and C_Timer.After then C_Timer.After(0.05, Layout) end end)
-    Layout()
-    local bg = Get("DressUpBackgroundTopLeft")
-    for _, n in ipairs({ "DressUpBackgroundTopLeft", "DressUpBackgroundTopRight", "DressUpBackgroundBotLeft", "DressUpBackgroundBotRight" }) do
-        local x = Get(n)
-        if x and x.SetAlpha then x:SetAlpha(0) end
-    end
-    SkinTree(f, 3)
-    FlatButton(Get("DressUpFrameResetButton"))
-    FlatButton(Get("DressUpFrameCancelButton"))
-end
 
--- The game's own quest tracker (the list on the right): a dark panel behind it. Questie hides this one and
--- has its own skin below, so with Questie this does nothing. Moving the tracker works as it always did.
-local function SkinQuestWatch()
-    local qw = _G.QuestWatchFrame
-    if not qw or qw.cysPanel then return end
-    local bd = Own(CreateFrame("Frame", nil, qw))
-    bd:SetPoint("TOPLEFT", qw, "TOPLEFT", -6, 6)
-    bd:SetPoint("BOTTOMRIGHT", qw, "BOTTOMRIGHT", 6, -6)
-    bd:SetFrameLevel(max(qw:GetFrameLevel() - 1, 0))
-    W.Texture(bd, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.7 }):SetAllPoints()
-    W.Border(bd, 1, T.border, "BORDER")
-    qw.cysPanel = bd
+    -- the race picture behind the model goes (Blizzard shows and re-textures it, but never touches the alpha)
+    local ms = f.ModelScene
+    if ms then
+        for _, k in ipairs({ "BGTopLeft", "BGTopRight", "BGBottomLeft", "BGBottomRight" }) do
+            if ms[k] and ms[k].SetAlpha then ms[k]:SetAlpha(0) end
+        end
+        if not ms.cysEdge then
+            local edge = Own(CreateFrame("Frame", nil, f))
+            edge:SetPoint("TOPLEFT", ms, "TOPLEFT", -1, 1)
+            edge:SetPoint("BOTTOMRIGHT", ms, "BOTTOMRIGHT", 1, -1)
+            edge:SetFrameLevel(ms:GetFrameLevel())
+            W.Border(edge, 1, T.line, "BORDER")
+            ms.cysEdge = edge
+        end
+    end
+
+    -- outfit dropdown, Reset / Close / Link buttons
+    SkinDropdown(f.CustomSetDropdown, T.line)
+    for _, b in ipairs({ Get("DressUpFrameResetButton") or f.ResetButton, Get("DressUpFrameCancelButton"), f.LinkButton }) do
+        Safe(FlatButton, b)
+    end
+    SkinTree(f, 3) -- any other stone buttons (the outfit Save button and such)
+
+    -- the appearance list (and the transmog set list): black box, class picture and the ornate side frame go,
+    -- a Cys panel goes in their place; the item icons and their quality rings stay
+    local function SidePanel(sp, l, t, r, b)
+        if not sp or sp.cysPanel then return end
+        Blank(sp)
+        if sp.Border and sp.Border.SetAlpha then sp.Border:SetAlpha(0) end
+        Panel(sp, l, t, r, b)
+        if sp.ScrollBar then Safe(SkinMinimalScrollBar, sp.ScrollBar) end
+    end
+    SidePanel(f.CustomSetDetailsPanel, 6, -19, -6, 9)
+    SidePanel(f.SetSelectionPanel, 0, 0, 0, 0)
+
+    f:HookScript("OnShow", function() Safe(Title) end)
 end
 
 -- WoW Forever's quest tracker (ObjectiveTrackerFrame): a soft dark background, no edge, fitted to the
@@ -3764,33 +3522,6 @@ local function SkinChatConfig()
         "ChatConfigOtherSettingsCombat", "ChatConfigOtherSettingsPVP", "ChatConfigOtherSettingsSystem", "ChatConfigOtherSettingsCreature" }) do
         local x = Get(n)
         if x then Blank(x); StripArtChildren(x) end
-    end
-end
-
--- The flight map
-local function SkinTaxi()
-    local f = Get("TaxiFrame")
-    if not f then return end
-    -- the flight map picture is a texture of the window itself: keep it
-    local function KeepMap(r)
-        local n = r.GetName and r:GetName()
-        return r == _G.TaxiMap or (n and n:find("^TaxiMap") ~= nil)
-    end
-    GenericWindow("TaxiFrame", { panel = { 11, -12, -32, 76 }, close = "TaxiCloseButton", title = "TaxiMerchant", keep = KeepMap })
-    local p = Get("TaxiPortrait")
-    if p and p.SetAlpha then p:SetAlpha(0) end
-    -- the stock layout leaves a tall empty band above the map: start the panel lower and put the title inside it
-    local panel = f.cysPanel
-    if panel then
-        local function Fit()
-            panel:ClearAllPoints()
-            panel:SetPoint("TOPLEFT", f, "TOPLEFT", 11, -46)
-            panel:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -32, 76)
-            local t = Get("TaxiMerchant")
-            if t then t:ClearAllPoints(); t:SetPoint("TOP", panel, "TOP", 0, -8) end
-        end
-        f:HookScript("OnShow", function() Fit(); if C_Timer and C_Timer.After then C_Timer.After(0.05, Fit) end end)
-        Fit()
     end
 end
 
@@ -4274,13 +4005,10 @@ Skins.list = {
     { key = "popups",    label = "Pop-up dialogs (logout, confirmations)", apply = SkinPopups },
     { key = "dropdowns", label = "Right-click menus and dropdown lists", apply = SkinDropdowns },
     { key = "menu",      label = "Main Menu (Esc menu)", apply = SkinMenu },
-    { key = "character", label = "Character, Reputation and Skills", apply = SkinCharacter, forever = false }, -- Forever has a new window
     { key = "damagemeterForever", label = "Damage meter (Blizzard's built-in one)", apply = SkinDamageMeter, addon = "Blizzard_DamageMeter", foreverOnly = true },
     { key = "characterForever", label = "Character window (Reputation, Skills, PvP, Currency)", apply = SkinCharacterForever, foreverOnly = true },
-    { key = "spellbook", label = "Spellbook", apply = SkinSpellbook, forever = false }, -- Forever has a new spellbook
     { key = "talents",   label = "Talents",   apply = SkinTalents, addon = "Blizzard_TalentUI" },
     { key = "macros",    label = "Macros",    apply = SkinMacros,  addon = "Blizzard_MacroUI" },
-    { key = "quests",    label = "Quest Log", apply = SkinQuestLog, forever = false }, -- on Forever the quest log is part of the map
     { key = "loot",      label = "Loot window", apply = SkinLoot },
     { key = "questnpc",  label = "Quest dialogs (accept / turn in)", apply = SkinQuestDialog },
     { key = "gossip",    label = "NPC gossip window", apply = SkinGossip },
@@ -4297,16 +4025,14 @@ Skins.list = {
     { key = "tradeskill", label = "Profession windows (Alchemy, Cooking...)", apply = SkinTradeSkill, addon = "Blizzard_TradeSkillUI" },
     { key = "trade",     label = "Player trade window", apply = SkinTrade },
     { key = "craft",     label = "Enchanting window", apply = SkinCraft, addon = "Blizzard_CraftUI" },
-    { key = "inspect",   label = "Inspect window", apply = SkinInspect, addon = "Blizzard_InspectUI", forever = false }, -- Forever has a new inspect window (reskin after 1.0)
+    { key = "inspect",   label = "Inspect window", apply = SkinInspect, addon = "Blizzard_InspectUI", foreverOnly = true },
     { key = "battleground", label = "Battleground queue and scoreboard", apply = SkinBattleground },
-    { key = "dressup",   label = "Dressing room", apply = SkinDressUp, forever = false }, -- Forever has a new dressing room with outfit list (reskin after 1.0)
+    { key = "dressup",   label = "Dressing room (outfits and appearance list)", apply = SkinDressUp, foreverOnly = true },
     { key = "questie",   label = "Questie quest tracker", apply = SkinQuestie, addon = "Questie" },
-    { key = "questwatch", label = "The game's own quest tracker (Classic Era)", apply = SkinQuestWatch, forever = false },
     { key = "objtracker", label = "Quest tracker: soft dark background", apply = SkinObjectiveTracker, foreverOnly = true },
     { key = "options",   label = "Game options and key bindings", apply = SkinOptions },
     { key = "chatconfig", label = "Chat settings window", apply = SkinChatConfig },
     { key = "enchants",  label = "Character window: enchant check (chest, wrists, hands, legs, feet)", apply = SkinEnchants },
-    { key = "taxi",      label = "Flight map", apply = SkinTaxi, forever = false }, -- Forever: covered the map art; Blizzard's own shows until it gets a proper skin
     { key = "smallwin",  label = "Small windows (stack split, ready check, color picker, breath bar)", apply = SkinSmallWindows },
     { key = "extras",    label = "Pet stable, tabard and charters", apply = SkinExtras },
     { key = "timemanager", label = "Clock and stopwatch", apply = SkinTimeManager, addon = "Blizzard_TimeManager" },
@@ -4323,7 +4049,7 @@ local function IsLoaded(addon)
     return fn and fn(addon)
 end
 
--- Skins marked forever = false are for windows WoW Forever rebuilt; they stay off (and hidden) there
+-- Skins marked foreverOnly are for windows only WoW Forever has (forever = false would hide one there)
 local function Allowed(entry)
     local isForever = CysUICompat and CysUICompat.isForever
     if entry.foreverOnly and not isForever then return false end
@@ -4354,7 +4080,7 @@ CUI:RegisterModule({
     key = "skins",
     name = "Skins",
     addon = "CysUI",
-    desc = "Gold-and-dark look for Blizzard windows: Main Menu, Character, Spellbook, Talents, Macros, Quest Log, Loot window, NPC dialogs, Friends, BetterFriendlist and the Guild window.",
+    desc = "Gold-and-dark look for Blizzard windows: Main Menu, Character, Inspect, Dressing Room, Talents, Macros, Loot window, NPC dialogs, Friends, BetterFriendlist and the Guild window.",
     onEnable = Skins.Enable,
     open = function() CUI:OpenConfig("Skins") end,
 })
