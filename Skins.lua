@@ -1790,6 +1790,16 @@ local function ForeverMapExtras(f, panel)
             end
         end
     end
+    -- the quest list's scroll bar: the thin Cys track and thumb
+    local function FlatScrollBars(fr, depth)
+        if depth > 6 then return end
+        for _, c in ipairs(Kids(fr)) do
+            if not c.cysOwn then
+                if c.Track and not c.cysSkinned then SkinMinimalScrollBar(c) end
+                FlatScrollBars(c, depth + 1)
+            end
+        end
+    end
     -- zone headers in the quest log (Westfall, Dun Morogh...): gold text instead of grey. Blizzard repaints the
     -- text on every mouse-over / mouse-out (white, then its grey "disabled" colour), so the colour is put back
     -- after every repaint instead of once. Zones holding grey quests (too low to give much XP) get a grey
@@ -1924,6 +1934,7 @@ local function ForeverMapExtras(f, panel)
         Safe(GoldHeaders, qm, 0)
         Safe(ForeverFadeTree, qm, 0)
         Safe(FlatInputs, qm, 0)
+        Safe(FlatScrollBars, qm, 0)
         -- the Quests / Events / Map legend tabs down the right edge: square icons like the character window's
         for _, k in ipairs({ "QuestsTab", "EventsTab", "MapLegendTab" }) do
             if qm[k] then Safe(SkinForeverSideTab, qm[k]); if qm[k].cysPaint then Safe(qm[k].cysPaint) end end
@@ -1963,6 +1974,11 @@ local function ForeverMapExtras(f, panel)
     -- the "Map & Quest Log" title stays in light text, the X and the + / - get the flat Cys buttons
     local bf = f.BorderFrame
     if bf then
+        -- the round portrait (book icon) in the top-left corner: no other Cys window has one
+        for _, k in ipairs({ "PortraitContainer", "portrait", "Portrait", "PortraitOverlay" }) do
+            local p = bf[k]
+            if type(p) == "table" and p.SetAlpha then p:SetAlpha(0) end
+        end
         local tc = bf.TitleContainer
         local title = (tc and tc.TitleText) or bf.TitleText
         if tc and tc.SetAlpha then tc:SetAlpha(1) end
@@ -2011,9 +2027,18 @@ local function ForeverMapExtras(f, panel)
                 if not c.cysOwn then
                     -- the little menu arrows between the names stay, drawn as a plain gold arrow
                     if c.arrowUp or c.arrowDown then
+                        if c.selected then c.selected:SetAlpha(0) end -- the red crumb behind the current zone
+                        local art = c.MenuArrowButton and c.MenuArrowButton.Art
+                        if art and art.SetDesaturated then art:SetDesaturated(true); art:SetVertexColor(T.accent[1], T.accent[2], T.accent[3]) end
+                        -- the big chevron between crumbs goes; a small dim > in its place
                         for _, k in ipairs({ "arrowUp", "arrowDown" }) do
                             local a = c[k]
-                            if a and a.SetDesaturated then a:SetDesaturated(true); a:SetVertexColor(T.accent[1], T.accent[2], T.accent[3]) end
+                            if a and a.SetAlpha then a:SetAlpha(0) end
+                        end
+                        if not c.cysChevron and c.arrowUp then
+                            local g = Own(W.Glyph(c, "right", 8, T.dim, 1.5))
+                            g:SetPoint("CENTER", c.arrowUp, "CENTER", -2, 0)
+                            c.cysChevron = g
                         end
                         for _, g in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetHighlightTexture" }) do
                             local t = c[g] and c[g](c)
@@ -2022,9 +2047,6 @@ local function ForeverMapExtras(f, panel)
                     else
                         FadeNav(c, depth + 1)
                     end
-                    -- crumb names: plain light text
-                    local fs = c.text or (c.GetFontString and c:GetFontString())
-                    if fs and fs.SetTextColor then fs:SetTextColor(T.accent[1], T.accent[2], T.accent[3]) end
                 end
             end
         end
@@ -2040,7 +2062,70 @@ local function ForeverMapExtras(f, panel)
         line:SetPoint("BOTTOMLEFT", band, "BOTTOMLEFT")
         line:SetPoint("BOTTOMRIGHT", band, "BOTTOMRIGHT")
         nav.cysBand = band
-        local function Again() Safe(FadeNav, nav, 0) end
+        -- crumb names: the zone you are looking at in gold, the ones above it in light text, white on hover
+        local WHITE_TXT = { 1, 1, 1 }
+        local PaintCrumbs
+        PaintCrumbs = function()
+            local list = nav.navList
+            if not list then return end
+            local last
+            for i = #list, 1, -1 do if list[i]:IsShown() then last = list[i] break end end
+            for _, b in ipairs(list) do
+                local fs = b.text or (b.GetFontString and b:GetFontString())
+                if fs and fs.SetTextColor then
+                    local c = (b.cysHot and WHITE_TXT) or (b == last and T.accent) or T.text
+                    fs:SetTextColor(c[1], c[2], c[3])
+                end
+                if b.selected then b.selected:SetAlpha(0) end
+                if b.cysChevron then
+                    local au, ad = b.arrowUp, b.arrowDown
+                    b.cysChevron:SetShown(b:IsShown() and ((au and au:IsShown()) or (ad and ad:IsShown())) and true or false)
+                end
+                if not b.cysHotHook and b.HookScript then
+                    b.cysHotHook = true
+                    b:HookScript("OnEnter", function(s) s.cysHot = true; Safe(PaintCrumbs) end)
+                    b:HookScript("OnLeave", function(s) s.cysHot = nil; Safe(PaintCrumbs) end)
+                end
+            end
+        end
+        -- the filter button at the end of the bar (yellow square with a down arrow): a flat box with a gold arrow
+        local function SkinTracking()
+            local b = f.WorldMapTrackingOptionsButton
+            if not b or b.cysFlat or not b.Icon then return end
+            b.cysFlat = true
+            b.Icon:SetAlpha(0)
+            local hl = b.GetHighlightTexture and b:GetHighlightTexture()
+            if hl then hl:SetAlpha(0) end
+            local bx = Own(CreateFrame("Frame", nil, b))
+            bx:SetAllPoints(b.Icon)
+            bx:SetFrameLevel(b:GetFrameLevel())
+            W.Texture(bx, "BACKGROUND", T.field):SetAllPoints()
+            bx.edges = W.Border(bx, 1, T.line, "BORDER")
+            local g = W.Glyph(bx, "down", 9, T.accent, 2)
+            g:SetPoint("CENTER", 0, -1)
+            if b.ResetButton then b.ResetButton:SetFrameLevel(bx:GetFrameLevel() + 3) end
+            b:HookScript("OnEnter", function() W.SetBorder(bx.edges, T.glow) end)
+            b:HookScript("OnLeave", function() W.SetBorder(bx.edges, T.line) end)
+        end
+        -- the open / close quest log button in the map's corner: its dark corner shadow goes
+        local function SkinSideToggle()
+            local spt = f.SidePanelToggle
+            if not spt or spt.cysFlat then return end
+            spt.cysFlat = true
+            for _, bt in ipairs({ spt.OpenButton, spt.CloseButton }) do
+                if bt then
+                    for _, r in ipairs({ bt:GetRegions() }) do
+                        if r.GetDrawLayer and r:GetDrawLayer() == "BACKGROUND" then r:SetAlpha(0) end
+                    end
+                end
+            end
+        end
+        local function Again()
+            Safe(FadeNav, nav, 0)
+            Safe(PaintCrumbs)
+            Safe(SkinTracking)
+            Safe(SkinSideToggle)
+        end
         Again()
         -- crumbs are added as you zoom in and out
         if type(nav.AddButton) ~= "nil" then pcall(hooksecurefunc, "NavBar_AddButton", Again) end
@@ -2204,29 +2289,6 @@ local function SkinWorldMap()
         SkinArrow(mm.MaximizeButton, "+")
         SkinArrow(mm.MinimizeButton, "-")
     end
-    local sc = f.ScrollContainer
-    -- Blizzard re-anchors the close button every time the map changes size, so keep ours in the corner
-    local function Place()
-        -- hug the map canvas (the frame itself can be the whole screen); leave room on top for the dropdowns when they show
-        if sc then
-            local top = (f.ContinentDropdown and f.ContinentDropdown:IsShown()) and 54 or 28
-            panel:ClearAllPoints()
-            panel:SetPoint("TOPLEFT", sc, "TOPLEFT", -6, top)
-            panel:SetPoint("BOTTOMRIGHT", sc, "BOTTOMRIGHT", 6, -6)
-        end
-        if close then
-            close:ClearAllPoints()
-            close:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -3, -3)
-        end
-        if mm and close then
-            mm:ClearAllPoints()
-            mm:SetPoint("RIGHT", close, "LEFT", -2, 0)
-        end
-        for _, k in ipairs({ "BorderFrame", "MiniBorderFrame", "BlackoutFrame" }) do
-            if f[k] and f[k]:GetAlpha() > 0 then f[k]:SetAlpha(0) end
-        end
-    end
-    Place()
 end
 
 -- Vendor window: dark panel, framed item cells, flat repair / page buttons and tabs
