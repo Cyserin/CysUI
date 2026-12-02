@@ -55,7 +55,8 @@ local SPELLS = {
     ["Flash of Light"]      = { cast = 1.5, levels = { 20, 26, 34, 42, 50, 58 } },
 }
 
--- Spell ID of each rank (Classic Era), used to find ranks the spellbook hides
+-- Spell ID of each rank (the original 1.x IDs, which WoW Forever keeps), used to find ranks the spellbook hides.
+-- Each ID is only trusted when the game gives the same spell name for it.
 local RANK_IDS = {
     ["Healing Wave"]        = { 331, 332, 547, 913, 939, 959, 8005, 10395, 10396, 25357 },
     ["Lesser Healing Wave"] = { 8004, 8008, 8010, 10466, 10467, 10468 },
@@ -127,7 +128,9 @@ local function BookRanks()
     -- Ask the game about every rank's spell ID directly so the lower ranks are always found.
     for name in pairs(want) do
         for rank, rid in ipairs(RANK_IDS[name] or {}) do
-            local known = (IsSpellKnown and IsSpellKnown(rid)) or (IsPlayerSpell and IsPlayerSpell(rid))
+            local idName = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(rid)) or (GetSpellInfo and GetSpellInfo(rid))
+            local known = (idName == nil or idName == name)
+                and ((IsSpellKnown and IsSpellKnown(rid)) or (IsPlayerSpell and IsPlayerSpell(rid)))
             if known then
                 out[name] = out[name] or {}
                 out[name][rank] = out[name][rank] or rid

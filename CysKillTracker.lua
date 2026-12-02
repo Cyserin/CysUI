@@ -50,9 +50,11 @@ local frame, text
 local totalXP, kills = 0, 0
 local LEVEL_CAP = 60
 
--- Classic Era kill XP for your current target (solo, before group split): the base value for a
+-- Open-world kill XP for your current target (solo, before group split): the base value for a
 -- same-level mob, more for higher mobs, less for lower ones, nothing for grey mobs, doubled for
--- elites and by rested XP. Returns nil when there is no attackable mob targeted.
+-- elites and by rested XP. WoW Forever keeps this formula in the open world, but dungeon kills give
+-- their own reduced amount (and none when someone is 13+ levels above the mob), so inside an instance
+-- this returns nil and the learned average is used instead. Also nil with no attackable mob targeted.
 local function ZeroDiff(lvl)
     if lvl < 8 then return 5 elseif lvl < 10 then return 6 elseif lvl < 12 then return 7
     elseif lvl < 16 then return 8 elseif lvl < 20 then return 9 elseif lvl < 30 then return 11
@@ -65,6 +67,10 @@ local function GreyLevel(lvl)
 end
 local function TargetXP()
     if IsInGroup and IsInGroup() then return nil end -- group XP is split; the average covers that case
+    if IsInInstance then
+        local _, kind = IsInInstance()
+        if kind == "party" or kind == "raid" then return nil end -- Forever dungeon kill XP has its own scale
+    end
     if not UnitExists("target") or UnitIsPlayer("target") or not UnitCanAttack("player", "target")
         or UnitIsDead("target") or (UnitIsTapDenied and UnitIsTapDenied("target")) then return nil end
     local me, mob = UnitLevel("player") or 1, UnitLevel("target") or 0

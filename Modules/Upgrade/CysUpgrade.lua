@@ -945,7 +945,8 @@ local function Whole(v)
     return tostring(r)
 end
 
--- Classic Era armor kits (stats from the Warcraft wiki; prices come from Auctionator when it is installed)
+-- Armor kits (the original leatherworking kits, unchanged on WoW Forever; prices come from Auctionator when it is
+-- installed). `level` is only a fallback: the required level is read from the item itself once the game has it.
 local ARMOR_KITS = {
     { name = "Light Armor Kit",  itemID = 2304,  armor = 8,  level = 0 },
     { name = "Medium Armor Kit", itemID = 2313,  armor = 16, level = 5 },
@@ -954,6 +955,17 @@ local ARMOR_KITS = {
     { name = "Rugged Armor Kit", itemID = 15564, armor = 40, level = 40 },
 }
 local KIT_SLOTS = { INVTYPE_CHEST = true, INVTYPE_ROBE = true, INVTYPE_LEGS = true, INVTYPE_HAND = true, INVTYPE_FEET = true }
+
+local function BestKit()
+    -- the best kit you can use: required level from the item (C_Item / GetItemInfo 5th value), else the table
+    local me, best = UnitLevel("player") or 1, nil
+    for _, kit in ipairs(ARMOR_KITS) do
+        local name, _, _, _, minLevel = GetItemInfo(kit.itemID)
+        local need = (name == kit.name and tonumber(minLevel)) or kit.level
+        if me >= need then best = kit end
+    end
+    return best
+end
 
 local function KitPrice(kit)
     -- only trust the id if the game agrees on the name
@@ -970,10 +982,7 @@ function CysUpgrade.AddKitSuggestion(tooltip, itemLink, weights, equippedLink, i
     local equipLoc = select(9, GetItemInfo(itemLink))
     if not KIT_SLOTS[equipLoc or ""] then return end
     if next(GetEnchantStats(itemLink)) ~= nil then return end
-    local best
-    for _, kit in ipairs(ARMOR_KITS) do
-        if UnitLevel("player") >= kit.level then best = kit end
-    end
+    local best = BestKit()
     if not best then return end
     local ep = best.armor * armorWeight
     local price = KitPrice(best)
@@ -997,10 +1006,7 @@ function CysUpgrade.AddWornKitNote(tooltip, itemLink, weights)
     if armorWeight <= 0 then return end
     local equipLoc = select(9, GetItemInfo(itemLink))
     if not KIT_SLOTS[equipLoc or ""] then return end
-    local best
-    for _, kit in ipairs(ARMOR_KITS) do
-        if UnitLevel("player") >= kit.level then best = kit end
-    end
+    local best = BestKit()
     if not best then return end
     local have = GetEnchantStats(itemLink)["RESISTANCE0_NAME"] or 0
     local gain = best.armor - have
