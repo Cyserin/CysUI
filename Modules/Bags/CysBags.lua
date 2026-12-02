@@ -49,7 +49,7 @@ local C = {
     text     = Hex("E0E0E0"),
     dim      = Hex("777777"),
     accent   = Hex("FFD100"), -- gold: active category, focus rings, active bag slot
-    cyan     = Hex("00D9FF"), -- reserved for the Cys's Armory set-highlight border
+    cyan     = Hex("00D9FF"), -- reserved for the set-highlight border
     quest    = Hex("FFD100"),
 }
 
@@ -120,7 +120,7 @@ local SIDEBAR_ICONS = {
 local SIDEBAR = {
     { key = "ALL",        label = "All Items" },
     { key = "SLOTS",      label = "All Slots" },
-    { key = "SETS",       label = "Armory Sets" },
+    { key = "SETS",       label = "Equipment Sets" },
     { key = "CONSUMABLE", label = "Consumables" },
     { key = "GEAR",       label = "Armor / Weapons" },
     { key = "BOE",        label = "Bind on Equip" },
@@ -131,7 +131,7 @@ local SIDEBAR = {
 }
 
 local SECTIONS = {
-    { key = "SETS",       title = "Armory Sets" },
+    { key = "SETS",       title = "Equipment Sets" },
     { key = "CONSUMABLE", title = "Consumables" },
     { key = "GEAR",       title = "Armor / Weapons" },
     { key = "BOE",        title = "Bind on Equip" },
@@ -233,7 +233,7 @@ local entryPool, lists, counts = {}, {}, {}
 local highlighters, erroredHighlighters = {}, {}
 local nameCache, lowerCache, classCache = {}, {}, {}
 local slotEntries = {} -- slotEntries[bag][slot] = entry (for the All Slots view)
-local setLookup = {} -- itemIDs found in Cys's Armory's saved sets (rebuilt on every Collect)
+local setLookup = {} -- itemIDs found in Equipment Manager sets (rebuilt on every Collect)
 
 for _, s in ipairs(SECTIONS) do lists[s.key] = {} end
 
@@ -251,7 +251,7 @@ local function InsertBefore(t, beforeKey, row)
     tinsert(t, row)
 end
 -- Sub-categories: one of your own categories can sit inside another category (c.parent = that category's key),
--- like the saved sets under Armory Sets. Order: CysBagsDB.order = every sidebar key below All Slots, top to
+-- like the saved sets under Equipment Sets. Order: CysBagsDB.order = every sidebar key below All Slots, top to
 -- bottom, written when you drag a row; a sub-category always stays right under its parent.
 local SUB_PARENT, famCounts = {}, {} -- [key] = parent key; [parent key] = items in its sub-categories
 local NO_PARENT = { ALL = true, SLOTS = true, RECENT = true, SETS = true, REAGENT = true, KEYRING = true, PINNED = true }
@@ -541,17 +541,17 @@ local function IsHighlighted(e)
     return false
 end
 --------------------------------------------------------------------------------
--- Cys's Armory integration & Dynamic Set Sub-Categories
+-- Equipment Manager sets & Dynamic Set Sub-Categories
 --------------------------------------------------------------------------------
 local setItemMap = {}        -- itemID -> setKey ("SET_Tank")
-local dynamicSetTitles = {}  -- setKey -> Title ("Armory: Tank")
+local dynamicSetTitles = {}  -- setKey -> Title ("Set: Tank")
 
 local function BuildSetLookup()
     wipe(setLookup)
     wipe(setItemMap)
     wipe(dynamicSetTitles)
 
-    -- Blizzard's own Equipment Manager (WoW Forever has one built in; Cys's Armory is Era only there)
+    -- Blizzard's own Equipment Manager
     if C_EquipmentSet and C_EquipmentSet.GetEquipmentSetIDs then
         local okIDs, ids = pcall(C_EquipmentSet.GetEquipmentSetIDs)
         for _, setID in ipairs(okIDs and ids or {}) do
@@ -567,32 +567,6 @@ local function BuildSetLookup()
                         setLookup[id] = true
                         setItemMap[id] = setItemMap[id] or setKey
                     end
-                end
-            end
-        end
-    end
-
-    local db = _G.CysArmoryDB
-    if type(db) ~= "table" then return end
-    local charEntry = db[(GetRealmName() or "") .. " - " .. (UnitName("player") or "")]
-    if type(charEntry) ~= "table" then return end
-
-    local sets = charEntry.sets or charEntry
-
-    for setName, set in pairs(sets) do
-        if type(set) == "table" and setName ~= "specBindings" and setName ~= "_meta" then
-            local setKey = "SET_" .. setName
-            local setTitle = "Armory: " .. setName -- Corrected concatenation operator (..)
-            
-            dynamicSetTitles[setKey] = setTitle
-            VALID_CATEGORY[setKey] = true
-            CATEGORY_TITLE[setKey] = setTitle
-
-            for _, saved in pairs(set) do
-                local id = type(saved) == "number" and saved or tonumber(tostring(saved):match("item:(%d+)"))
-                if id then
-                    setLookup[id] = true
-                    setItemMap[id] = setKey
                 end
             end
         end
@@ -677,7 +651,7 @@ local function CreateItemButton(bag, slot)
     end
     btn.cysCooldown = cd
 
-    -- 1px quality / quest border (set pieces keep their rarity color; they're grouped in Armory Sets)
+    -- 1px quality / quest border (set pieces keep their rarity color; they're grouped in Equipment Sets)
     btn.cysQuality = CreateBorder(btn, 1, C.text, "OVERLAY", 5)
     ShowBorder(btn.cysQuality, false)
 
@@ -788,7 +762,7 @@ local function GetSectionHeader(key)
     return h
 end
 
--- small dim label for one set inside All Slots' Armory Sets block (no rule line; kept with the headers so
+-- small dim label for one set inside All Slots' Equipment Sets block (no rule line; kept with the headers so
 -- Layout hides it with them)
 local SUB_H = 16
 local function GetSubHeader(key)
@@ -1052,8 +1026,8 @@ function CysBags:Layout()
             btn:Show()
             activeButtons[#activeButtons + 1] = btn
         end
-        -- pieces of a saved Armory / Equipment Manager set come out of the ordinary slots and get an
-        -- "Armory Sets" block of their own, under the ordinary slots and above the reagent bag and keyring
+        -- pieces of a saved Equipment Manager set come out of the ordinary slots and get an
+        -- "Equipment Sets" block of their own, under the ordinary slots and above the reagent bag and keyring
         local setSlots, setsDone = {}, false
         local function IsSetEntry(e)
             local c = e and e.category
@@ -1068,7 +1042,7 @@ function CysBags:Layout()
                 if ta ~= tb then return ta < tb end
                 return SortEntries(a, b)
             end)
-            BlockHeader("SETS_SLOTS", format("%s |cff777777%d|r", CATEGORY_TITLE["SETS"] or "Armory Sets", #setSlots))
+            BlockHeader("SETS_SLOTS", format("%s |cff777777%d|r", CATEGORY_TITLE["SETS"] or "Equipment Sets", #setSlots))
             -- one small label per set ("Fury 6"), each set starting on a row of its own
             local groups = {}
             for _, e in ipairs(setSlots) do
@@ -1144,21 +1118,21 @@ function CysBags:Layout()
 
         -- Fallback if no named sets exist
         if #sortedSets == 0 then
-            RenderSection("SETS", CATEGORY_TITLE["SETS"] or "Armory Sets")
+            RenderSection("SETS", CATEGORY_TITLE["SETS"] or "Equipment Sets")
         end
     end
 
-    -- 2b. One Armory set picked in the sidebar (its row under Armory Sets)
+    -- 2b. One equipment set picked in the sidebar (its row under Equipment Sets)
     if filter:find("^SET_") then
         RenderSection(filter, dynamicSetTitles[filter] or filter)
     end
 
     -- 3. Render standard non-set categories
-    -- (in All Items the Armory Sets show as one block, at the place the sidebar order gives them; a category
+    -- (in All Items the Equipment Sets show as one block, at the place the sidebar order gives them; a category
     -- picked in the sidebar also shows its sub-categories, each under "Category: Sub-category")
     for _, sec in ipairs(SECTIONS) do
         if sec.key == "SETS" then
-            if filter == "ALL" then RenderSection("SETS", CATEGORY_TITLE["SETS"] or "Armory Sets") end
+            if filter == "ALL" then RenderSection("SETS", CATEGORY_TITLE["SETS"] or "Equipment Sets") end
         elseif filter == "ALL" or filter == sec.key or SUB_PARENT[sec.key] == filter then
             local title, p = sec.title, SUB_PARENT[sec.key]
             if p and filter ~= sec.key then title = SideLabel(p) .. ": " .. title end
@@ -1248,7 +1222,7 @@ function CysBags:ApplySize(w)
     end
 end
 
--- Sub-category rows: one per Armory set, indented under Armory Sets
+-- Sub-category rows: one per equipment set, indented under Equipment Sets
 local setButtons = {}
 local function SetChildButton(key)
     local b = setButtons[key]
@@ -1291,7 +1265,7 @@ function CysBags:UpdateSidebar()
     -- empty categories leave the sidebar (switch: /cui > Automation); they come back while an item is on the cursor
     local auto = CysUIDB and CysUIDB.automation
     local hideEmpty = not (auto and auto.hideEmptyBagCats == false) and not dropping
-    -- the Armory sets in your bags, by name (their rows go under Armory Sets)
+    -- the equipment sets in your bags, by name (their rows go under Equipment Sets)
     local slim = Slim()
     local sets = {}
     for key, title in pairs(slim and {} or dynamicSetTitles) do
@@ -1357,7 +1331,7 @@ function CysBags:UpdateSidebar()
         self:FitHeight(nil, true)
     end
     for _, sb in ipairs(sidebarButtons) do
-        -- Check if this sidebar button is selected OR if it's the Armory Sets tab and a dynamic set is filtered
+        -- Check if this sidebar button is selected OR if it's the Equipment Sets tab and a dynamic set is filtered
         local selected = (sb.key == self.filter) or (sb.key == "SETS" and self.filter and self.filter:find("^SET_"))
         
         local n = Fam(sb.key)
@@ -1530,7 +1504,6 @@ function CysBags:AssignCursorItem(key)
     end
     ClearCursor() -- the item was only picked up, so this puts it back where it was
     self.dirty = true
-    if CysBank then CysBank.dirty = true end
     return true
 end
 
@@ -1894,8 +1867,8 @@ local GUIDE_LINES = {
     GOLD .. "Overview|r",
     "All your bags in one window, split into sections with a filter sidebar. Inside each section items are ordered by quality, then name.",
     "",
-    GOLD .. "Armory Sets|r",
-    "Items saved in Cys's Armory sets (or in Blizzard's Equipment Manager on WoW Forever) are grouped into the Armory Sets section at the top.",
+    GOLD .. "Equipment Sets|r",
+    "Items saved in Blizzard's Equipment Manager sets are grouped into the Equipment Sets section at the top.",
     "",
     GOLD .. "Moving items between categories|r",
     "Pick an item up and drop it on a category in the sidebar to move it there for good. Drop it on All Items to go back to automatic sorting.",
@@ -3022,7 +2995,6 @@ function CysBags:EditCategory(key)
             ed:Hide()
             CysBags:SyncSidebarRows()
             CysBags.dirty = true
-            if CysBank then CysBank.dirty = true end
         end)
         local function Save()
             local name = strtrim(ed.box:GetText() or "")
@@ -3044,7 +3016,6 @@ function CysBags:EditCategory(key)
             ed:Hide()
             CysBags:SyncSidebarRows()
             CysBags.dirty = true
-            if CysBank then CysBank.dirty = true end
         end
         ed.save:SetScript("OnClick", Save)
         box:SetScript("OnEnterPressed", Save)
@@ -3070,20 +3041,6 @@ function CysBags:EditCategory(key)
     ed:Show()
     ed.box:SetFocus()
 end
-
--- Shared with CysBank.lua (loaded after this file) so the bank looks and sorts the same.
-CysBags.Shared = {
-    C = C, SIDEBAR = SIDEBAR, SECTIONS = SECTIONS, CATEGORY_TITLE = CATEGORY_TITLE,
-    SolidTexture = SolidTexture, CreateBorder = CreateBorder, SetBorderColor = SetBorderColor,
-    ShowBorder = ShowBorder, CreateText = CreateText,
-    ResolveCategory = ResolveCategory, SortEntries = SortEntries, GetItemName = GetItemName,
-    GetSlotItem = GetSlotItem, IsQuestSlot = IsQuestSlot, MatchesSearch = MatchesSearch,
-    BuildSetLookup = BuildSetLookup,
-    SLOT_SIZE = SLOT_SIZE, SLOT_GAP = SLOT_GAP, COLS = COLS, STEP = STEP, CONTENT_W = CONTENT_W,
-    SIDEBAR_W = SIDEBAR_W, HEADER_H = HEADER_H, FOOTER_H = FOOTER_H, PAD = PAD,
-    SECTION_H = SECTION_H, SECTION_GAP = SECTION_GAP, FRAME_W = FRAME_W, FRAME_H = FRAME_H,
-    MIN_COLS = MIN_COLS, MAX_COLS = MAX_COLS,
-}
 
 local events = CreateFrame("Frame")
 
@@ -3169,7 +3126,6 @@ SlashCmdList["CYSBAGS"] = function(msg)
     elseif msg == "resetcats" then
         CysBagsDB.overrides = {}
         CysBags.dirty = true
-        if CysBank then CysBank.dirty = true end
         print("|cFFFFD100Cys's Bags|r: all manual category moves cleared.")
     elseif msg == "bags" then
         -- diagnostic: which inventory slot / texture the client reports for each equipped bag

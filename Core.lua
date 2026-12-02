@@ -559,6 +559,7 @@ if CysChangelog then
               improved = {
                   "Cleanup: Cys's UI is WoW Forever only now. The Classic Era modules that could never run here are gone: Combat Log, Combat Numbers, Taunt Alert, Tremor Alert, Raid Debuffs, Armory, Equipment Flyout and the Bank window (Forever has its own versions or blocks what they read). The data they left behind is cleared from your saved settings and profiles, and old Armory sets no longer show up as bag categories.",
                   "Cleanup: the Skins page no longer carries Classic Era window skins that never ran on Forever (old Character, Spellbook, Quest Log, quest tracker and flight map).",
+                  "Cys's Bags: the Armory Sets section is now called Equipment Sets (it shows your Blizzard Equipment Manager sets).",
               },
             },
             { version = "0.58.40", date = "2026-12-01",

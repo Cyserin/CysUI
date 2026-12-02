@@ -761,8 +761,7 @@ local function BestInBags(wantMain, weights, exclude)
     return nil, 0
 end
 
--- What a new item is judged against: the item in the Armory set linked to the active profile (so switching
--- sets never changes a label), or the worn item when no set is linked.
+-- What a new item is judged against: the worn item.
 -- Returns slot, link, EP, set name, extra. extra (weapons only):
 --   baseLinks = every item the new one replaces (main hand and off-hand for a two-hander)
 --   partner, partnerEP = the bag item paired with the new one; add partnerEP to the new item's score
@@ -772,24 +771,8 @@ local function GetBaseline(itemLink, weights)
     local isTank = string.find(activeProf, "tank") ~= nil or string.find(activeProf, "mitigation") ~= nil
     local equipLoc = select(9, GetItemInfo(itemLink))
 
-    local setData, setName
-    if prof ~= "" and CysArmory and CysArmory.GetSetForProfile then
-        local ok, d, n = pcall(CysArmory.GetSetForProfile, CysArmory, prof)
-        if ok then setData, setName = d, n end
-    end
-    local function SetSlotLink(sl)
-        local str = setData[sl]
-        if not str then return nil end
-        local worn = GetInventoryItemLink("player", sl)
-        if worn and tonumber(string.match(worn, "item:(%d+)") or "") == tonumber(string.match(str, "item:(%d+)") or "") then
-            return worn   -- the worn copy carries its enchants
-        end
-        return str
-    end
-    local function Current(sl)
-        if setData then return SetSlotLink(sl) end
-        return GetInventoryItemLink("player", sl)
-    end
+    local setName   -- always nil now (was the linked Era Armory set); kept so callers stay unchanged
+    local function Current(sl) return GetInventoryItemLink("player", sl) end
     local function EP(l) return l and CysUpgrade:GetItemEP(l, weights) or 0 end
 
     if IsItemValidForClass(itemLink) and not (isTank and equipLoc == "INVTYPE_2HWEAPON") then
@@ -808,19 +791,7 @@ local function GetBaseline(itemLink, weights)
 
     local slot, eqLink, eqEP = GetTargetSlotAndEquipped(itemLink, weights)
     if not slot then return nil end
-    if not setData then return slot, eqLink, eqEP, nil end
-
-    local cand = SLOT_MAP[equipLoc]
-    local slots = type(cand) == "table" and cand or { cand }
-    if isTank and equipLoc == "INVTYPE_WEAPON" then slots = { 16 } end
-    local bestSlot, bestLink, bestEP
-    for _, sl in ipairs(slots) do
-        local l = SetSlotLink(sl)
-        if not l then return sl, nil, 0, setName end   -- empty in the set
-        local e = CysUpgrade:GetItemEP(l, weights)
-        if not bestEP or e < bestEP then bestSlot, bestLink, bestEP = sl, l, e end
-    end
-    return bestSlot, bestLink, bestEP, setName
+    return slot, eqLink, eqEP, nil
 end
 
 -- Big upgrade / Upgrade / Sidegrade / Downgrade from the EP gained over the baseline
@@ -901,11 +872,6 @@ end
 if levelSetsOn and charDB.levelSet then
 local byLevel = LevelSetProfileName(charDB.levelSet, (event == "PLAYER_LEVEL_UP" and tonumber(levelArg)) or nil)
 if byLevel and charDB.profiles[byLevel] then targetProfile = byLevel end
-end
--- a worn Armory set that is linked to a profile wins over the talent spec
-if CysArmory and CysArmory.GetEquippedSetProfile then
-local okSet, setProfile = pcall(CysArmory.GetEquippedSetProfile, CysArmory)
-if okSet and setProfile and charDB.profiles[setProfile] then targetProfile = setProfile end
 end
 if targetProfile and CysUpgrade.activeProfileName ~= targetProfile and charDB.profiles[targetProfile] then
 CysUpgrade.activeProfileName = targetProfile
@@ -1673,32 +1639,6 @@ end
 end
 end
 end
-function _G.UpdateCysBankUpgradeOverlays()
-for _, bag in ipairs({-1, 5, 6, 7, 8, 9, 10, 11}) do
-local numSlots = CC.GetContainerNumSlots(bag) or 0
-for slot = 1, numSlots do
-local btn = _G[string.format("CysBankItem%d_%d", bag + 2, slot)]
-if btn then
-SetupUpwardUpgradeIcon(btn)
-local itemLink = CC.GetContainerItemLink(bag, slot)
-local showUpgrade = false
-if itemLink and IsItemValidForClass(itemLink) then
-UpdateWeightsFromRows()
-local itemScore = CysUpgrade:GetItemEP(itemLink, CysUpgrade.weights)
-if itemScore > 0 then
-local bSlot, eqLink, eqScore, _, extra = GetBaseline(itemLink, CysUpgrade.weights)
-if bSlot then
-local lbl = UpgradeLabel(itemScore + (extra and extra.partnerEP or 0), eqLink, eqScore or 0)
-showUpgrade = (lbl == "Upgrade" or lbl == "Big upgrade")
-end
-end
-end
-btn.CysUpgradeIcon:SetShown(showUpgrade)
-if btn.CysUpgradeBg then btn.CysUpgradeBg:SetShown(showUpgrade) end
-end
-end
-end
-end
 local STAT_CATEGORIES = {
 { category = "ATTRIBUTES", stats = {
 { text = "Strength", key = "ITEM_MOD_STRENGTH_SHORT" },
@@ -1840,7 +1780,6 @@ local function CharDB()
 end
 local function RefreshOverlays()
     if _G.UpdateCysBagsUpgradeOverlays then _G.UpdateCysBagsUpgradeOverlays() end
-    if _G.UpdateCysBankUpgradeOverlays then _G.UpdateCysBankUpgradeOverlays() end
 end
 
 -- The Survival / Threat blend of the active tank profile (set with - / + beside the Weights header).
