@@ -1766,11 +1766,7 @@ end
 
 local function MapDB()
     CysUIDB = CysUIDB or {}
-    if not CysUIDB.map then
-        local m = {}
-        if type(CysMapDB) == "table" then m.point, m.x, m.y, m.scale = CysMapDB.point, CysMapDB.x, CysMapDB.y, CysMapDB.scale end
-        CysUIDB.map = m
-    end
+    CysUIDB.map = CysUIDB.map or {}
     return CysUIDB.map
 end
 

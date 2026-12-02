@@ -3,9 +3,9 @@
 ## Notes: A light, minimal UI made of small Cys addons: settings window (/cui), module switches and vendor helpers.
 ## Author: Cyserin
 ## Version: 0.58.41
-## SavedVariables: CysUIDB, CysMapDB, CysBagsDB, CysSkillsDB, CysTotemsDB, CysRollTrackerDB
+## SavedVariables: CysUIDB, CysBagsDB, CysTotemsDB, CysRollTrackerDB
 ## SavedVariablesPerCharacter: CysUICharDB
-## OptionalDeps: Postal, ElvUI, Plater, Platynator, Bagnon, CysBags, CysArmory, CysSkills, CysTotems, CysRollTracker
+## OptionalDeps: Postal, ElvUI, Plater, Platynator, Bagnon
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
 ## X-Curse-Project-ID: 1775372
 ## X-Wago-ID: x61xeQN1
