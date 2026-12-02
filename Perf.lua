@@ -99,7 +99,6 @@ function P.WrapPublic()
         if type(v) == "table" and type(k) == "string" and not SKIP[k] then WrapTable(k, v, seen) end
     end
     WrapTable("Bags", _G.CysBags, seen)
-    WrapTable("Bank", _G.CysBank, seen)
 end
 
 function P.Report()

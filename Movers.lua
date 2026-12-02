@@ -175,8 +175,8 @@ local function CategoryOf(m)
     if key == "player" or key == "target" or key == "targettarget" or key == "pet" or key == "focus"
         or key:find("^castbar") or label:find("^player") or label:find("^target") or label:find("^pet")
         or label:find("buff") or key == "killtracker" or key == "totems" or key == "warriorshout"
-        or key == "shoutremind" or key == "skills" or key == "waypoint" or key == "threat" or key == "taunt"
-        or key == "tremor" or key:find("^combattext") or key == "missingbuffs" then return "solo" end
+        or key == "shoutremind" or key == "skills" or key == "waypoint" or key == "threat"
+        or key == "missingbuffs" then return "solo" end
     return "ui" -- windows and info: bags, chat, minimap, info bars, friends, durability, level-up box...
 end
 

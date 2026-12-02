@@ -53,6 +53,29 @@ function CUI:ShowTextBox(title, hint, text, opts)
             if user and box.readonly and box.orig and s:GetText() ~= box.orig then
                 s:SetText(box.orig); s:HighlightText()
             end
+            if box.buffered and s:GetText() == "" then
+                box.buf, box.bufN, box.pasteAt = nil, 0, nil
+                box.status:SetText("")
+            end
+        end)
+        -- Paste box: a long settings string laid out in an edit box can freeze the game long enough to
+        -- disconnect. So the box only shows a short preview (SetMaxBytes) and the whole paste is
+        -- gathered here, one character at a time, as the game hands it over.
+        local function ShowCount()
+            box:SetScript("OnUpdate", nil)
+            if box.bufN and box.bufN > 0 then
+                box.status:SetText(("Pasted %d characters"):format(box.bufN))
+            end
+        end
+        eb:SetScript("OnChar", function(_, c)
+            if not box.buffered then return end
+            local now = GetTime()
+            if box.pasteAt ~= now then -- a new paste (or a typed key) starts a new buffer
+                box.buf, box.bufN, box.pasteAt = {}, 0, now
+                box:SetScript("OnUpdate", ShowCount)
+            end
+            box.bufN = box.bufN + 1
+            box.buf[box.bufN] = c
         end)
         box.edit, box.scroll = eb, sf
         box.ok = W.Button(box, 150, 24, "OK", true)
@@ -60,6 +83,8 @@ function CUI:ShowTextBox(title, hint, text, opts)
         box.close = W.Button(box, 110, 24, "Close")
         box.close:SetPoint("BOTTOMRIGHT", -14, 14)
         box.close:SetScript("OnClick", function() box:Hide() end)
+        box.status = W.Text(box, 11, T.desc, "CENTER")
+        box.status:SetPoint("BOTTOM", 0, 20)
         tinsert(UISpecialFrames, "CysTextBox")
         box:Hide()
     end
@@ -67,6 +92,10 @@ function CUI:ShowTextBox(title, hint, text, opts)
     box.hint:SetText(hint or "")
     box.readonly = opts.readonly and true or false
     box.orig = box.readonly and text or nil
+    box.buffered = opts.paste and true or false
+    box.buf, box.bufN, box.pasteAt = nil, 0, nil
+    box.status:SetText("")
+    if box.edit.SetMaxBytes then box.edit:SetMaxBytes(box.buffered and 2000 or 0) end
     box.edit:SetText(text or "")
     local _, newlines = (text or ""):gsub("\n", "\n")
     box.edit:SetHeight(max(250, 14 * (newlines + 1 + math.ceil(#(text or "") / 80)) + 10))
@@ -76,6 +105,9 @@ function CUI:ShowTextBox(title, hint, text, opts)
         box.ok:SetLabel(opts.acceptLabel or "OK")
         box.ok:SetScript("OnClick", function()
             local t = box.edit:GetText()
+            -- the gathered paste is the whole string; the box itself may only hold the preview
+            if box.buffered and box.buf and box.bufN > #t then t = table.concat(box.buf, "", 1, box.bufN) end
+            box.buf, box.bufN = nil, 0
             box:Hide()
             opts.onAccept(t)
         end)
@@ -97,7 +129,9 @@ local function Ser(v, out, depth)
         out[#out + 1] = "{"
         for k, val in pairs(v) do
             local kt, vt = type(k), type(val)
-            if (kt == "string" or kt == "number") and (vt == "string" or vt == "number" or vt == "boolean" or vt == "table") then
+            -- a table too deep to write is skipped whole (writing its key alone would break the string)
+            if (kt == "string" or kt == "number") and (vt == "string" or vt == "number" or vt == "boolean"
+                or (vt == "table" and depth + 2 <= 12)) then
                 Ser(k, out, depth + 1)
                 Ser(val, out, depth + 1)
             end
@@ -178,6 +212,51 @@ local function Dec(str)
     return table.concat(out)
 end
 
+--------------------------------------------------------------------------------
+-- Data that lives inside a settings key: learned flight times, trainer scans.
+-- It is yours, not part of a layout, so it is never exported, an import never replaces it, and
+-- swapping or copying profiles leaves it where it is. (The old Era Combat Log's saved runs once rode
+-- along in settings strings and froze the importer's game; keep anything big and recorded on this list.)
+--------------------------------------------------------------------------------
+local DATA_PATHS = {
+    { "flight", "times" },
+    { "ranks", "seen" }, { "ranks", "trainer" },
+}
+CUI.PROFILE_DATA = DATA_PATHS
+
+-- leaves the data parts out of a settings table. Only `tbl` itself is changed: an affected key gets a
+-- fresh shallow copy, so the table it came from (often the live CysUIDB) is untouched.
+local function StripData(tbl)
+    for _, p in ipairs(DATA_PATHS) do
+        local parent = tbl[p[1]]
+        if type(parent) == "table" and parent[p[2]] ~= nil then
+            local c = {}
+            for k, v in pairs(parent) do if k ~= p[2] then c[k] = v end end
+            tbl[p[1]] = c
+        end
+    end
+    return tbl
+end
+
+-- remember the live data parts, and put them back after the settings around them were replaced
+local function SaveData()
+    local saved = {}
+    for i, p in ipairs(DATA_PATHS) do
+        local parent = CysUIDB and CysUIDB[p[1]]
+        if type(parent) == "table" then saved[i] = parent[p[2]] end
+    end
+    return saved
+end
+local function RestoreData(saved)
+    for i, p in ipairs(DATA_PATHS) do
+        if saved[i] ~= nil then
+            if type(CysUIDB[p[1]]) ~= "table" then CysUIDB[p[1]] = {} end
+            CysUIDB[p[1]][p[2]] = saved[i]
+        end
+    end
+end
+CUI.SaveProfileData, CUI.RestoreProfileData = SaveData, RestoreData
+
 function CUI:ExportProfile()
     local out = {}
     -- the module switches in the string are this character's
@@ -185,6 +264,7 @@ function CUI:ExportProfile()
     local shared = CUI.PROFILE_SHARED or {}
     -- your own data (character list, items, runs...) stays out: the string is settings only
     for k, v in pairs(CysUIDB or {}) do if not shared[k] then copy[k] = v end end
+    StripData(copy)
     copy.modules = CUI:GetModuleSwitches()
     Ser(copy, out, 0)
     return "CYS1:" .. Enc(table.concat(out))
@@ -201,8 +281,11 @@ function CUI:ImportProfile(str)
     -- settings are replaced; your own data (character list, items, runs...) is kept, and any that an
     -- older string carries along is ignored, so a friend's characters never replace yours
     local shared = CUI.PROFILE_SHARED or {}
+    StripData(tbl) -- an older string may carry the sender's dungeon runs etc.; they are not imported
+    local mine = SaveData()
     for k in pairs(CysUIDB) do if not shared[k] then CysUIDB[k] = nil end end
     for k, v in pairs(tbl) do if not shared[k] then CysUIDB[k] = v end end
+    RestoreData(mine)
     CUI:SetModuleSwitches(tbl.modules) -- imported switches apply to this character
     return true
 end
@@ -216,7 +299,9 @@ StaticPopupDialogs["CYSUI_RESET_ALL"] = {
     button2 = "Cancel",
     OnAccept = function()
         local shared = CUI.PROFILE_SHARED or {}
+        local mine = SaveData()
         for k in pairs(CysUIDB) do if not shared[k] then CysUIDB[k] = nil end end -- your data is kept
+        RestoreData(mine)
         CUI:SetModuleSwitches({}) -- this character: every module back on
         CysUICompat.Reload()
     end,
@@ -238,7 +323,7 @@ function CUI:ShowImportBox()
         "", { acceptLabel = "Import and reload", onAccept = function(text)
             local ok, err = CUI:ImportProfile(text)
             if ok then CysUICompat.Reload() else CUI:Print("|cFFFF4040Import failed:|r " .. err) end
-        end })
+        end, paste = true })
 end
 
 --------------------------------------------------------------------------------
@@ -253,7 +338,7 @@ local SHARED = {
     profiles = true, characters = true, runs = true, recruit = true, rested = true, bugs = true,
     trainerScan = true, dungeonMobs = true, spotlight = true, update = true, perf = true, dev = true,
     welcomeSeen = true, conflictsSnoozed = true, conflicts = true, hello = true, changelogSeen = true,
-    talentPlans = true, armory = true, sideFolded = true, layoutMinimized = true, layoutFilter = true,
+    talentPlans = true, sideFolded = true, layoutMinimized = true, layoutFilter = true,
     killtracker = true, recipes = true, upgrade = true, macros = true, waypoints = true,
 }
 CUI.PROFILE_SHARED = SHARED
@@ -285,8 +370,10 @@ end
 local function Snapshot()
     local snap = {}
     for k, v in pairs(CysUIDB or {}) do
-        if not SHARED[k] then snap[k] = Copy(v) end
+        if not SHARED[k] then snap[k] = v end
     end
+    StripData(snap) -- dungeon runs etc. stay live, not copied into every profile
+    for k, v in pairs(snap) do snap[k] = Copy(v) end
     snap._charModules = Copy(CUI:GetModuleSwitches())
     return snap
 end
@@ -332,10 +419,12 @@ function CUI:ApplyPendingProfile()
     if not to or to == P.active or type(P.list[to]) ~= "table" then return end
     P.list[P.active] = Snapshot()
     local snap = P.list[to]
+    local mine = SaveData()
     for k in pairs(CysUIDB) do if not SHARED[k] then CysUIDB[k] = nil end end
     for k, v in pairs(snap) do
         if k ~= "_charModules" and not SHARED[k] then CysUIDB[k] = Copy(v) end
     end
+    RestoreData(mine)
     if type(snap._charModules) == "table" then CUI:SetModuleSwitches(snap._charModules) end
     P.list[to] = nil -- it is the live settings now
     P.justLoaded = to
@@ -399,6 +488,7 @@ function CUI:ExportNamedProfile(name)
     if not snap then return "" end
     local copy = {}
     for k, v in pairs(snap) do if k ~= "_charModules" then copy[k] = v end end
+    StripData(copy) -- a profile saved by an older version may still hold dungeon runs
     copy.modules = snap._charModules or {}
     local out = {}
     Ser(copy, out, 0)
@@ -416,6 +506,7 @@ function CUI:ImportAsProfile(str, name)
     if not ok or type(tbl) ~= "table" then return false, "The settings string is damaged or cut short." end
     local snap = {}
     for k, v in pairs(tbl) do if not SHARED[k] and k ~= "modules" then snap[k] = v end end
+    StripData(snap)
     snap._charModules = type(tbl.modules) == "table" and tbl.modules or {}
     local P = Store()
     name = UniqueName(name or "Imported")
@@ -685,7 +776,7 @@ CUI:RegisterPage("Profiles", function(page)
                 local ok, res = CUI:ImportAsProfile(text)
                 if ok then selected = res; page:RefreshProfiles(); CUI:Print("Imported as the profile |cFFFFD100" .. res .. "|r.")
                 else CUI:Print("|cFFFF4040Import failed:|r " .. res) end
-            end })
+            end, paste = true })
     end)
     local notes = W.Notes(page, 4, -478, width - 8, "", {
         { "Shared by every profile", "character lists, run history, recruiter lists, Upgrade weights, talent plans and bug reports." },

@@ -301,14 +301,7 @@ end
 
 -- Settings pages for the /cui window: build(parent) runs the first time the page is shown.
 -- class (optional, a class token like "SHAMAN"): the page is listed under Class > that class.
--- Pages for modules that never run on WoW Forever (they read the combat log) are left out there.
-local FOREVER_HIDDEN_PAGES = {
-    ["Taunt Alert"] = true, ["Tremor Alert"] = true,
-    ["Combat Log"] = true, ["Combat Numbers"] = true,
-    ["Skill Tracker"] = true, -- the old skill list it reads is gone on Forever
-}
 function CUI:RegisterPage(title, build, onShow, class)
-    if CUI.isForever and FOREVER_HIDDEN_PAGES[title] then return end
     self.pages[#self.pages + 1] = { title = title, build = build, onShow = onShow, class = class }
 end
 
@@ -392,6 +385,17 @@ events:SetScript("OnEvent", function(_, event, arg1)
             local ok, err = pcall(CUI.ApplyPendingProfile, CUI)
             if not ok then CUI:Print("|cFFFF4040Profile swap failed:|r " .. tostring(err)) end
         end
+        -- Era-only modules removed in 0.58.41 (Combat Log, Combat Numbers, Taunt Alert, Tremor Alert,
+        -- Raid Debuffs, Armory, Equipment Flyout, Bank): drop what they left in the saved settings,
+        -- in the live settings and in every saved profile. Old Armory sets also stop showing as bag categories.
+        for _, k in ipairs({ "combatLog", "combatText", "taunt", "tremor", "raidDebuffs", "armory" }) do
+            CysUIDB[k] = nil
+            local list = type(CysUIDB.profiles) == "table" and CysUIDB.profiles.list
+            if type(list) == "table" then
+                for _, snap in pairs(list) do if type(snap) == "table" then snap[k] = nil end end
+            end
+        end
+        CysArmoryDB = nil
         CopyDefaults(CysUIDB, DEFAULTS)
         CUI.db = CysUIDB
         -- per-character module switches; a character's first login copies the account-wide ones
@@ -530,7 +534,7 @@ SlashCmdList["CYSUI"] = function(msg)
         if CUI.ToggleConfig then CUI:ToggleConfig() end
     else
         CUI:Print("Commands: /cui (settings)  /cui layout (move and resize)  /cui debug  /cui reload")
-        CUI:Print("More: /cfriends (friends)  /armory  /cysbags  /cysbank  /cysskills  /crt (rolls)  /cystotems  /cysraid  /cysmap  /way (waypoint)  /cuilevel (Spell Scout)  /cuiscan (trainer scan)  /cuitremor (Tremor alert)  /cuirank (Heal Advisor)  /cuiheal (heal log)  /cuibugs (caught errors)")
+        CUI:Print("More: /cfriends (friends)  /cysbags  /crt (rolls)  /cystotems  /cysraid  /cysmap  /way (waypoint)  /cuilevel (Spell Scout)  /cuiscan (trainer scan)  /cuirank (Heal Advisor)  /cuiheal (heal log)  /cuibugs (caught errors)")
     end
 end
 
@@ -540,9 +544,18 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.40",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.41",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.41", date = "2026-12-01",
+              fixed = {
+                  "Importing a settings string could freeze the game and disconnect you to the title screen. Exported strings were carrying your Combat Log's saved dungeon runs, which made them huge. They now hold settings only (often hundreds of times shorter), and the Import box takes even a long paste without locking up.",
+                  "Import settings, Reset everything and swapping profiles now keep your learned flight times and trainer scans instead of wiping or replacing them.",
+              },
+              improved = {
+                  "Cleanup: Cys's UI is WoW Forever only now. The Classic Era modules that could never run here are gone: Combat Log, Combat Numbers, Taunt Alert, Tremor Alert, Raid Debuffs, Armory, Equipment Flyout and the Bank window (Forever has its own versions or blocks what they read). The data they left behind is cleared from your saved settings and profiles, and old Armory sets no longer show up as bag categories.",
+              },
+            },
             { version = "0.58.40", date = "2026-12-01",
               added = {
                   "Nameplates: an execute mark at 20% on enemy health bars for Warriors (Execute) and Paladins (Hammer of Wrath), so you can see at a glance when a mob is about to be in range. Turn it off on the Nameplates page.",

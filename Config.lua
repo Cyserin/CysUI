@@ -23,12 +23,12 @@ local GROUPS = {
     { "Interface",        { "Automation", "UI Scale", "Skins", "Tooltip", "Minimap", "Data Panels",
                             "Chat", "Friends", "Guild Recruiter", "Cys's UI Users" } },
     { "Frames & Combat",  { "Unit Frames", "Raid Frames", "Cast Bar", "PlayerAuras", "Nameplates", "Action Bars", "Click-Casting",
-                            "Damage Meter", "Details Skin", "Combat Numbers", "Combat Log",
-                            "Swing Timer", "Threat", "Taunt Alert", "Missing Buffs", "Buff Helper", "Raid Debuffs", "Alerts", "Mana Tick",
+                            "Damage Meter", "Details Skin",
+                            "Swing Timer", "Threat", "Missing Buffs", "Buff Helper", "Alerts", "Mana Tick",
                             "Marker Wheel", "Weapon Swap", "Trinkets", "Vehicle Exit", "Flight Timer", "Quest Starter",
                             "Game Combat Text", "Frame Combat Text", "Cooldown Manager", "Resource Bar", "Interrupts", "PvP Timers" } },
     { "Items & Leveling", { "Vendor", "Bags", "Consumables", "Durability", "Loot", "Roll Tracker", "Crate Tracker", "Tracked Recipes", "Upgrade",
-                            "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Skill Tracker", "Characters", "Waypoints" } },
+                            "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Characters", "Waypoints" } },
 }
 
 -- Related pages share one sidebar entry and show as tabs along the top of the page (first tab = the
@@ -38,13 +38,13 @@ local MERGED = {
     { "Minimap & Bars", { "Minimap", "Data Panels" } },
     { "Social",         { "Chat", "Friends", "Guild Recruiter", "Cys's UI Users" } },
     { "Unit Frames",    { "Unit Frames", "Raid Frames", "Cast Bar", "PlayerAuras" } },
-    { "Damage Meter",   { "Damage Meter", "Details Skin", "Combat Log" } },
-    { "Combat Text",    { "Game Combat Text", "Frame Combat Text", "Combat Numbers" } },
-    { "Combat Helpers", { "Swing Timer", "Threat", "Taunt Alert", "Missing Buffs", "Buff Helper", "Raid Debuffs", "Alerts", "Mana Tick" } },
+    { "Damage Meter",   { "Damage Meter", "Details Skin" } },
+    { "Combat Text",    { "Game Combat Text", "Frame Combat Text" } },
+    { "Combat Helpers", { "Swing Timer", "Threat", "Missing Buffs", "Buff Helper", "Alerts", "Mana Tick" } },
     { "Handy Extras",   { "Marker Wheel", "Weapon Swap", "Trinkets", "Vehicle Exit", "Flight Timer", "Quest Starter" } },
     { "Vendor & Bags",  { "Vendor", "Bags", "Consumables", "Durability" } },
     { "Loot",           { "Loot", "Roll Tracker", "Crate Tracker" } },
-    { "Leveling",       { "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Skill Tracker", "Characters" } },
+    { "Leveling",       { "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Characters" } },
 }
 local TAB_NAMES = { PlayerAuras = "Player Auras", ["Cys's UI Users"] = "Cys's UI Users" }
 local TAB_H = 30
@@ -408,10 +408,10 @@ end
 
 -- Modules page groups, most-used first. Modules not listed land in "Other".
 local MODULE_GROUPS = {
-    { "Frames & Combat",  { "unitframes", "raidframes", "actionbars", "castbar", "nameplates", "playerAuras", "killtracker", "raiddebuffs", "damagemeters", "meter", "swing", "combattext", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "vehicleexit", "alerts", "manatick", "frametext", "gametext", "cooldowns", "resource", "interrupt", "pvptimers" } },
+    { "Frames & Combat",  { "unitframes", "raidframes", "actionbars", "castbar", "nameplates", "playerAuras", "killtracker", "damagemeters", "meter", "swing", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "vehicleexit", "alerts", "manatick", "frametext", "gametext", "cooldowns", "resource", "interrupt", "pvptimers" } },
     { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "xpbar", "runs", "characters", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight", "waypoints" } },
-    { "Bags & Loot",      { "bags", "bank", "vendor", "consumables", "grouploot", "rolls", "upgrade", "queststart", "crates", "recipes" } },
-    { "Character & Class", { "armory", "flyout", "skills", "totems", "tremor", "ranks", "talentplan", "healadvisor", "warrior", "shoutremind", "classmacros" } },
+    { "Bags & Loot",      { "bags", "vendor", "consumables", "grouploot", "rolls", "upgrade", "queststart", "crates", "recipes" } },
+    { "Character & Class", { "skills", "totems", "ranks", "talentplan", "healadvisor", "warrior", "shoutremind", "classmacros" } },
 }
 
 CUI:RegisterPage("Modules", function(page)
