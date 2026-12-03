@@ -2288,6 +2288,7 @@ local function ShortEnchant(text)
     local parts = {}
     -- Forever's two-stat enchants: "Spell Power +6 and Armor +40" -> two parts
     text = text:gsub("(%+%d+%%?) and ", "%1/")
+    text = text:gsub("%s*%b()", "") -- "Thorium Spike (20-30)" -> "Thorium Spike"
     for seg in text:gmatch("[^/,]+") do
         seg = seg:gsub("^%s+", ""):gsub("%s+$", "")
         local low = seg:lower()
