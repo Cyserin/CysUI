@@ -420,6 +420,8 @@ SlashCmdList["CYSUI"] = function(msg)
         CUI:Debug()
     elseif msg == "reload" then
         CysUICompat.Reload()
+    elseif msg == "ench" then
+        if CUI.Skins and CUI.Skins.EnchantProbe then CUI.Skins.EnchantProbe() end
     elseif msg == "shout" then
         if CUI.ShoutProbe then CUI.ShoutProbe() else CUI:Print("The Battle Shout alert is not loaded (Warrior module off, or not a Warrior).") end
     elseif msg == "overpower" or msg == "op" then

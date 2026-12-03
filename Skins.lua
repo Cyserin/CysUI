@@ -2273,7 +2273,7 @@ local function EnchantName(slot, unit)
     end
 end
 -- long enchant names made short enough for one line: "Attack Power +8" -> "+8 AP", "+15 Agility" -> "+15 Agi",
--- "Mana Regen 4 per 5 sec." -> "+4 MP5". Two-stat enchants keep both parts ("+10 Stam/+10 Def").
+-- "Mana Regen 4 per 5 sec." -> "+4 MP5". Two-stat enchants keep both parts ("+6 SP/+40 Armor").
 local ENCH_SHORT = {
     { "Healing and Spell Damage", "SP" }, { "Spell Damage and Healing", "SP" }, { "Damage and Healing Spells", "SP" },
     { "Healing Spells", "Healing" }, { "Healing Power", "Healing" }, { "Spell Damage", "SP" }, { "Spell Power", "SP" },
@@ -2286,6 +2286,8 @@ local ENCH_SHORT = {
 local function ShortEnchant(text)
     if type(text) ~= "string" or text == "" then return nil end
     local parts = {}
+    -- Forever's two-stat enchants: "Spell Power +6 and Armor +40" -> two parts
+    text = text:gsub("(%+%d+%%?) and ", "%1/")
     for seg in text:gmatch("[^/,]+") do
         seg = seg:gsub("^%s+", ""):gsub("%s+$", "")
         local low = seg:lower()
@@ -2486,10 +2488,12 @@ local function InspectAvgFrame()
     if not (pd and m) then return nil end
     local f = Own(CreateFrame("Frame", nil, pd))
     f:SetFrameLevel(m:GetFrameLevel() + 10)
-    f:SetPoint("TOPLEFT", m, "TOPLEFT", 8, -6)
-    f:SetSize(90, 26)
+    -- centered right under "Level 60 Warlock" (top-left of the model ran into the head slot's text)
+    local lt = Get("InspectLevelText")
+    if lt then f:SetPoint("TOP", lt, "BOTTOM", 0, -2) else f:SetPoint("TOP", m, "TOP", 0, -2) end
+    f:SetSize(90, 20)
     local num = f:CreateFontString(nil, "OVERLAY")
-    num:SetFont(CysUICompat.Font(), CysUICompat.FontSize(20), "OUTLINE")
+    num:SetFont(CysUICompat.Font(), CysUICompat.FontSize(16), "OUTLINE")
     num:SetPoint("LEFT", f, "LEFT", 0, 0)
     num:SetTextColor(T.glow[1], T.glow[2], T.glow[3])
     local lbl = f:CreateFontString(nil, "OVERLAY")
@@ -2517,6 +2521,7 @@ local function UpdateInspectInfo()
         if next(levels) ~= nil and not missing then
             a.num:SetText(tostring(floor(InspectAverage(f.unit, levels))))
             a.lbl:SetText("item level")
+            a.frame:SetWidth(a.num:GetStringWidth() + 4 + a.lbl:GetStringWidth()) -- keeps the pair centered
         else
             a.num:SetText(""); a.lbl:SetText("")
         end
@@ -2543,6 +2548,23 @@ local function SetupInspectInfo()
     local f = Get("InspectFrame")
     if f then f:HookScript("OnShow", QueueInspectInfo) end
     QueueInspectInfo()
+end
+
+-- /cui ench: the raw enchant text of every slot (yours, and the inspected player's when Inspect is open),
+-- so new enchant wording can be added to the shortener
+function Skins.EnchantProbe()
+    local function Dump(unit, who)
+        CUI:Print(who .. ":")
+        for _, s in ipairs(INFO_SLOTS) do
+            local raw = EnchantName(s[2], unit)
+            if raw then
+                CUI:Print("  " .. s[2] .. ": " .. raw:gsub("|", "||"):gsub("\n", "\\n") .. "  ->  " .. (ShortEnchant(raw) or "?"))
+            end
+        end
+    end
+    Dump("player", "You")
+    local f = Get("InspectFrame")
+    if f and f:IsShown() and f.unit then Dump(f.unit, "Inspected") end
 end
 
 local slotInfoSetup = false
