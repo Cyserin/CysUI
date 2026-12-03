@@ -63,6 +63,7 @@ Modules\Totems\CysTotems.lua
 Modules\Totems\CysTotemsPage.lua
 Modules\LevelUp\GuideShaman.lua
 Modules\LevelUp\GuidePaladin.lua
+Modules\LevelUp\GuideDruid.lua
 Modules\LevelUp\CysLevelUp.lua
 Modules\LevelUp\CysRanks.lua
 Modules\Talents\CysTalentPlan.lua
