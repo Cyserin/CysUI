@@ -353,20 +353,92 @@ function MM.Enable()
         end
     end
 
-    -- WoW Forever: the queue icon (LFG, battlegrounds) is an Edit Mode piece, so its place is yours to set in
-    -- Edit Mode. We only lift it above the map so it can't hide underneath; its position is left alone.
+    -- WoW Forever: the queue icon (the green LFG / battleground eye). Blizzard draws it big and Edit Mode parks it
+    -- by the micro menu, where it overlapped the minimap button. It now sits in the map's right column, under
+    -- the Addon Compartment, at the same size as the other corner icons. Edit Mode re-anchors it on its own
+    -- layout, so put it back whenever that happens (as with the tracking button above).
     if _G.QueueStatusButton then
         Step("queue icon", function()
             local q = _G.QueueStatusButton
-            local function Lift()
-                if InCombatLockdown() then return end
+            -- The eye is an Edit Mode system: its own SetPoint / ClearAllPoints / SetScale are Blizzard overrides
+            -- that flag Edit Mode's layout pass (calling them from here taints it). The frame type's raw methods
+            -- move it cleanly, so use those.
+            local raw = getmetatable(q).__index
+            local placing, pending = false, false
+            local function Place()
+                if placing then return end
+                if InCombatLockdown() then pending = true return end
+                placing = true
+                raw.ClearAllPoints(q)
+                raw.SetPoint(q, "TOPRIGHT", Minimap, "TOPRIGHT", -3, -53)
+                local w = q:GetWidth()
+                if w and w > 0 then raw.SetScale(q, max(0.3, min(1.2, ICON_SIZE / w))) end
                 pcall(q.SetFrameStrata, q, "HIGH")
                 pcall(q.SetFrameLevel, q, Minimap:GetFrameLevel() + 10)
+                placing = false
             end
-            Lift()
-            q:HookScript("OnShow", Lift)
+            local function Later() if not placing then C_Timer.After(0, Place) end end
+            Place()
+            -- Blizzard puts it back at its stock spot (the map's bottom-left) through these, not plain SetPoint:
+            -- the end of an Edit Mode layout apply, its anchor / size settings, and a minimap resize.
+            for _, method in ipairs({ "UpdateDefaultAnchor", "ApplySystemAnchor", "UpdateSystemSettingSize",
+                                      "UpdatePosition", "SetPoint", "SetScale" }) do
+                if type(q[method]) == "function" then hooksecurefunc(q, method, Later) end
+            end
+            if MinimapCluster and type(MinimapCluster.SetEditModeScale) == "function" then
+                hooksecurefunc(MinimapCluster, "SetEditModeScale", Later)
+            end
+            Minimap:HookScript("OnSizeChanged", Later)
+            q:HookScript("OnShow", Later)
+            local ev = CreateFrame("Frame")
+            for _, e in ipairs({ "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD", "EDIT_MODE_LAYOUTS_UPDATED" }) do
+                pcall(ev.RegisterEvent, ev, e)
+            end
+            ev:SetScript("OnEvent", function(_, event)
+                if event == "PLAYER_REGEN_ENABLED" then
+                    if pending then pending = false; Place() end
+                else
+                    -- Edit Mode applies its layout a moment after login / reload
+                    C_Timer.After(0.5, Place)
+                end
+            end)
+
+            -- the queue's hover panel opens toward the bottom-left so it stays on screen at the top-right corner
+            local panel = _G.QueueStatusFrame
+            if panel then
+                pcall(panel.SetClampedToScreen, panel, true)
+                local movingPanel = false
+                hooksecurefunc(panel, "SetPoint", function()
+                    if movingPanel then return end
+                    movingPanel = true
+                    panel:ClearAllPoints()
+                    panel:SetPoint("TOPRIGHT", q, "BOTTOMLEFT", 0, 0)
+                    movingPanel = false
+                end)
+            end
         end)
     end
+
+    -- Blizzard's mail icon sometimes stays lit after the mailbox has been emptied: the game only clears it when
+    -- the server re-sends the new-mail flag. When you close the mailbox and nothing unread is left, hide it;
+    -- Blizzard shows it again by itself when new mail arrives.
+    Step("mail icon", function()
+        local function MailIcon()
+            return _G.MiniMapMailFrame
+                or (MinimapCluster and MinimapCluster.IndicatorFrame and MinimapCluster.IndicatorFrame.MailFrame)
+        end
+        local mf = CreateFrame("Frame")
+        mf:RegisterEvent("MAIL_CLOSED")
+        mf:SetScript("OnEvent", function()
+            local icon = MailIcon()
+            if not (icon and icon:IsShown()) then return end
+            for i = 1, (GetInboxNumItems and GetInboxNumItems() or 0) do
+                local wasRead = select(9, GetInboxHeaderInfo(i))
+                if not wasRead then return end -- real unread mail: leave Blizzard's icon alone
+            end
+            icon:Hide()
+        end)
+    end)
 
     -- gold edge + overlay for coordinates (children of the map so they draw above it)
     Step("border", function()
@@ -511,7 +583,7 @@ CUI:RegisterPage("Minimap", function(page)
 
     W.Notes(page, 4, -150, 300, "", {
         { "Right-click", "the map for tracking (herbs, minerals, beasts)." },
-        { "Status icons", "(mail, tracking, battlegrounds) sit in the map's corners." },
+        { "Status icons", "(mail, tracking, the queue eye, battlegrounds) sit in the map's corners." },
         { "Looks wrong?", "untick Minimap under Modules and reload for the round Blizzard map." },
     })
     page.contentHeight = 230

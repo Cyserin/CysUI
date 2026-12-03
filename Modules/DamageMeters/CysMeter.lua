@@ -31,8 +31,10 @@ local db = CysUIDB.meter
 local DEFAULTS = { rowH = 18, fontSize = 11, show = "always", hideGame = true, classColors = true, rank = true, rate = 0.5,
     icons = true, pinMe = true, hover = true, more = false, autoCurrent = true,
     hideParty = false, hideRaid = false, hidePvP = false, hideWorld = false, greyOOC = false, timer = false,
-    fit = true, quietHead = true }
+    fit = false, growUp = false, quietHead = true }
 for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
+-- back to full-size windows: switch off the shrink-to-rows / grow-up look once (both stay in settings)
+if not db.fullWinV1 then db.fit, db.growUp, db.fullWinV1 = false, false, true end
 -- one entry per window: what it shows and its size. (0.58.10 test builds kept a single window's settings flat.)
 if not db.windows then
     db.windows = { { id = 1, mode = db.mode or "damage", segment = db.segment or "current", width = db.width or 220, rows = db.rows or 6 } }
@@ -756,8 +758,8 @@ function CreateWindow(cfg)
     end
 
     win.empty = W.Text(holder, 11, { 0.6, 0.6, 0.6 }, "CENTER")
-    win.empty:SetPoint("TOPLEFT", 8, -(HEAD + 1))
-    win.empty:SetPoint("TOPRIGHT", -8, -(HEAD + 1))
+    win.empty:SetPoint("TOPLEFT", back, "TOPLEFT", 8, -(HEAD + 1)) -- rides with the window's look, like the rows
+    win.empty:SetPoint("TOPRIGHT", back, "TOPRIGHT", -8, -(HEAD + 1))
     win.empty:SetHeight(db.rowH)
     win.empty:SetWordWrap(true)
 

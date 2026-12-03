@@ -365,8 +365,9 @@ function NP:ApplySize(p)
     -- the execute mark sits at 20% of the health bar (the bar is the plate minus its 1 px border)
     p.exec:ClearAllPoints()
     local x = floor((db.width - 2) * EXECUTE_PCT + 0.5)
-    p.exec:SetPoint("TOP", p.health, "TOPLEFT", x, 0)
-    p.exec:SetPoint("BOTTOM", p.health, "BOTTOMLEFT", x, 0)
+    -- it pokes a few px above and below the bar so it reads as a tick, not just a seam in the fill
+    p.exec:SetPoint("TOP", p.health, "TOPLEFT", x, 4)
+    p.exec:SetPoint("BOTTOM", p.health, "BOTTOMLEFT", x, -4)
 end
 
 -- a thin gold bracket beside the plate: [ on the left, ] on the right
@@ -398,16 +399,17 @@ local function CreatePlate(base)
     p.health:SetPoint("TOPLEFT", 1, -1)
     p.health:SetPoint("BOTTOMRIGHT", -1, 1)
 
-    -- execute mark: a thin white line with dark edges at 20% of the bar, over the fill and under the text
+    -- execute mark: a bold white tick with a solid black outline at 20% of the bar, sticking out
+    -- past the top and bottom edges so it stands out on any bar colour (over the fill, under the text)
     local ex = CreateFrame("Frame", nil, p.health)
-    ex:SetFrameLevel(p.health:GetFrameLevel() + 1)
-    ex:SetWidth(4)
-    ex:SetPoint("TOP", p.health, "TOP", 0, 0)
-    ex:SetPoint("BOTTOM", p.health, "BOTTOM", 0, 0)
-    local edge = W.Texture(ex, "ARTWORK", { 0, 0, 0, 0.9 })
+    ex:SetFrameLevel(p.health:GetFrameLevel() + 2)
+    ex:SetWidth(5)
+    ex:SetPoint("TOP", p.health, "TOP", 0, 4)
+    ex:SetPoint("BOTTOM", p.health, "BOTTOM", 0, -4)
+    local edge = W.Texture(ex, "ARTWORK", { 0, 0, 0, 1 })
     edge:SetAllPoints()
     ex.line = W.Texture(ex, "OVERLAY", { 1, 1, 1, 0.95 })
-    ex.line:SetPoint("TOPLEFT", 1, 0); ex.line:SetPoint("BOTTOMRIGHT", -1, 0)
+    ex.line:SetPoint("TOPLEFT", 1, -1); ex.line:SetPoint("BOTTOMRIGHT", -1, 1)
     ex:Hide()
     p.exec = ex
 
@@ -572,14 +574,14 @@ function NP:Update(p)
         p.healthText:SetText("")
     end
 
-    -- execute mark on enemies you can hit; it turns red once the mob is in range (only where its health can be read)
+    -- execute mark on enemies you can hit; it turns bright gold once the mob is in range (red vanished on red bars) (only where its health can be read)
     local attackable = UnitCanAttack("player", unit)
     if Secret(attackable) then attackable = true end
     local dead = UnitIsDeadOrGhost(unit)
     if Secret(dead) then dead = false end
     if hasExecute and db.executeMark ~= false and attackable and not dead then
         local inRange = not locked and mx > 0 and cur > 0 and cur / mx <= EXECUTE_PCT
-        if inRange then p.exec.line:SetColorTexture(1, 0.25, 0.2, 1) else p.exec.line:SetColorTexture(1, 1, 1, 0.95) end
+        if inRange then p.exec.line:SetColorTexture(1, 0.85, 0.1, 1) else p.exec.line:SetColorTexture(1, 1, 1, 1) end
         p.exec:Show()
     else
         p.exec:Hide()

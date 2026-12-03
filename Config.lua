@@ -1532,24 +1532,33 @@ do
         local gm = GameMenuFrame
         if done or not gm or (CysUIDB and CysUIDB.menuButton == false) then return end
         done = true
-        if gm.InitButtons and gm.AddButton and gm.buttonPool then
-            hooksecurefunc(gm, "InitButtons", function(self)
-                local addons
-                for b in self.buttonPool:EnumerateActive() do
-                    if b.GetText and b:GetText() == ADDONS then addons = b end
+        if gm.InitButtons and gm.buttonPool then
+            -- WoW Forever: our button sits just under the menu, outside it. It used to be slotted into the menu's own
+            -- buttons (AddButton + layout order) from a hook on InitButtons, which ran addon code inside the menu's
+            -- build every time Esc opened it and changed Blizzard's buttons. That tainted the game's window manager,
+            -- and the world map's quest pins were then blocked (SetPassThroughButtons) the next time M opened it.
+            -- Now nothing of the menu's is touched: hooks only read it and move our own button.
+            local btn = W.Button(UIParent, 180, 28, MenuLabel())
+            btn.cysOwn = true
+            btn:SetFrameStrata("DIALOG")
+            btn:Hide()
+            btn:SetScript("OnClick", OpenFromMenu)
+            local function Place()
+                local w, h
+                for b in gm.buttonPool:EnumerateActive() do
+                    if b:IsShown() then w, h = b:GetWidth(), b:GetHeight(); break end
                 end
-                local mine = self:AddButton(MenuLabel(), OpenFromMenu)
-                if mine and addons and addons.layoutIndex then
-                    local k = addons.layoutIndex
-                    for b in self.buttonPool:EnumerateActive() do
-                        if b ~= mine and b.layoutIndex and b.layoutIndex >= k then b.layoutIndex = b.layoutIndex + 1 end
-                    end
-                    mine.layoutIndex = k
-                    mine.topPadding = addons.topPadding or 20 -- its own section; AddOns keeps its gap below it
-                    addons.topPadding = 20
-                    if self.MarkDirty then self:MarkDirty() end
-                end
-            end)
+                if w and w > 0 then btn:SetWidth(w) end
+                if h and h > 0 then btn:SetHeight(h) end
+                btn:SetFrameLevel(gm:GetFrameLevel() + 10)
+                btn:ClearAllPoints()
+                btn:SetPoint("TOP", gm, "BOTTOM", 0, -6)
+                btn:SetLabel(MenuLabel())
+                btn:Show()
+            end
+            gm:HookScript("OnShow", function() pcall(Place) end)
+            gm:HookScript("OnHide", function() btn:Hide() end)
+            if gm:IsShown() then pcall(Place) end
         elseif _G.GameMenuButtonAddons then
             local addons = GameMenuButtonAddons
             local btn = CreateFrame("Button", "CysUIGameMenuButton", gm, "GameMenuButtonTemplate")

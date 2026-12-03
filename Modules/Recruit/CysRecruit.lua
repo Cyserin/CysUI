@@ -678,6 +678,11 @@ local function Ago(t)
     return floor(s / 86400) .. "d"
 end
 
+local function AgoText(t)
+    local a = Ago(t)
+    return a == "now" and "just now" or (a .. " ago")
+end
+
 local function ClassColored(name, class)
     local c = class and C_ClassColor and C_ClassColor.GetClassColor(class)
     return c and c:WrapTextInColorCode(name) or name
@@ -761,11 +766,6 @@ local function MakeLeftRow(i)
     r:SetScript("OnLeave", function(s) s.hl:Hide(); GameTooltip:Hide() end)
     leftRows[i] = r
     return r
-end
-
-local function AgoText(t)
-    local a = Ago(t)
-    return a == "now" and "just now" or (a .. " ago")
 end
 
 local function LeftLine(e)
