@@ -219,7 +219,7 @@ end
 -- along in settings strings and froze the importer's game; keep anything big and recorded on this list.)
 --------------------------------------------------------------------------------
 local DATA_PATHS = {
-    { "flight", "times" },
+    { "flight", "times" }, { "flight", "ids" },
     { "ranks", "seen" }, { "ranks", "trainer" },
 }
 CUI.PROFILE_DATA = DATA_PATHS

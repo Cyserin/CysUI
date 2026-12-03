@@ -2207,12 +2207,26 @@ local function QuestColors()
     end
 end
 
--- Character window: enchant check on the slots that take armor kits and enchants (chest, wrists, hands,
--- legs, feet). Enchanted: the enchant's name (Forever) or "Enchanted" (Era) in green; missing: dim red.
+-- Character window: enchant check on every slot that can be enchanted on Forever (head, neck, shoulders,
+-- back, chest, wrists, hands, legs, feet, main hand, and the off hand only when it holds a shield or a weapon).
+-- Enchanted: the enchant's name in green; missing: "No enchant" in dim red; empty slot: nothing.
 local ENCHANT_SLOTS = {
-    { "CharacterChestSlot", 5, "LEFT" }, { "CharacterWristSlot", 9, "LEFT" },
+    { "CharacterHeadSlot", 1, "LEFT" }, { "CharacterNeckSlot", 2, "LEFT" }, { "CharacterShoulderSlot", 3, "LEFT" },
+    { "CharacterBackSlot", 15, "LEFT" }, { "CharacterChestSlot", 5, "LEFT" }, { "CharacterWristSlot", 9, "LEFT" },
     { "CharacterHandsSlot", 10, "RIGHT" }, { "CharacterLegsSlot", 7, "RIGHT" }, { "CharacterFeetSlot", 8, "RIGHT" },
+    { "CharacterMainHandSlot", 16, "RIGHT" }, { "CharacterSecondaryHandSlot", 17, "TOP", offhand = true },
 }
+-- the off hand only counts when it is a shield or a weapon (not a held-in-off-hand item)
+local OFFHAND_TAKES = {
+    INVTYPE_SHIELD = true, INVTYPE_WEAPON = true, INVTYPE_WEAPONOFFHAND = true,
+    INVTYPE_WEAPONMAINHAND = true, INVTYPE_2HWEAPON = true,
+}
+local function EquipLoc(link)
+    local get = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if not get then return nil end
+    local ok, _, _, _, loc = pcall(get, link)
+    if ok then return loc end
+end
 local enchantText = setmetatable({}, { __mode = "k" })
 local function EnchantName(slot)
     if not (C_TooltipInfo and C_TooltipInfo.GetInventoryItem and Enum and Enum.TooltipDataLineType) then return nil end
@@ -2235,6 +2249,8 @@ local function UpdateEnchants()
                 fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(10), "OUTLINE")
                 if s[3] == "LEFT" then
                     fs:SetPoint("LEFT", btn, "RIGHT", 4, 0); fs:SetJustifyH("LEFT")
+                elseif s[3] == "TOP" then
+                    fs:SetPoint("BOTTOM", btn, "TOP", 0, 3); fs:SetJustifyH("CENTER")
                 else
                     fs:SetPoint("RIGHT", btn, "LEFT", -4, 0); fs:SetJustifyH("RIGHT")
                 end
@@ -2243,6 +2259,7 @@ local function UpdateEnchants()
                 enchantText[btn] = fs
             end
             local link = GetInventoryItemLink("player", s[2])
+            if link and s.offhand and not OFFHAND_TAKES[EquipLoc(link) or ""] then link = nil end
             if not link then
                 fs:SetText("")
             else
@@ -3900,7 +3917,7 @@ Skins.list = {
     { key = "objtracker", label = "Quest tracker: soft dark background", apply = SkinObjectiveTracker },
     { key = "options",   label = "Game options and key bindings", apply = SkinOptions },
     { key = "chatconfig", label = "Chat settings window", apply = SkinChatConfig },
-    { key = "enchants",  label = "Character window: enchant check (chest, wrists, hands, legs, feet)", apply = SkinEnchants },
+    { key = "enchants",  label = "Character window: enchant check on every enchantable slot", apply = SkinEnchants },
     { key = "smallwin",  label = "Small windows (stack split, ready check, color picker, breath bar)", apply = SkinSmallWindows },
     { key = "extras",    label = "Pet stable, tabard and charters", apply = SkinExtras },
     { key = "timemanager", label = "Clock and stopwatch", apply = SkinTimeManager, addon = "Blizzard_TimeManager" },

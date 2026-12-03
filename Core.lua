@@ -516,9 +516,18 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.48",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.49",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.49", date = "2026-12-03",
+              improved = {
+                  "Flight Timer: a new look. A small card with your mount icon, Start > Destination, the time left in big gold numbers and a slim line that fills as you fly. Under the line: the zone you left, the zone you are heading to and the time you land.",
+                  "Flight Timer: built-in flight times. Most Classic flight paths now count down from your very first flight instead of being timed first. The Frequent Flier perk is taken into account.",
+                  "Flight Timer: every flight you finish is saved by flight path, so it stays right for characters with or without Frequent Flier. Your own times always win over the built-in ones.",
+                  "Flight Timer: new switch to hide the zones and landing time, and the settings page shows how many routes you have saved and how many are built in.",
+                  "Character window: the enchant check now covers every slot that can be enchanted: head, neck, shoulders, back, chest, wrists, hands, legs, feet and main hand. The off hand only shows it when you hold a shield or a weapon.",
+              },
+            },
             { version = "0.58.48", date = "2026-12-03",
               improved = {
                   "Spell Scout: Paladin guides for Holy, Retribution and Protection, from Wowhead's WoW Forever leveling guides. Each one says which spells and ranks to buy at every level, what to skip and why, and has a quick reference on its settings page (rotation, seals, talents).",
