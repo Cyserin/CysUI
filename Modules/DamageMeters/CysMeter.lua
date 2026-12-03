@@ -177,9 +177,19 @@ local specNames
 local function MySpec()
     local ok, name = pcall(function()
         local i = GetSpecialization and GetSpecialization()
-        if not i then return nil end
-        local _, specName = GetSpecializationInfo(i)
-        return specName
+        if i then
+            local _, specName = GetSpecializationInfo(i)
+            if type(specName) == "string" and specName ~= "" then return specName end
+        end
+        -- talent trees instead: the tree with the most points spent (newer clients return an id first)
+        local best, bestPts = nil, 0
+        for tab = 1, (GetNumTalentTabs and GetNumTalentTabs() or 0) do
+            local r = { GetTalentTabInfo(tab) }
+            local tabName, pts
+            if type(r[1]) == "number" then tabName, pts = r[2], r[5] else tabName, pts = r[1], r[3] end
+            if type(tabName) == "string" and type(pts) == "number" and pts > bestPts then best, bestPts = tabName, pts end
+        end
+        return best
     end)
     return ok and type(name) == "string" and name ~= "" and name or nil
 end
