@@ -986,7 +986,7 @@ local function Refresh(fresh)
     win.sub:SetText((PV and "|cFFFFD100Preview|r " or "") .. className .. " " .. level)
     win.scanTip = PV and "A made-up level 40 " .. className .. ", not your numbers. Scan or close to go back."
         or ("Scanned " .. (snap.time or "?") .. ". Scan again after changing gear.")
-    local regen = snap.regenIn or snap.regenOut
+    local regen = snap.regenOut or snap.regenIn
     SetChip(win.chips[1], "Healing", Fmt(snap.bonus), "Bonus healing", {
         "From your last scan. Low ranks and ranks learned under level 20 keep less of it (see the Ranks tab).",
         DB().descBonus and "The game's spell text already includes it, so it is not added again." or nil,
@@ -1000,6 +1000,12 @@ local function Refresh(fresh)
     end
 
     local tab = db.tab or "advice"
+    -- every tab uses the Advice tab's height, so switching tabs never resizes the window (longer tabs scroll)
+    local adviceRows = Situations(spells, snap)
+    local adviceH = 4 + 22 + (#adviceRows > 0 and #adviceRows * 32 or 22)
+    for _, name in ipairs(MYFAM.extra or {}) do
+        if spells[name] and #spells[name] > 0 then adviceH = adviceH + 22; break end
+    end
     for key, b in pairs(tabs) do
         local on = key == tab
         b.text:SetTextColor(on and T.accent[1] or 0.55, on and T.accent[2] or 0.55, on and T.accent[3] or 0.55)
@@ -1085,7 +1091,7 @@ local function Refresh(fresh)
 
     local h = -y + 6
     content:SetHeight(h)
-    win:SetHeight(CHROME + math.min(h, MAX_CONTENT) + 4)
+    win:SetHeight(CHROME + math.min(math.max(adviceH + 6, 120), MAX_CONTENT) + 4)
     scroll:SetVerticalScroll(0)
 end
 
