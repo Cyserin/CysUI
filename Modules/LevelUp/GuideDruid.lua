@@ -17,8 +17,8 @@ local CUI = CysUI
 CUI.LevelGuides = CUI.LevelGuides or {}
 CUI.LevelGuides.DRUID = CUI.LevelGuides.DRUID or {}
 
--- Rank levels. Classic's, which match every top rank the Forever guides name. Estimates (fixed by the
--- trainer scan): Dash (Forever moved rank 3 to 50), Primal Bite and Revive (Forever spells).
+-- Rank levels. Classic's, which match every top rank the Forever guides name. Checked against Wowhead's
+-- Forever ability list (3 Dec 2026): Dash has 2 ranks (26, 46), Ferocious Bite starts at 24 (6 ranks), Shred at 20.
 local RANKS = {
     ["Wrath"]             = { 1, 6, 14, 22, 30, 38, 46, 54 },
     ["Healing Touch"]     = { 1, 8, 14, 20, 26, 32, 38, 44, 50, 56, 60 },
@@ -33,7 +33,7 @@ local RANKS = {
     ["Hibernate"]         = { 18, 38, 58 },
     ["Starfire"]          = { 20, 26, 34, 42, 50, 58, 60 },
     ["Rebirth"]           = { 20, 30, 40, 50, 60 },
-    ["Dash"]              = { 26, 38, 50 },
+    ["Dash"]              = { 26, 46 },
     ["Tranquility"]       = { 30, 40, 50, 60 },
     ["Hurricane"]         = { 40, 50, 60 },
     ["Revive"]            = { 12, 24, 36, 48, 60 },
@@ -43,8 +43,8 @@ local RANKS = {
     ["Claw"]              = { 20, 28, 38, 48, 58 },
     ["Rip"]               = { 20, 28, 36, 44, 52, 60 },
     ["Rake"]              = { 24, 34, 44, 54 },
-    ["Shred"]             = { 22, 30, 38, 46, 54 },
-    ["Ferocious Bite"]    = { 32, 40, 48, 56, 60 },
+    ["Shred"]             = { 20, 30, 38, 46, 54 },
+    ["Ferocious Bite"]    = { 24, 32, 40, 48, 56, 60 },
     ["Prowl"]             = { 20, 40, 60 },
     ["Primal Bite"]       = { 40, 50, 60 },
     ["Insect Swarm"]      = { 20, 30, 40, 50, 60 },
@@ -70,9 +70,9 @@ local function One(g, spell, level, rank, note, optional)
 end
 
 -- higher ranks of a talent spell (rank 1 comes from the talent itself)
-local function Talent(g, spell)
+local function Talent(g, spell, note)
     for rank, level in ipairs(RANKS[spell]) do
-        if rank > 1 then g.spells[#g.spells + 1] = { level = level, spell = spell, rank = rank, talent = true } end
+        if rank > 1 then g.spells[#g.spells + 1] = { level = level, spell = spell, rank = rank, talent = true, note = rank == 2 and note or nil } end
     end
 end
 
@@ -137,7 +137,7 @@ do
     Add(g, "Ferocious Bite", { note = "Finisher when the mob dies within 3 seconds" })
     Add(g, "Prowl", { note = "Open from stealth and skip fights" })
     Add(g, "Dash", { note = "Run speed in Cat Form" })
-    Add(g, "Primal Bite", { note = "A big milestone: bear-form damage while the bleeds tick" })
+    Talent(g, "Primal Bite", "A big milestone: bear-form damage while the bleeds tick")
     Skip(g, 18, "Maul", "Cat Form takes over at 20", 3)
     table.insert(CUI.LevelGuides.DRUID, g)
 end
@@ -155,7 +155,7 @@ do
     One(g, "Enrage", 12, nil, "Rage to open a pull")
     Add(g, "Maul", { note = "Main single-target Rage spender" })
     Add(g, "Demoralizing Roar", { note = "Keep it on everything you're tanking" })
-    Add(g, "Primal Bite", { note = "Bear damage and threat: use it when ready" })
+    Talent(g, "Primal Bite", "Bear damage and threat: use it when ready")
     One(g, "Dire Bear Form", 40, nil, "Bear survivability")
     Add(g, "Dash", { to = 1, note = "Escape button" })
     One(g, "Hibernate", 18, 1, "First rank only: crowd control for Beasts and Dragonkin", true)

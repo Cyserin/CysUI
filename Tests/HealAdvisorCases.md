@@ -24,10 +24,13 @@ are filled in once a guildie of that class has confirmed the picks in game.
 Add a row per confirmed character: level, bonus healing, the rank list from Copy report, and the four picks the guildie agrees with.
 
 ## What to ask each guildie for
-1. Equip the gear they normally heal in.
-2. Type /cuiheal. It scans by itself and opens the Heal Test box.
-3. Cast each known rank once on anyone, even themselves at full health (the log records the full amount and the overheal separately). Critical heals do not count; cast that rank again.
-4. When the box says All ranks logged, click Copy report. In the cysui-feedback channel in Discord they type /bug, pick their class under area, and paste the report into text (it comes in parts of up to 1400 characters; Next part shows the next one).
-5. Note their level, talent points in the trees above, and bonus healing.
+The /cuiheal heal log is gone (Forever hides the combat log from addons), so checks use the report only.
+1. Equip the gear they normally heal in and type /cuirank, then Scan.
+2. Swap in or out a piece with healing on it and Scan again: the report then says whether the game's spell text
+   already holds bonus healing (if it does, the advisor stops adding it a second time).
+3. Click Copy report. In the cysui-feedback channel in Discord type /bug, pick their class under area and paste
+   it into text (parts of up to 1400 characters; Next part shows the next one).
+4. Add a few real heals by hand (non-crit numbers from the floating combat text) next to the report's numbers.
 
-The report puts each rank's real heal next to the advisor's number. If they differ by more than about 5%, fix the coefficient or talent math for that spell.
+If a real heal differs from the advisor's number by more than about 5%, fix the coefficient or talent math for that spell.
+Forever extras (Riptide, Holy Shock, Penance, Binding Heal) are listed but never picked, so they need no row here.

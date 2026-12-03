@@ -46,13 +46,19 @@ local SPELLS = {
     ["Chain Heal"]          = { cast = 2.5, levels = { 40, 46, 54 }, chain = true },
     ["Lesser Heal"]         = { cast = { 1.5, 2, 2.5 }, levels = { 1, 4, 10 } },
     ["Heal"]                = { cast = 3, levels = { 16, 22, 28, 34 } },
-    ["Greater Heal"]        = { cast = 3, levels = { 40, 46, 52, 58 } },
+    ["Greater Heal"]        = { cast = 3, levels = { 40, 46, 52, 58, 60 } },
     ["Flash Heal"]          = { cast = 1.5, levels = { 20, 26, 32, 38, 44, 50, 56 } },
     ["Prayer of Healing"]   = { cast = 3, levels = { 30, 40, 50, 60 }, chain = true },
     ["Healing Touch"]       = { cast = { 1.5, 2, 2.5, 3, 3, 3, 3, 3, 3, 3, 3 }, levels = { 1, 8, 14, 20, 26, 32, 38, 44, 50, 56, 60 } },
     ["Regrowth"]            = { cast = 2, levels = { 12, 18, 24, 30, 36, 42, 48, 54, 60 } },
     ["Holy Light"]          = { cast = 2.5, levels = { 1, 6, 14, 22, 30, 38, 46, 54, 60 } },
     ["Flash of Light"]      = { cast = 1.5, levels = { 20, 26, 34, 42, 50, 58 } },
+    -- WoW Forever heals with a cooldown or a twist: listed under "Cooldowns and extras", never picked for a row.
+    -- Rank levels from the Forever Spell Scout guides; the game's own level is used when it gives one.
+    ["Riptide"]             = { cast = 0, levels = { 40, 50, 60 } },
+    ["Holy Shock"]          = { cast = 0, levels = { 40, 48, 56 } },
+    ["Penance"]             = { cast = 2, levels = {} },
+    ["Binding Heal"]        = { cast = 1.5, levels = {} },
 }
 
 -- Spell ID of each rank (the original 1.x IDs, which WoW Forever keeps), used to find ranks the spellbook hides.
@@ -78,20 +84,22 @@ local FAMILY = {
     -- fast = the fast-cast single-target heal
     -- group = group heals (own row); exclude = never used for the four single-target rows
     -- rows = which family a row reads from (default: heavy, general, small = main; emergency = fast)
-    SHAMAN  = { main = { "Healing Wave" }, fast = { "Lesser Healing Wave" }, group = { "Chain Heal" },
+    -- extra = Forever heals shown with their numbers but never picked for a row (cooldowns, two-target heals)
+    SHAMAN  = { main = { "Healing Wave" }, fast = { "Lesser Healing Wave" }, group = { "Chain Heal" }, extra = { "Riptide" },
                 exclude = { "Chain Heal", "Healing Stream Totem" } },
     PRIEST  = { main = { "Lesser Heal", "Heal", "Greater Heal" }, fast = { "Flash Heal" }, group = { "Prayer of Healing" },
+                extra = { "Penance", "Binding Heal" },
                 exclude = { "Renew", "Power Word: Shield", "Prayer of Healing", "Holy Nova" } },
     DRUID   = { main = { "Healing Touch" }, fast = { "Regrowth" }, group = {},
                 exclude = { "Rejuvenation", "Tranquility", "Swiftmend" } }, -- Regrowth counts for its direct heal only
-    PALADIN = { main = { "Holy Light" }, fast = { "Flash of Light" }, group = {},
+    PALADIN = { main = { "Holy Light" }, fast = { "Flash of Light" }, group = {}, extra = { "Holy Shock" },
                 rows = { small = "fast", general = "fast", heavy = "main", emergency = "fast" }, -- to confirm with guild paladins
                 exclude = { "Lay on Hands", "Holy Shock" } },
 }
 local MYFAM = FAMILY[myClass]
--- the spell lists of a class config (not its settings): main, fast, group
+-- the spell lists of a class config (not its settings): main, fast, group, extra
 local function FamLists(f)
-    return { f.main or {}, f.fast or {}, f.group or {} }
+    return { f.main or {}, f.fast or {}, f.group or {}, f.extra or {} }
 end
 local PV -- preview class token while the made-up sample is showing (nil = your real character)
 
@@ -155,8 +163,9 @@ local function TalentText(tab, index)
         local fs = _G["CysHealAdvisorTipTextLeft" .. i]
         local text = fs and fs:GetText()
         if text then
-            if text:find("Next rank") then break end
-            if not text:find("^Rank %d") and not text:find("^Requires") and not text:find("^Click") then
+            local low = text:lower()
+            if low:find("next rank") then break end
+            if not low:find("^rank %d") and not low:find("^requires") and not low:find("^click") then
                 parts[#parts + 1] = text
             end
         end
@@ -251,10 +260,96 @@ local function KnownText(k, rank)
     return string.format("Increases the healing done by %s by %d%%.", what, v)
 end
 
+-- one talent with points: work out what it does and keep it if it touches healing
+local function AddTalent(t, name, rank, maxRank, text)
+    local kind, value, scope, all = Classify(text)
+    local known = KNOWN[name]
+    -- empty tooltip, or a sentence the reader couldn't place: use the known effect instead
+    if known and (text == "" or (kind == "other" and known.kind ~= "other")) then
+        if text == "" then text = KnownText(known, rank) end
+        kind = known.kind
+        value = known.per and known.per * rank or nil
+        scope = {}
+        for _, n in ipairs(known.scope or {}) do scope[n] = true end
+        all = known.scope == nil
+    end
+    if IGNORE[name] then kind, value = "other", nil end
+    local lower = text:lower()
+    local healing = lower:find("heal") or lower:find("mana cost") or lower:find("casting time")
+    if healing or known or name == "Nature's Swiftness" then
+        t.list[#t.list + 1] = { name = name, rank = rank, max = maxRank, text = text, kind = kind, value = value, scope = scope, all = all }
+    end
+end
+
+-- WoW Forever: talents are the game's trait tree (one tree, three groups = the three specs)
+local function TraitText(entryID, rank, spellID)
+    if C_TooltipInfo and C_TooltipInfo.GetTraitEntry then
+        local ok, data = pcall(C_TooltipInfo.GetTraitEntry, entryID, rank)
+        if ok and data and data.lines then
+            local parts = {}
+            for i = 2, #data.lines do
+                local text = data.lines[i].leftText
+                if text and text ~= "" then
+                    local low = text:lower()
+                    if low:find("next rank") then break end
+                    if not low:find("^rank %d") and not low:find("^requires") and not low:find("^click")
+                        and not low:find("^%d+ points? in") then
+                        parts[#parts + 1] = text
+                    end
+                end
+            end
+            if #parts > 0 then return table.concat(parts, " ") end
+        end
+    end
+    local getDesc = C_Spell and C_Spell.GetSpellDescription or GetSpellDescription
+    if spellID and getDesc then
+        local ok, d = pcall(getDesc, spellID)
+        if ok and type(d) == "string" then return (d:gsub("[\r\n]+", " ")) end
+    end
+    return ""
+end
+
+local function ReadTraits(t)
+    local configID = C_ClassTalents.GetActiveConfigID()
+    local ci = configID and C_Traits.GetConfigInfo(configID)
+    local treeID = ci and ci.treeIDs and ci.treeIDs[1]
+    if not treeID then return false end
+    local groupIndex = {}
+    local okG, groups = pcall(C_Traits.GetGroupDisplayInfoByTreeID, treeID)
+    if okG and groups then
+        table.sort(groups, function(x, y) return (x.orderIndex or 0) < (y.orderIndex or 0) end)
+        for i, d in ipairs(groups) do groupIndex[d.groupID] = i; t.points[i] = 0 end
+    end
+    for _, nodeID in ipairs(C_Traits.GetTreeNodes(treeID) or {}) do
+        local info = C_Traits.GetNodeInfo(configID, nodeID)
+        local rank = info and (info.activeRank or info.currentRank or info.ranksPurchased) or 0
+        if rank > 0 then
+            local entryID = (info.activeEntry and info.activeEntry.entryID) or (info.entryIDs and info.entryIDs[1])
+            local e = entryID and C_Traits.GetEntryInfo(configID, entryID)
+            local def = e and e.definitionID and C_Traits.GetDefinitionInfo(e.definitionID)
+            local spellID = def and (def.spellID or def.overriddenSpellID)
+            local name = (def and def.overrideName) or (spellID and C_Spell.GetSpellName(spellID))
+            if name then
+                for _, gid in ipairs(info.groupIDs or {}) do
+                    local i = groupIndex[gid]
+                    if i then t.points[i] = t.points[i] + rank; break end
+                end
+                AddTalent(t, name, rank, info.maxRanks, TraitText(entryID, rank, spellID))
+            end
+        end
+    end
+    return true
+end
+
 local function ReadTalents()
     local t = { list = {}, points = {} }
+    if C_ClassTalents and C_ClassTalents.GetActiveConfigID and C_Traits and C_Traits.GetTreeNodes then
+        local ok, done = pcall(ReadTraits, t)
+        if ok and done then return t end
+        t = { list = {}, points = {} }
+    end
+    -- older talent API (kept as a backup)
     if not (GetNumTalentTabs and GetTalentInfo) then return t end
-    -- the talent tooltips read best once the game's talent window has been loaded
     local loaded = (C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded)
     local load = (C_AddOns and C_AddOns.LoadAddOn) or LoadAddOn
     if loaded and load and not loaded("Blizzard_TalentUI") and not InCombatLockdown() then pcall(load, "Blizzard_TalentUI") end
@@ -267,24 +362,7 @@ local function ReadTalents()
             local ok, name, _, _, _, rank, maxRank = pcall(GetTalentInfo, tab, i)
             if ok and name and rank and rank > 0 then
                 t.points[tab] = t.points[tab] + rank
-                local text = TalentText(tab, i)
-                local kind, value, scope, all = Classify(text)
-                local known = KNOWN[name]
-                -- empty tooltip, or a sentence the reader couldn't place: use the known effect instead
-                if known and (text == "" or (kind == "other" and known.kind ~= "other")) then
-                    if text == "" then text = KnownText(known, rank) end
-                    kind = known.kind
-                    value = known.per and known.per * rank or nil
-                    scope = {}
-                    for _, n in ipairs(known.scope or {}) do scope[n] = true end
-                    all = known.scope == nil
-                end
-                if IGNORE[name] then kind, value = "other", nil end
-                local lower = text:lower()
-                local healing = lower:find("heal") or lower:find("mana cost") or lower:find("casting time")
-                if healing or known or name == "Nature's Swiftness" then
-                    t.list[#t.list + 1] = { name = name, rank = rank, max = maxRank, text = text, kind = kind, value = value, scope = scope, all = all }
-                end
+                AddTalent(t, name, rank, maxRank, TalentText(tab, i))
             end
         end
     end
@@ -297,15 +375,38 @@ local function ParseHeal(id)
     local ok, desc = pcall(getDesc, id)
     if not ok or type(desc) ~= "string" then return nil end
     desc = desc:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub(",", "")
-    local lo, hi = desc:match("(%d+) to (%d+)")
-    if lo and hi then return (tonumber(lo) + tonumber(hi)) / 2 end
+    -- the first "X to Y" range that reads as healing (Holy Shock and Penance list their damage first);
+    -- otherwise the first range at all
+    local first
+    local from = 1
+    while true do
+        local a, b, lo, hi = desc:find("(%d+) to (%d+)", from)
+        if not a then break end
+        local mid = (tonumber(lo) + tonumber(hi)) / 2
+        first = first or mid
+        local before = desc:sub(math.max(1, a - 30), a - 1):lower()
+        local after = desc:sub(b + 1, b + 14):lower()
+        if (after:find("heal") or before:find("heal")) and not after:find("damage") then return mid end
+        from = b + 1
+    end
+    if first then return first end
     local one = desc:match("(%d+)")
     return one and tonumber(one) or nil
 end
 
+-- the cast time the game reports right now (talents included); nil when it gives none
+local function GameCast(id)
+    if C_Spell and C_Spell.GetSpellInfo then
+        local ok, i = pcall(C_Spell.GetSpellInfo, id)
+        if ok and i and i.castTime and i.castTime > 0 then return i.castTime / 1000 end
+    end
+    return nil
+end
+
 local function ManaCost(id)
-    if not GetSpellPowerCost then return nil end
-    local ok, costs = pcall(GetSpellPowerCost, id)
+    local getCost = (C_Spell and C_Spell.GetSpellPowerCost) or GetSpellPowerCost
+    if not getCost then return nil end
+    local ok, costs = pcall(getCost, id)
     if ok and type(costs) == "table" then
         for _, c in ipairs(costs) do
             if c.type == 0 or c.name == "MANA" then return c.cost end
@@ -316,11 +417,43 @@ local function ManaCost(id)
 end
 
 -- The scan: what is frozen until you press Scan again.
+local function BonusHealing()
+    if GetSpellBonusHealing then
+        local ok, v = pcall(GetSpellBonusHealing)
+        if ok and type(v) == "number" then return v end
+    end
+    -- no separate healing stat: use the best spell power the game reports
+    local best = 0
+    if GetSpellBonusDamage then
+        for school = 2, 7 do
+            local ok, v = pcall(GetSpellBonusDamage, school)
+            if ok and type(v) == "number" and v > best then best = v end
+        end
+    end
+    return best
+end
+
+-- Some clients write bonus healing into the spell's own text. Compare two scans with different bonus healing:
+-- if the text numbers moved, the text already holds it (db.descBonus = true) and it must not be added again.
+local function CheckDescBonus(old, new)
+    if not (old and old.desc and new.desc) then return end
+    if math.abs((new.bonus or 0) - (old.bonus or 0)) < 25 then return end
+    local same, moved = 0, 0
+    for id, v in pairs(new.desc) do
+        local o = old.desc[id]
+        if o then
+            if math.abs(o - v) > 1 then moved = moved + 1 else same = same + 1 end
+        end
+    end
+    if moved + same == 0 then return end
+    DB().descBonus = moved > same
+end
+
 local function TakeSnapshot()
     local talents = ReadTalents()
     local snap = {
         time = date and date("%b %d, %H:%M") or "",
-        bonus = GetSpellBonusHealing and GetSpellBonusHealing() or 0,
+        bonus = BonusHealing(),
         int = UnitStat and select(2, UnitStat("player", 4)) or 0,
         spirit = UnitStat and select(2, UnitStat("player", 5)) or 0,
         mana = UnitPowerMax("player", 0) or 0,
@@ -329,6 +462,11 @@ local function TakeSnapshot()
     }
     local okRegen, baseRegen, castRegen = pcall(GetManaRegen)
     if okRegen then snap.regenOut, snap.regenIn = baseRegen, castRegen end
+    snap.desc = {}
+    for _, ranks in pairs(BookRanks()) do
+        for _, id in pairs(ranks) do snap.desc[id] = ParseHeal(id) end
+    end
+    CheckDescBonus(DB().snap[CharKey()], snap)
     DB().snap[CharKey()] = snap
     return snap
 end
@@ -355,7 +493,7 @@ local function PVNumbers(name, rank)
     local sp = SPELLS[name]
     local lv = sp.levels[rank]
     local cast = type(sp.cast) == "table" and (sp.cast[rank] or sp.cast[#sp.cast]) or sp.cast
-    local f = cast / 3
+    local f = math.max(cast, 1.5) / 3
     return (40 + lv * lv * 0.62) * f * (sp.chain and 0.8 or 1), (18 + lv * 6.2) * f * (cast <= 1.5 and 1.6 or 1), lv
 end
 local function PVSnap()
@@ -407,16 +545,18 @@ local function Analyze(snap)
                         if learned < 20 then coef = coef * (1 - (20 - learned) * 0.0375) end
                         coef = coef * math.min(1, (learned + 6) / math.max(level, 1))
                     end
-                    -- talents that change this spell
-                    local effCast, mult = cast, 1
+                    -- talents that change this spell; the game's own cast time already holds the cast-time talents
+                    local gameCast = (not PV) and GameCast(id) or nil
+                    local effCast, mult = gameCast or cast, 1
                     for _, tl in ipairs(snap.talents) do
                         if tl.value and (tl.all or tl.scope[name]) then
-                            if tl.kind == "cast" then effCast = effCast - tl.value
+                            if tl.kind == "cast" and not gameCast then effCast = effCast - tl.value
                             elseif tl.kind == "heal" then mult = mult * (1 + tl.value / 100) end
                         end
                     end
-                    effCast = math.max(1, effCast)
-                    local heal = base and ((base + snap.bonus * coef) * mult) or nil
+                    effCast = (cast == 0 and not gameCast) and 0 or math.max(1, effCast)
+                    local added = (DB().descBonus and not PV) and 0 or snap.bonus * coef
+                    local heal = base and ((base + added) * mult) or nil
                     list[#list + 1] = {
                         spell = name, rank = rank, id = id, heal = heal, cost = cost, cast = effCast,
                         hpm = (heal and cost and cost > 0) and heal / cost or nil,
@@ -615,6 +755,7 @@ local WIDTH, HEIGHT = 640, 580
 
 local function Fmt(n) return n and tostring(math.floor(n + 0.5)) or "?" end
 local function Fmt1(n) return n and string.format("%.1f", n) or "?" end
+local function CastTxt(c) return c == 0 and "instant" or (Fmt1(c) .. "s") end
 local function Gold(s) return "|cFFFFD100" .. s .. "|r" end
 local function Grey(s) return "|cFFB0B0B0" .. s .. "|r" end
 
@@ -744,7 +885,7 @@ local function Refresh(fresh)
         if r then
             Num(COL.heals, y - 2, Fmt(r.heal))
             Num(COL.mana, y - 2, Fmt(r.cost))
-            Num(COL.cast, y - 2, Fmt1(r.cast) .. "s")
+            Num(COL.cast, y - 2, CastTxt(r.cast))
         end
         local why = row.why
         Txt(14, y - 20, Grey(why), T.text, 11, WIDTH - 70)
@@ -764,7 +905,7 @@ local function Refresh(fresh)
     local any = false
     local n = 0
     local order = {}
-    for _, group in ipairs({ MYFAM.main, MYFAM.fast, MYFAM.group }) do
+    for _, group in ipairs(FamLists(MYFAM)) do
         for _, name in ipairs(group) do order[#order + 1] = name end
     end
     for _, name in ipairs(order) do
@@ -775,7 +916,7 @@ local function Refresh(fresh)
             Txt(14, y, r.spell .. "  " .. Grey("Rank " .. r.rank), T.text, 12, 220)
             Num(320, y, Fmt(r.heal))
             Num(380, y, Fmt(r.cost))
-            Num(440, y, Fmt1(r.cast) .. "s")
+            Num(440, y, CastTxt(r.cast))
             Num(515, y, r.hpm and Fmt1(r.hpm) or "?")
             Num(600, y, math.floor(100 * r.keep + 0.5) .. "%")
             y = y - 17
@@ -952,7 +1093,7 @@ function CUI.HealAdvisorPreview(class)
     CUI:ShowWindow(win)
 end
 
--- A plain-text report a tester can copy and paste into a GitHub issue (nothing is sent anywhere).
+-- A plain-text report a tester can paste into the Discord /bug command (nothing is sent anywhere).
 local reportWin
 function CUI.HealAdvisorReport()
     if not FAMILY[myClass] then
@@ -970,6 +1111,8 @@ function CUI.HealAdvisorReport()
     add("Game " .. tostring(version) .. " (" .. tostring(build) .. "), " .. myClass .. ", level " .. UnitLevel("player"))
     local snap = TakeSnapshot()
     add(string.format("Bonus healing %s, Intellect %s, Spirit %s, Mana %s", Fmt(snap.bonus), Fmt(snap.int), Fmt(snap.spirit), Fmt(snap.mana)))
+    local db = DB()
+    add("Spell text already holds bonus healing: " .. (db.descBonus == true and "yes" or db.descBonus == false and "no" or "not known yet (scan, swap in healing gear, scan again)"))
     add("")
     add("Talents with points (kind: what the addon decided):")
     for _, tl in ipairs(snap.talents) do
@@ -979,7 +1122,7 @@ function CUI.HealAdvisorReport()
     add("Ranks (spell, rank, id, learned-level from game, advisor heal, mana cost, heal test, raw description):")
     local spells = Analyze(snap)
     local getDesc = GetSpellDescription or (C_Spell and C_Spell.GetSpellDescription)
-    for _, group in ipairs({ MYFAM.main, MYFAM.fast, MYFAM.group }) do
+    for _, group in ipairs(FamLists(MYFAM)) do
         for _, name in ipairs(group) do
             for _, r in ipairs(spells[name] or {}) do
                 local raw = ""
@@ -1108,13 +1251,26 @@ end
 do
     local pending
     local ev = CreateFrame("Frame")
-    for _, e in ipairs({ "SPELLS_CHANGED", "PLAYER_LEVEL_UP", "TRAINER_CLOSED" }) do pcall(ev.RegisterEvent, ev, e) end
-    ev:SetScript("OnEvent", function()
+    for _, e in ipairs({ "SPELLS_CHANGED", "PLAYER_LEVEL_UP", "TRAINER_CLOSED", "TRAIT_CONFIG_UPDATED",
+                         "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE" }) do pcall(ev.RegisterEvent, ev, e) end
+    local TALENT_EVENTS = { TRAIT_CONFIG_UPDATED = true, ACTIVE_TALENT_GROUP_CHANGED = true, PLAYER_TALENT_UPDATE = true }
+    local talentsMoved
+    ev:SetScript("OnEvent", function(_, event)
+        if TALENT_EVENTS[event] then talentsMoved = true end
         if pending or not MYFAM then return end
         pending = true
         C_Timer.After(3, function()
             pending = false
             if InCombatLockdown and InCombatLockdown() then return end
+            -- talents changed (or a dual-spec swap): read them again, keeping the old advice to compare with
+            if talentsMoved and not PV then
+                talentsMoved = false
+                local old = DB().snap[CharKey()]
+                if old then
+                    local recs = old.recs
+                    pcall(function() TakeSnapshot().recs = recs end)
+                end
+            end
             pcall(CheckChanges)
             if win and win:IsShown() then Refresh(false) end
         end)
@@ -1171,12 +1327,12 @@ CUI:RegisterPage("Heal Advisor", function(page)
 
     W.Notes(page, 4, -240, width, "", {
         { "Preview", "shows the window with a made-up level 40 healer of the class you pick, so you can see the layout without playing that class. The numbers are samples." },
-        { "Copy report", "builds a plain-text list of your ranks, spell IDs, mana costs and talents that you can copy and paste into a GitHub issue if a number looks wrong." },
+        { "Copy report", "builds a plain-text list of your ranks, spell IDs, mana costs and talents. Paste it with /bug in the cysui-feedback channel on Discord if a number looks wrong." },
         { "/cuirank", "opens or closes the window; /cuirank scan takes a new scan." },
         { "Scan", "saves your bonus healing, Intellect, Spirit, mana and healing talents. The advice keeps using that scan, so changing gear does not move it until you press Scan." },
-        { "Talents", "each healing talent you have points in is read from its own tooltip. Cast-time and healing-bonus talents change the numbers; mana-cost talents are already in the game's mana costs; crit and chance talents are listed but not counted." },
+        { "Talents", "each healing talent you have points in is read from its own tooltip in the talent tree. Healing-bonus talents change the numbers; cast times come straight from the game, so cast-time talents are already in them; mana-cost talents are already in the game's mana costs; crit and chance talents are listed but not counted." },
         { "How it picks", "Heavy damage is your biggest heal that is still within 10% of your best heal per mana. General healing is the next size down that is also within 10%, which is faster and wastes less on normal tank damage. Small hits is the smallest rank within 20% of your best that still heals at least a fifth of your heavy heal. Emergency is the biggest rank of your fast heal (like Flash Heal or Lesser Healing Wave); before you learn one, it is the rank that heals the most per second of casting. It never needs a health number, and only spells you know are named." },
         { "Popup", "when you learn a spell or level up and the advice would be different, a small popup shows what changed." },
-        { "Classes", "Shaman, Priest, Druid and Paladin heals. Priest, Druid and Paladin are new and unchecked in game, so tell me if a number looks off." },
+        { "Classes", "Shaman, Priest, Druid and Paladin heals. Forever heals with a cooldown (Riptide, Holy Shock, Penance) and Binding Heal are listed with their numbers but never picked for a row. Priest, Druid and Paladin are still unchecked in game, so send a report if a number looks off." },
     })
 end)

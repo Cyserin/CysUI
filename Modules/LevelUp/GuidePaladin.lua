@@ -16,12 +16,13 @@ CUI.LevelGuides = CUI.LevelGuides or {}
 CUI.LevelGuides.PALADIN = CUI.LevelGuides.PALADIN or {}
 
 -- Rank levels. Most match Classic, which Forever kept. Holy Strike (8 ranks) and Seal of Fury (7 ranks) are
--- Forever spells: their rank counts come from Wowhead, the levels are estimates until the trainer scan fixes them.
+-- Forever spells. All rank levels checked against Wowhead's Forever ability lists (3 Dec 2026); the talent spells'
+-- first rank (Holy Shield, Holy Shock) comes from the talent, so its level here is only a placeholder.
 local RANKS = {
     ["Seal of Righteousness"] = { 1, 10, 18, 26, 34, 42, 50, 58 },
     ["Holy Light"]            = { 1, 6, 14, 22, 30, 38, 46, 54, 60 },
     ["Blessing of Might"]     = { 4, 12, 22, 32, 42, 52, 60 },
-    ["Holy Strike"]           = { 6, 12, 18, 26, 34, 42, 50, 58 },
+    ["Holy Strike"]           = { 6, 12, 20, 28, 36, 44, 52, 60 },
     ["Seal of the Crusader"]  = { 6, 12, 22, 32, 42, 52 },
     ["Hammer of Justice"]     = { 8, 24, 40, 54 },
     ["Seal of Fury"]          = { 10, 18, 26, 34, 42, 50, 58 },
@@ -141,7 +142,7 @@ do
     Add(g, "Hammer of Wrath", { note = "When tanking 0-1 targets" })
     Add(g, "Exorcism", { optional = true, note = "Only against Undead or Demons" })
     Add(g, "Holy Wrath", { optional = true, note = "Only against Undead or Demons" })
-    Talent(g, "Holy Shield", { 40, 50, 60 })
+    Talent(g, "Holy Shield", { 30, 40, 50, 60 })
     Skip(g, 10, "Seal of Righteousness", "Seal of Fury takes over from 10", 2)
     Skip(g, 22, "Seal of Justice", "rarely useful before max level")
     Skip(g, 28, "Shadow Resistance Aura", "rarely useful before max level")
@@ -166,7 +167,7 @@ do
     Add(g, "Seal of Light")
     Add(g, "Blessing of Wisdom", { note = "Mana for you and other casters" })
     Add(g, "Exorcism", { optional = true, note = "Only against Undead or Demons" })
-    Talent(g, "Holy Shock", { 40, 48, 56 })
+    Talent(g, "Holy Shock", { 30, 40, 48, 56 })
     One(g, "Seal of Fury", 10, 1, "Skip to save gold", true)
     One(g, "Righteous Fury", 16, nil, "Skip to save gold", true)
     One(g, "Seal of Justice", 22, nil, "Skip to save gold", true)

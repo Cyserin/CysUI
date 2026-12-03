@@ -20,8 +20,8 @@ local CUI = CysUI
 CUI.LevelGuides = CUI.LevelGuides or {}
 CUI.LevelGuides.HUNTER = CUI.LevelGuides.HUNTER or {}
 
--- Rank levels from Wowhead's Forever table (Classic's match). Estimate (fixed by the trainer scan):
--- Trueshot Aura, which Wowhead lists as "earliest 30".
+-- Rank levels from Wowhead's Forever table (Classic's match). Trueshot Aura: rank 1 from
+-- the talent (~30), trained ranks 2-5 at 32 / 40 / 50 / 60 (Wowhead's Forever ability list, 3 Dec 2026).
 local RANKS = {
     ["Raptor Strike"]      = { 1, 8, 16, 24, 32, 40, 48, 56 },
     ["Serpent Sting"]      = { 4, 10, 18, 26, 34, 42, 50, 58 },
@@ -34,7 +34,7 @@ local RANKS = {
     ["Mongoose Bite"]      = { 16, 30, 44, 58 },
     ["Aimed Shot"]         = { 20, 28, 36, 44, 52, 60 },
     ["Freezing Trap"]      = { 20, 40, 60 },
-    ["Trueshot Aura"]      = { 30, 40, 50, 60 },
+    ["Trueshot Aura"]      = { 30, 32, 40, 50, 60 },
     ["Explosive Trap"]     = { 34, 44, 54 },
     ["Volley"]             = { 40, 50, 58 },
 }
@@ -54,6 +54,13 @@ local function Add(g, spell, opts)
 end
 
 -- one rank only (rank = nil for spells without ranks)
+-- a talent spell: rank 1 comes from the talent, the trainer sells the higher ranks once you have it
+local function Talent(g, spell, note)
+    for rank, level in ipairs(RANKS[spell]) do
+        if rank > 1 then g.spells[#g.spells + 1] = { level = level, spell = spell, rank = rank, talent = true, note = rank == 2 and note or nil } end
+    end
+end
+
 local function One(g, spell, level, rank, note, optional)
     g.spells[#g.spells + 1] = { level = level, spell = spell, rank = rank, note = note, optional = optional }
 end
@@ -87,7 +94,7 @@ local function Shared(g, melee)
     One(g, "Rapid Fire", 26, nil, "Damage cooldown")
     One(g, "Frost Trap", 28, nil, "Slows everything in the area for kiting")
     One(g, "Feign Death", 30, nil, "Drop aggro or escape a fight gone wrong")
-    Add(g, "Trueshot Aura", { note = "Attack power aura (Wowhead: earliest at 30)" })
+    Talent(g, "Trueshot Aura", "Attack power aura (rank 1 is a talent)")
     Add(g, "Explosive Trap", { note = "AoE: run in and drop it on packs (skip it when low on mana)" })
     Add(g, "Volley", { note = "AoE: channel it for its full duration on packs" })
     -- optional: Wowhead says skip these to save gold

@@ -22,8 +22,9 @@ local CUI = CysUI
 CUI.LevelGuides = CUI.LevelGuides or {}
 CUI.LevelGuides.MAGE = CUI.LevelGuides.MAGE or {}
 
--- Rank levels from Wowhead's Forever table. Estimates (fixed by the trainer scan): Remove Lesser Curse
--- (20 on Wowhead, 18 in Classic), Flamestrike (Classic's), the talent spells' first ranks.
+-- Rank levels from Wowhead's Forever table. Checked against Wowhead's Forever ability list (3 Dec 2026),
+-- which gives Pyroblast's trained ranks 2-8 at 24-60. Still estimates: Remove Lesser Curse (20 on Wowhead,
+-- 18 in Classic) and the talent spells' first ranks (placeholders: the talent teaches them).
 local RANKS = {
     ["Fireball"]           = { 1, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60 },
     ["Frost Armor"]        = { 1, 10, 20 },
@@ -39,7 +40,7 @@ local RANKS = {
     ["Blizzard"]           = { 20, 28, 36, 44, 52, 60 },
     ["Arcane Blast"]       = { 20, 30, 40, 50, 60 },
     ["Arcane Wrath"]       = { 25, 36, 48, 60 },
-    ["Pyroblast"]          = { 24, 30, 36, 42, 48, 54 },
+    ["Pyroblast"]          = { 20, 24, 30, 36, 42, 48, 54, 60 },
     ["Frost Blast"]        = { 24, 36, 48 },
     ["Cone of Cold"]       = { 26, 34, 42, 50, 58 },
     ["Ice Armor"]          = { 30, 40, 50, 60 },

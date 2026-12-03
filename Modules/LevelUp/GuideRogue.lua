@@ -8,7 +8,7 @@
 --   Combat: Garrote and Ambush are optional.
 --   Subtlety: Garrote and Ambush are mandatory (Sub respecs into Ambush at 18).
 -- Shank (new on Forever, 24 / 44) is only in the Combat and Subtlety text ("keep it on cooldown"), not in a
--- table. Mutilate higher ranks: rank levels from Forever client data (metabot.gg), rank 1 = the talent.
+-- table. Mutilate: rank 1 = the talent, ranks 2-3 at 50 / 60 (Wowhead's Forever ability list).
 -- Poisons are a secondary skill on Forever (class quest at 20), so they are tips, not trainer spells.
 -- Same fields as GuideShaman.lua:
 --   level    = the level the rank can be trained
@@ -24,8 +24,8 @@ CUI.LevelGuides = CUI.LevelGuides or {}
 CUI.LevelGuides.ROGUE = CUI.LevelGuides.ROGUE or {}
 
 -- Rank levels from Wowhead's Forever tables (the same on all three pages). Shank and Mutilate from Forever
--- client data. Mutilate rank 1 comes from the talent (~30); ranks 2-4 at 40 / 50 / 60 are an estimate of
--- the rank numbers (the trainer scan fixes the levels).
+-- client data. Mutilate has 3 ranks on Wowhead's Forever ability list
+-- (40 / 50 / 60): rank 1 from the talent, ranks 2-3 from the trainer (3 Dec 2026).
 local RANKS = {
     ["Stealth"]         = { 1, 20, 40, 60 },
     ["Sinister Strike"] = { 1, 6, 14, 22, 30, 38, 46, 54 },
@@ -44,7 +44,7 @@ local RANKS = {
     ["Vanish"]          = { 22, 42 },
     ["Shank"]           = { 24, 44 },
     ["Kidney Shot"]     = { 30, 50 },
-    ["Mutilate"]        = { 30, 40, 50, 60 },
+    ["Mutilate"]        = { 40, 50, 60 },
 }
 
 -- every rank (opts.from / opts.to limit the range; the note goes on the first rank listed;

@@ -23,8 +23,8 @@ CUI.LevelGuides.PRIEST = CUI.LevelGuides.PRIEST or {}
 
 -- Rank levels. From Wowhead's Forever pages: Renew, Power Word: Shield, Devouring Plague, Shadow Word: Pain,
 -- Holy Fire, Smite and the Shadow page's top ranks. Everything else is Classic's levels (the trainer scan fixes
--- them). Estimates: Fade's middle ranks (Wowhead has rank 6 at 60), Shadow Word: Death (Forever baseline at 32,
--- rank 4 at 56).
+-- them). Fade and Shadow Word: Death (Forever baseline at 32,
+-- rank 4 at 56) checked against Wowhead's Forever ability list (3 Dec 2026).
 local RANKS = {
     ["Smite"]                 = { 1, 6, 14, 22, 30, 38, 46, 54 },
     ["Lesser Heal"]           = { 1, 4, 10 },
@@ -32,7 +32,7 @@ local RANKS = {
     ["Shadow Word: Pain"]     = { 4, 10, 18, 26, 34, 42, 50, 58 },
     ["Power Word: Shield"]    = { 6, 12, 18, 24, 30, 36, 42, 48, 54, 60 },
     ["Renew"]                 = { 8, 14, 20, 26, 32, 38, 44, 50, 56, 60 },
-    ["Fade"]                  = { 8, 16, 24, 32, 40, 60 },
+    ["Fade"]                  = { 8, 20, 30, 40, 50, 60 },
     ["Mind Blast"]            = { 10, 16, 22, 28, 34, 40, 46, 52, 58 },
     ["Resurrection"]          = { 10, 22, 34, 46, 58 },
     ["Inner Fire"]            = { 12, 20, 30, 40, 50, 60 },
