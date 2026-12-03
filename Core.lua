@@ -516,9 +516,16 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.49",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.50",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.50", date = "2026-12-03",
+              improved = {
+                  "Character window: the item level of every piece you wear now shows beside its slot, in the item's quality color, with the enchant check right under it.",
+                  "Character window: your average item level now shows as a big gold number at the left of the level band. Hover it for equipped vs. the best gear in your bags.",
+                  "Character window: the enchant text sits on one line now, so long enchant names no longer run into the next slot. Hover the item for the full name.",
+              },
+            },
             { version = "0.58.49", date = "2026-12-03",
               improved = {
                   "Flight Timer: a new look. A small card with your mount icon, Start > Destination, the time left in big gold numbers and a slim line that fills as you fly. Under the line: the zone you left, the zone you are heading to and the time you land.",

@@ -2207,14 +2207,24 @@ local function QuestColors()
     end
 end
 
--- Character window: enchant check on every slot that can be enchanted on Forever (head, neck, shoulders,
--- back, chest, wrists, hands, legs, feet, main hand, and the off hand only when it holds a shield or a weapon).
--- Enchanted: the enchant's name in green; missing: "No enchant" in dim red; empty slot: nothing.
-local ENCHANT_SLOTS = {
-    { "CharacterHeadSlot", 1, "LEFT" }, { "CharacterNeckSlot", 2, "LEFT" }, { "CharacterShoulderSlot", 3, "LEFT" },
-    { "CharacterBackSlot", 15, "LEFT" }, { "CharacterChestSlot", 5, "LEFT" }, { "CharacterWristSlot", 9, "LEFT" },
-    { "CharacterHandsSlot", 10, "RIGHT" }, { "CharacterLegsSlot", 7, "RIGHT" }, { "CharacterFeetSlot", 8, "RIGHT" },
-    { "CharacterMainHandSlot", 16, "RIGHT" }, { "CharacterSecondaryHandSlot", 17, "TOP", offhand = true },
+-- Character window: item level beside every gear slot (in the item's quality color) with the enchant check
+-- under it, and a big average item level at the top of the stats. Two switches: `slotilvl` (item levels)
+-- and `enchants` (enchant check on head, neck, shoulders, back, chest, wrists, hands, legs, feet, main hand,
+-- and the off hand only when it holds a shield or a weapon). Enchanted: the enchant's name in green;
+-- missing: "No enchant" in dim red; empty slot: nothing. Our own font strings only; Blizzard's frames are
+-- only faded or given a font, never moved.
+-- side: L = left column (text to its right), R = right column and main hand (text to its left),
+-- DOWN = off hand and ranged (text under it). shirt, tabard and ammo get nothing.
+local INFO_SLOTS = {
+    { "CharacterHeadSlot", 1, "L", ench = true }, { "CharacterNeckSlot", 2, "L", ench = true },
+    { "CharacterShoulderSlot", 3, "L", ench = true }, { "CharacterBackSlot", 15, "L", ench = true },
+    { "CharacterChestSlot", 5, "L", ench = true }, { "CharacterWristSlot", 9, "L", ench = true },
+    { "CharacterHandsSlot", 10, "R", ench = true }, { "CharacterWaistSlot", 6, "R" },
+    { "CharacterLegsSlot", 7, "R", ench = true }, { "CharacterFeetSlot", 8, "R", ench = true },
+    { "CharacterFinger0Slot", 11, "R" }, { "CharacterFinger1Slot", 12, "R" },
+    { "CharacterTrinket0Slot", 13, "R" }, { "CharacterTrinket1Slot", 14, "R" },
+    { "CharacterMainHandSlot", 16, "R", ench = true }, { "CharacterSecondaryHandSlot", 17, "DOWN", ench = true, offhand = true },
+    { "CharacterRangedSlot", 18, "DOWN" },
 }
 -- the off hand only counts when it is a shield or a weapon (not a held-in-off-hand item)
 local OFFHAND_TAKES = {
@@ -2227,7 +2237,6 @@ local function EquipLoc(link)
     local ok, _, _, _, loc = pcall(get, link)
     if ok then return loc end
 end
-local enchantText = setmetatable({}, { __mode = "k" })
 local function EnchantName(slot)
     if not (C_TooltipInfo and C_TooltipInfo.GetInventoryItem and Enum and Enum.TooltipDataLineType) then return nil end
     local ok, data = pcall(C_TooltipInfo.GetInventoryItem, "player", slot)
@@ -2239,51 +2248,170 @@ local function EnchantName(slot)
         end
     end
 end
-local function UpdateEnchants()
-    for _, s in ipairs(ENCHANT_SLOTS) do
-        local btn = _G[s[1]]
-        if btn then
-            local fs = enchantText[btn]
-            if not fs then
-                fs = btn:CreateFontString(nil, "OVERLAY")
-                fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(10), "OUTLINE")
-                if s[3] == "LEFT" then
-                    fs:SetPoint("LEFT", btn, "RIGHT", 4, 0); fs:SetJustifyH("LEFT")
-                elseif s[3] == "TOP" then
-                    fs:SetPoint("BOTTOM", btn, "TOP", 0, 3); fs:SetJustifyH("CENTER")
-                else
-                    fs:SetPoint("RIGHT", btn, "LEFT", -4, 0); fs:SetJustifyH("RIGHT")
-                end
-                fs:SetWidth(100); fs:SetWordWrap(true) -- long names wrap onto a second line
-                if fs.SetMaxLines then fs:SetMaxLines(2) end
-                enchantText[btn] = fs
-            end
-            local link = GetInventoryItemLink("player", s[2])
-            if link and s.offhand and not OFFHAND_TAKES[EquipLoc(link) or ""] then link = nil end
-            if not link then
-                fs:SetText("")
-            else
-                local enchant = tonumber(link:match("item:%d+:(%d*)") or "") or 0
-                if enchant > 0 then
-                    fs:SetText(EnchantName(s[2]) or "Enchanted")
-                    fs:SetTextColor(0.45, 0.85, 0.45)
-                else
-                    fs:SetText("No enchant")
-                    fs:SetTextColor(0.75, 0.35, 0.32)
-                end
-            end
+local function SlotItemLevel(link)
+    local get = (C_Item and C_Item.GetDetailedItemLevelInfo) or GetDetailedItemLevelInfo
+    local ok, lvl = false, nil
+    if get then ok, lvl = pcall(get, link) end
+    if not (ok and type(lvl) == "number") then
+        local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+        if info then
+            local okI, _, _, _, l = pcall(info, link)
+            if okI then lvl = l end
         end
     end
+    return type(lvl) == "number" and lvl or nil
 end
-local function SkinEnchants()
-    if not CharacterFrame then return end
+
+local slotInfo = { ilvl = false, ench = false } -- which switches are on
+local slotText = {} -- [slot name] = { il = FontString, en = FontString, mode = "..." }
+local function SlotStrings(s, btn)
+    local t = slotText[s[1]]
+    if t then return t end
+    t = {}
+    t.il = btn:CreateFontString(nil, "OVERLAY")
+    t.il:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "OUTLINE")
+    t.en = btn:CreateFontString(nil, "OVERLAY")
+    t.en:SetFont(CysUICompat.Font(), CysUICompat.FontSize(10), "OUTLINE")
+    t.en:SetWordWrap(false) -- one line; long names end in "..." (the full name is on the item's tooltip)
+    if s[3] == "DOWN" then
+        t.en:SetWidth(110); t.en:SetJustifyH("CENTER"); t.il:SetJustifyH("CENTER")
+    else
+        t.en:SetWidth(112)
+        local j = s[3] == "L" and "LEFT" or "RIGHT"
+        t.il:SetJustifyH(j); t.en:SetJustifyH(j)
+    end
+    slotText[s[1]] = t
+    return t
+end
+-- stacked (item level on top, enchant under it) when both show; one alone sits level with the slot
+local function PlaceSlot(s, btn, t, hasIl, hasEn)
+    local mode = (hasIl and "i" or "") .. (hasEn and "e" or "")
+    if t.mode == mode then return end
+    t.mode = mode
+    t.il:ClearAllPoints(); t.en:ClearAllPoints()
+    if s[3] == "DOWN" then
+        t.il:SetPoint("TOP", btn, "BOTTOM", 0, -3)
+        if hasIl then t.en:SetPoint("TOP", t.il, "BOTTOM", 0, -1) else t.en:SetPoint("TOP", btn, "BOTTOM", 0, -3) end
+        return
+    end
+    local p, rp, x = "LEFT", "RIGHT", 6
+    if s[3] == "R" then p, rp, x = "RIGHT", "LEFT", -6 end
+    if hasIl and hasEn then
+        t.il:SetPoint("TOP" .. p, btn, "TOP" .. rp, x, -3)
+        t.en:SetPoint("TOP" .. p, t.il, "BOTTOM" .. p, 0, -2)
+    else
+        t.il:SetPoint(p, btn, rp, x, 0)
+        t.en:SetPoint(p, btn, rp, x, 0)
+    end
+end
+local slotRetry = false
+local function UpdateSlotInfo()
+    local missing = false
+    for _, s in ipairs(INFO_SLOTS) do
+        local btn = _G[s[1]]
+        if btn then
+            local t = SlotStrings(s, btn)
+            local link = GetInventoryItemLink("player", s[2])
+            local ilText, enText, enGood
+            if link and slotInfo.ilvl then
+                local lvl = SlotItemLevel(link)
+                if lvl and lvl > 1 then
+                    ilText = tostring(floor(lvl + 0.5))
+                    local q = GetInventoryItemQuality and GetInventoryItemQuality("player", s[2])
+                    local c = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+                    if c then t.il:SetTextColor(c.r, c.g, c.b) else t.il:SetTextColor(T.text[1], T.text[2], T.text[3]) end
+                elseif not lvl then
+                    missing = true -- item data not cached yet: try again shortly
+                end
+            end
+            if link and slotInfo.ench and s.ench and not (s.offhand and not OFFHAND_TAKES[EquipLoc(link) or ""]) then
+                local enchant = tonumber(link:match("item:%d+:(%d*)") or "") or 0
+                if enchant > 0 then enText, enGood = EnchantName(s[2]) or "Enchanted", true else enText = "No enchant" end
+            end
+            t.il:SetText(ilText or "")
+            t.en:SetText(enText or "")
+            if enText then
+                if enGood then t.en:SetTextColor(0.45, 0.85, 0.45) else t.en:SetTextColor(0.75, 0.35, 0.32) end
+            end
+            PlaceSlot(s, btn, t, ilText ~= nil, enText ~= nil)
+        end
+    end
+    if missing and not slotRetry and C_Timer and C_Timer.After then
+        slotRetry = true
+        C_Timer.After(0.5, function()
+            slotRetry = false
+            if CharacterFrame and CharacterFrame:IsShown() then Safe(UpdateSlotInfo) end
+        end)
+    end
+end
+
+-- the average item level, big and gold at the left end of the "Level 60 Warrior" band (Forever's stats are a
+-- scrolling list with no item level row, so it gets its own spot). Hover: equipped vs. best in your bags.
+local avgText
+local function UpdateAvgItemLevel()
+    if not avgText or not GetAverageItemLevel then return end
+    local ok, overall, equipped = pcall(GetAverageItemLevel)
+    if not ok or type(equipped) ~= "number" or equipped < 1 then avgText.num:SetText(""); avgText.lbl:SetText(""); return end
+    avgText.num:SetText(tostring(floor(equipped)))
+    avgText.lbl:SetText("item level")
+    avgText.overall, avgText.equipped = overall, equipped
+end
+local function SkinAvgItemLevel()
+    local pd = Get("PaperDollFrame")
+    local host = pd and pd.TopBackgroundStripHost
+    if avgText or not host then return end
+    local f = Own(CreateFrame("Frame", nil, host))
+    f:SetFrameLevel(host:GetFrameLevel() + 5)
+    f:SetPoint("LEFT", host, "LEFT", 14, -1)
+    f:SetSize(90, 26)
+    local num = f:CreateFontString(nil, "OVERLAY")
+    num:SetFont(CysUICompat.Font(), CysUICompat.FontSize(20), "OUTLINE")
+    num:SetPoint("LEFT", f, "LEFT", 0, 0)
+    num:SetTextColor(T.glow[1], T.glow[2], T.glow[3])
+    local lbl = f:CreateFontString(nil, "OVERLAY")
+    lbl:SetFont(CysUICompat.Font(), CysUICompat.FontSize(10), "OUTLINE")
+    lbl:SetPoint("BOTTOMLEFT", num, "BOTTOMRIGHT", 4, 2)
+    lbl:SetTextColor(T.text[1], T.text[2], T.text[3])
+    avgText = { frame = f, num = num, lbl = lbl }
+    f:SetScript("OnEnter", function(self)
+        if not avgText.equipped then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+        GameTooltip:AddLine("Average item level", T.glow[1], T.glow[2], T.glow[3])
+        GameTooltip:AddDoubleLine("Equipped", tostring(floor(avgText.equipped)), 1, 1, 1, 1, 1, 1)
+        GameTooltip:AddDoubleLine("Best in your bags", tostring(floor(avgText.overall or 0)), 1, 1, 1, 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    f:SetScript("OnLeave", function() GameTooltip:Hide() end)
     local ev = CreateFrame("Frame")
+    ev:RegisterEvent("PLAYER_AVG_ITEM_LEVEL_UPDATE")
     ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
-    ev:RegisterUnitEvent("UNIT_INVENTORY_CHANGED", "player")
-    ev:SetScript("OnEvent", function() if CharacterFrame:IsShown() then Safe(UpdateEnchants) end end)
-    CharacterFrame:HookScript("OnShow", function() Safe(UpdateEnchants) end)
-    Safe(UpdateEnchants)
+    ev:SetScript("OnEvent", function() if CharacterFrame and CharacterFrame:IsShown() then Safe(UpdateAvgItemLevel) end end)
+    -- the pet tab swaps the band to the pet's level: hide ours there
+    if PetPaperDollFrame and PetPaperDollFrame.HookScript then
+        PetPaperDollFrame:HookScript("OnShow", function() f:Hide() end)
+        PetPaperDollFrame:HookScript("OnHide", function() f:Show() end)
+    end
 end
+
+local slotInfoSetup = false
+local function SetupSlotInfo()
+    if not CharacterFrame then return end
+    if not slotInfoSetup then
+        slotInfoSetup = true
+        local ev = CreateFrame("Frame")
+        ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+        ev:RegisterUnitEvent("UNIT_INVENTORY_CHANGED", "player")
+        ev:SetScript("OnEvent", function() if CharacterFrame:IsShown() then Safe(UpdateSlotInfo) end end)
+        CharacterFrame:HookScript("OnShow", function()
+            Safe(UpdateSlotInfo)
+            if slotInfo.ilvl then Safe(SkinAvgItemLevel); Safe(UpdateAvgItemLevel) end
+        end)
+    end
+    if slotInfo.ilvl then Safe(SkinAvgItemLevel); Safe(UpdateAvgItemLevel) end
+    Safe(UpdateSlotInfo)
+end
+local function SkinEnchants() slotInfo.ench = true; SetupSlotInfo() end
+local function SkinSlotItemLevels() slotInfo.ilvl = true; SetupSlotInfo() end
 
 local function SkinWorldMap()
     local f = Get("WorldMapFrame")
@@ -3917,6 +4045,7 @@ Skins.list = {
     { key = "objtracker", label = "Quest tracker: soft dark background", apply = SkinObjectiveTracker },
     { key = "options",   label = "Game options and key bindings", apply = SkinOptions },
     { key = "chatconfig", label = "Chat settings window", apply = SkinChatConfig },
+    { key = "slotilvl",  label = "Character window: item levels and big average item level", apply = SkinSlotItemLevels },
     { key = "enchants",  label = "Character window: enchant check on every enchantable slot", apply = SkinEnchants },
     { key = "smallwin",  label = "Small windows (stack split, ready check, color picker, breath bar)", apply = SkinSmallWindows },
     { key = "extras",    label = "Pet stable, tabard and charters", apply = SkinExtras },
