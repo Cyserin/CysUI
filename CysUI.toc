@@ -67,6 +67,7 @@ Modules\LevelUp\GuideDruid.lua
 Modules\LevelUp\GuideHunter.lua
 Modules\LevelUp\GuideMage.lua
 Modules\LevelUp\GuidePriest.lua
+Modules\LevelUp\GuideRogue.lua
 Modules\LevelUp\CysLevelUp.lua
 Modules\LevelUp\CysRanks.lua
 Modules\Talents\CysTalentPlan.lua
