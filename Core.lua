@@ -516,9 +516,15 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.41",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.47",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.47", date = "2026-12-03",
+              improved = {
+                  "Flight Timer: a route you haven't flown yet now counts down from an estimate instead of starting at 0. It uses the same trip flown the other way, or two routes you've flown that meet at a stop.",
+                  "Flight Timer: estimates show with a ~ (like ~1:41). If the flight runs longer, the extra time counts up (+0:12). The real time is saved when you land, so the next flight on that route is exact.",
+              },
+            },
             { version = "0.58.41", date = "2026-12-01",
               added = {
                   "Inspect window skin: the new Forever Inspect window gets the Cys look, matching your Character window. Flat panel, square side tabs (Character, PvP, Guild), and gear slot edges colored by item quality.",
