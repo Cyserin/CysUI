@@ -144,7 +144,9 @@ local function Evaluate(guide, level)
     local known = KnownSpells()
     local rows = TrainerLevels()
     local buy, later = {}, {}
+    local faction = UnitFactionGroup("player")
     for _, e in ipairs(guide.spells) do
+      if not e.faction or e.faction == faction then
         local row = rows[e.spell .. ":" .. (e.rank or 0)]
         local real = type(row) == "table" and tonumber(row.l)
         e.real = (real and real > 0 and real ~= e.level) and real or nil
@@ -154,6 +156,7 @@ local function Evaluate(guide, level)
         if not have then
             if EffLevel(e) <= level then buy[#buy + 1] = e else later[#later + 1] = e end
         end
+      end
     end
     -- the trainer only teaches a rank once you know the one before it, so every rank you're missing below
     -- one you should buy is listed too (a rank the guide skipped earlier comes back here when it's needed)
@@ -766,7 +769,7 @@ CUI:RegisterModule({
     key = "levelup",
     name = "Level-Up Spells",
     addon = "CysUI",
-    desc = "When you level up or open your trainer, a small box lists the spells worth buying now (hover one for why; skipped ranks stay on the list). Guides for Shaman, Paladin, Druid and Hunter so far; more classes are coming.",
+    desc = "When you level up or open your trainer, a small box lists the spells worth buying now (hover one for why; skipped ranks stay on the list). Guides for Shaman, Paladin, Druid, Hunter, Mage and Priest so far; more classes are coming.",
     onEnable = Enable,
     open = function() CUI:OpenConfig("Level-Up Spells") end,
 })
