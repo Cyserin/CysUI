@@ -153,7 +153,13 @@ local function Tick(_, elapsed)
             return
         end
         if flight.known and not flight.early then
-            timer:SetText(Clock(flight.known - flown))
+            local left = flight.known - flown
+            if flight.est then
+                -- an estimate: marked with ~, and if it runs out early, count the extra time up
+                timer:SetText(left >= 0 and ("~" .. Clock(left)) or ("+" .. Clock(-left)))
+            else
+                timer:SetText(Clock(left))
+            end
         else
             timer:SetText(Clock(flown))
         end
@@ -165,8 +171,36 @@ local function Tick(_, elapsed)
     end
 end
 
+-- How long a route takes: the exact route if you have flown it; otherwise an estimate from the trip
+-- the other way, or from two legs you have flown that meet at a stop (either direction each).
+-- Returns seconds and true when it is only an estimate. Whatever the flight really takes is saved on landing.
+local function Leg(a, b)
+    return db.times[a .. ">" .. b] or db.times[b .. ">" .. a]
+end
+local function Lookup(src, dst)
+    local exact = db.times[src .. ">" .. dst]
+    if exact then return exact, false end
+    local back = db.times[dst .. ">" .. src]
+    if back then return back, true end
+    local best
+    local seen = {}
+    for key in pairs(db.times) do
+        local a, b = key:match("^(.-)>(.+)$")
+        for _, mid in ipairs({ a, b }) do
+            if mid and mid ~= src and mid ~= dst and not seen[mid] then
+                seen[mid] = true
+                local l1, l2 = Leg(src, mid), Leg(mid, dst)
+                if l1 and l2 and (not best or l1 + l2 < best) then best = l1 + l2 end
+            end
+        end
+    end
+    if best then return best, true end
+    return nil, false
+end
+
 local function Start(src, dst, opts)
-    flight = { src = src, dst = dst, start = GetTime(), known = db.times[src .. ">" .. dst] }
+    local known, est = Lookup(src, dst)
+    flight = { src = src, dst = dst, start = GetTime(), known = known, est = est }
     for k, v in pairs(opts or {}) do flight[k] = v end
     acc = 1
     Paint()
@@ -252,6 +286,7 @@ CUI:RegisterPage("Flight Timer", function(page)
     W.Notes(page, 4, -136, width, "", {
         "Shows only while you are on a flight path. Move it in Layout mode (Flight Timer).",
         "The game does not tell addons how long a flight takes, so each route is timed the first time you fly it: that flight shows the time flown so far, and every flight after it counts down.",
+        "A route you have not flown yet counts down from an estimate (marked ~): the same trip the other way, or two legs you have flown that meet at a stop. Its real time is saved when you land.",
         "Times are shared by all your characters. A flight you cut short with Request Stop is not saved.",
     })
 end, function() end)

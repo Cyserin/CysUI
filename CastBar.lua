@@ -46,18 +46,38 @@ end
 --------------------------------------------------------------------------------
 -- Reading a cast
 --------------------------------------------------------------------------------
--- name, icon, start, end (seconds), isChannel
+-- name, icon, start, end (seconds), isChannel, spellID
 -- WoW Forever: other units' casts are locked (your own and your pet's are not); a locked cast counts as none
 local Secret = CysUICompat.Secret
 local function Locked(name, startMS, endMS) return Secret(name) or Secret(startMS) or Secret(endMS) end
 local function CastInfo(unit)
     if not UnitExists(unit) then return end
-    local name, _, texture, startMS, endMS = UnitCastingInfo(unit)
+    local name, _, texture, startMS, endMS, _, _, _, spellID = UnitCastingInfo(unit)
     if Locked(name, startMS, endMS) then return end
-    if name and startMS and endMS then return name, texture, startMS / 1000, endMS / 1000, false end
-    name, _, texture, startMS, endMS = UnitChannelInfo(unit)
+    if name and startMS and endMS then return name, texture, startMS / 1000, endMS / 1000, false, spellID end
+    local cid
+    name, _, texture, startMS, endMS, _, _, cid = UnitChannelInfo(unit)
     if Locked(name, startMS, endMS) then return end
-    if name and startMS and endMS then return name, texture, startMS / 1000, endMS / 1000, true end
+    if name and startMS and endMS then return name, texture, startMS / 1000, endMS / 1000, true, cid end
+end
+
+-- "Rank 7" for the spell being cast, or nil (no ranks, unknown, or a locked cast)
+local RANK_HEX = "|cFFA8A196"
+local function RankText(spellID)
+    if type(spellID) ~= "number" or spellID <= 0 or Secret(spellID) then return end
+    local sub = C_Spell and C_Spell.GetSpellSubtext and C_Spell.GetSpellSubtext(spellID)
+    if (not sub or sub == "") and GetSpellSubtext then sub = GetSpellSubtext(spellID) end
+    if type(sub) ~= "string" or Secret(sub) then return end
+    local n = sub:match("(%d+)")
+    if not n then return end -- "Racial", "Passive"... nothing worth showing
+    return "Rank " .. n
+end
+
+local function NameWithRank(name, spellID)
+    if DB().rank == false then return name end
+    local r = RankText(spellID)
+    if not r then return name end
+    return name .. "  " .. RANK_HEX .. r .. "|r"
 end
 
 --------------------------------------------------------------------------------
@@ -125,7 +145,7 @@ local function LockedOnUpdate(f)
 end
 
 local function Refresh(f)
-    local name, texture, startT, endT, channel = CastInfo(f.unit)
+    local name, texture, startT, endT, channel, spellID = CastInfo(f.unit)
     if not name then
         local kind, lname, ltex, dur = CysUICompat.LockedCast(f.unit)
         if kind then
@@ -150,7 +170,7 @@ local function Refresh(f)
     local c = channel and COLOR_CHANNEL or COLOR_CAST
     f.bar:SetStatusBarColor(c[1], c[2], c[3])
     f.icon:SetTexture(texture)
-    f.text:SetText(name)
+    f.text:SetText(NameWithRank(name, spellID))
     f:Show()
     f:SetScript("OnUpdate", OnUpdate)
     OnUpdate(f)
@@ -313,19 +333,22 @@ CUI:RegisterPage("Cast Bar", function(page)
     end
     Check("Show the spell icon", "icon", -34, true)
     Check("Show the time left", "time", -60, true)
+    if db.rank == nil then db.rank = true end
+    Check("Show the spell rank (Flash Heal  Rank 7)", "rank", -86, true)
     if db.kick == nil then db.kick = true end
-    Check("Color the target's cast by your interrupt", "kick", -86, true)
+    Check("Color the target's cast by your interrupt", "kick", -112, true)
     W.Checkbox(page, "Join the target's cast bar to the bottom of the target frame", function() return db.joinTarget end,
-        function(on) db.joinTarget = on and true or false; CB.ApplyJoin() end):SetPoint("TOPLEFT", 4, -112)
+        function(on) db.joinTarget = on and true or false; CB.ApplyJoin() end):SetPoint("TOPLEFT", 4, -138)
     W.Checkbox(page, "Join your cast bar to the bottom of the player frame", function() return db.joinPlayer end,
-        function(on) db.joinPlayer = on and true or false; CB.ApplyJoin() end):SetPoint("TOPLEFT", 4, -138)
+        function(on) db.joinPlayer = on and true or false; CB.ApplyJoin() end):SetPoint("TOPLEFT", 4, -164)
 
-    W.Header(page, "Which bars (needs a /reload)", width):SetPoint("TOPLEFT", 0, -180)
-    Check("Your cast bar", "player", -210)
-    Check("Target cast bar", "target", -236)
+    W.Header(page, "Which bars (needs a /reload)", width):SetPoint("TOPLEFT", 0, -206)
+    Check("Your cast bar", "player", -236)
+    Check("Target cast bar", "target", -262)
 
 
-    local note = W.Notes(page, 4, -316, width, "", {
+    local note = W.Notes(page, 4, -342, width, "", {
+            { "Spell rank", "shown after the spell name on your own casts. The target's rank only shows when the game tells addons which spell it is; on WoW Forever other players' casts are locked, so their bar shows the name alone." },
             { "Joined to the player / target frame", "the bar sits flush under Cys's player or target frame at the same width and follows it wherever you move it. Its own box in layout mode then only sets the height. Changed in combat, it applies when the fight ends." },
             { "Your interrupt", "the target's cast is grey while your interrupt is on cooldown, with a white tick where it comes ready, and green once you can use it. Works for every class with an interrupt; nameplates have the same switch on their page." },
             "Blizzard's cast bar is hidden for any bar you turn on.",

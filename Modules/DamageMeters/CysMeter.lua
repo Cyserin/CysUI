@@ -45,27 +45,75 @@ local MAX_WINDOWS = 5
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 local HEAD = 18
 local FOOT = 16 -- the group total line at the bottom
+local COLH = 14 -- the column names strip of an Overview (all-in-one) window
 local function FootH() return db.footer and FOOT or 0 end
-local function WinH(rows) return HEAD + rows * (db.rowH + 1) + 2 + FootH() end
+local function ColH(win) return (win and win.cfg and win.cfg.mode == "aio") and COLH or 0 end
+local function WinH(rows, win) return HEAD + ColH(win) + rows * (db.rowH + 1) + 2 + FootH() end
 local DT, ST = Enum.DamageMeterType, Enum.DamageMeterSessionType or {}
 local MODES = {}
 for _, m in ipairs({
-    { key = "damage",     label = "Damage",             type = DT.DamageDone,       per = true },
-    { key = "dps",        label = "DPS",                type = DT.Dps,              per = true, first = true },
-    { key = "healing",    label = "Healing",            type = DT.HealingDone,      per = true },
-    { key = "hps",        label = "HPS",                type = DT.Hps,              per = true, first = true },
-    { key = "taken",      label = "Damage taken",       type = DT.DamageTaken },
-    { key = "avoidable",  label = "Avoidable damage taken", type = DT.AvoidableDamageTaken },
-    { key = "absorbs",    label = "Absorbs",            type = DT.Absorbs },
-    { key = "interrupts", label = "Interrupts",         type = DT.Interrupts },
-    { key = "dispels",    label = "Dispels",            type = DT.Dispels },
-    { key = "enemy",      label = "Enemy damage taken", type = DT.EnemyDamageTaken },
+    -- group = the heading it sits under in the mode menu; tag = a small note on the right of its line
+    { key = "damage",     label = "Damage",             type = DT.DamageDone,       per = true, group = "Damage" },
+    { key = "dps",        label = "DPS",                type = DT.Dps,              per = true, first = true, group = "Damage" },
+    { key = "taken",      label = "Damage taken",       type = DT.DamageTaken,      group = "Damage" },
+    { key = "avoidable",  label = "Avoidable damage taken", type = DT.AvoidableDamageTaken, group = "Damage" },
+    { key = "enemy",      label = "Enemy damage taken", type = DT.EnemyDamageTaken, group = "Damage" },
+    { key = "healing",    label = "Healing",            type = DT.HealingDone,      per = true, group = "Healing" },
+    { key = "hps",        label = "HPS",                type = DT.Hps,              per = true, first = true, group = "Healing" },
+    { key = "absorbs",    label = "Absorbs",            type = DT.Absorbs,          group = "Healing" },
+    { key = "interrupts", label = "Interrupts",         type = DT.Interrupts,       group = "Utility" },
+    { key = "dispels",    label = "Dispels",            type = DT.Dispels,          group = "Utility" },
+    { key = "deaths",     label = "Deaths",             type = DT.Deaths,           group = "Utility", tag = "new" },
 }) do
     if m.type ~= nil then MODES[#MODES + 1] = m end
 end
+local MODE_GROUPS = { "Damage", "Healing", "Utility" }
+local function ModeByKey(key)
+    for _, m in ipairs(MODES) do if m.key == key then return m end end
+    return nil
+end
+
+-- Overview (all-in-one) window: one row per player, several columns side by side (DPS, damage, HPS, interrupts,
+-- deaths...). Each column reads its own list from the game. src = which list (a mode key), field = what to show.
+local COLS = {}
+for _, c in ipairs({
+    { key = "dps",     label = "DPS",    name = "DPS",          mode = "dps",        src = "damage",     field = "per",   w = 44 },
+    { key = "damage",  label = "Damage", name = "Damage",       mode = "damage",     src = "damage",     field = "total", w = 46, color = { 0.85, 0.85, 0.85 } },
+    { key = "hps",     label = "HPS",    name = "HPS",          mode = "hps",        src = "healing",    field = "per",   w = 40, color = { 0.62, 0.89, 0.68 } },
+    { key = "healing", label = "Heal",   name = "Healing",      mode = "healing",    src = "healing",    field = "total", w = 46, color = { 0.62, 0.89, 0.68 } },
+    { key = "absorbs", label = "Absorb", name = "Absorbs",      mode = "absorbs",    src = "absorbs",    field = "total", w = 44, color = { 0.62, 0.89, 0.68 } },
+    { key = "taken",   label = "Taken",  name = "Damage taken", mode = "taken",      src = "taken",      field = "total", w = 46 },
+    { key = "ints",    label = "Ints",   name = "Interrupts",   mode = "interrupts", src = "interrupts", field = "total", w = 30 },
+    { key = "dispels", label = "Disp",   name = "Dispels",      mode = "dispels",    src = "dispels",    field = "total", w = 30 },
+    { key = "deaths",  label = "Deaths", name = "Deaths",       mode = "deaths",     src = "deaths",     field = "count", w = 38 },
+}) do
+    if ModeByKey(c.mode) and ModeByKey(c.src) then COLS[#COLS + 1] = c end
+end
+local AIO_DEFAULT = { dps = true, damage = true, hps = true, ints = true, deaths = true }
+local AIO_W, AIO_MAXCOLS = 340, 6
+local function AioCols(win) -- the columns this window shows, in the fixed order above
+    local cfg = win.cfg
+    if type(cfg.cols) ~= "table" then
+        cfg.cols = {}
+        for k in pairs(AIO_DEFAULT) do cfg.cols[k] = true end
+    end
+    local list = {}
+    for _, c in ipairs(COLS) do if cfg.cols[c.key] then list[#list + 1] = c end end
+    if #list == 0 and COLS[1] then list[1] = COLS[1] end
+    return list
+end
+-- the column the rows are ordered and barred by: the first one that isn't Deaths
+local function AioPrimary(win)
+    for _, c in ipairs(AioCols(win)) do if c.src ~= "deaths" then return c end end
+    return COLS[1]
+end
+
 local function Mode(win)
-    for _, m in ipairs(MODES) do if m.key == win.cfg.mode then return m end end
-    return MODES[1]
+    if win.cfg.mode == "aio" then -- the column a breakdown is open for, else the one the rows follow
+        local c = win.bdCol or AioPrimary(win)
+        return (c and ModeByKey(c.mode)) or MODES[1]
+    end
+    return ModeByKey(win.cfg.mode) or MODES[1]
 end
 
 local wins = {}
@@ -112,6 +160,17 @@ local function Fetch(win)
         ok, session = pcall(C_DamageMeter.GetCombatSessionFromID, win.segmentID, mode.type)
     else
         ok, session = pcall(C_DamageMeter.GetCombatSessionFromType, SessionKind(win), mode.type)
+    end
+    if ok and type(session) == "table" then return session end
+    return nil
+end
+-- one list of a given kind for the window's fight (the Overview window reads several)
+local function FetchType(win, dtType, kind)
+    local ok, session
+    if win.segmentID and not kind then
+        ok, session = pcall(C_DamageMeter.GetCombatSessionFromID, win.segmentID, dtType)
+    else
+        ok, session = pcall(C_DamageMeter.GetCombatSessionFromType, kind or SessionKind(win), dtType)
     end
     if ok and type(session) == "table" then return session end
     return nil
@@ -214,6 +273,104 @@ local function PerLabel(mode)
     return "DPS"
 end
 
+local function NameKey(name)
+    if type(name) ~= "string" or Secret(name) then return nil end
+    return Ambiguate and Ambiguate(name, "short") or name
+end
+-- true only for a plain true (a locked flag can't be read, so it counts as no)
+local function IsTrue(v)
+    local ok, r = pcall(function() return v == true end)
+    return ok and r or false
+end
+-- the caster(s) behind one spell line: one table, or a list of them
+local function Casters(sp)
+    local d = type(sp) == "table" and sp.combatSpellDetails
+    if type(d) ~= "table" then return nil end
+    return d[1] and d or { d }
+end
+-- damage taken: who the spell came from (the mob's name; may be locked, which is fine for a text)
+local function SpellFrom(sp)
+    local each = Casters(sp)
+    local c = each and each[1]
+    if type(c) == "table" and type(c.unitName) == "string" then return c.unitName end
+    if type(sp.creatureName) == "string" then return sp.creatureName end
+    return nil
+end
+local CLASS_SHEET = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
+local SKULL = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull"
+local MELEE_ICON = "Interface\\Icons\\INV_Sword_04"
+local function ClassRGB(class)
+    local cc = db.classColors and type(class) == "string" and not Secret(class) and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    if cc then return cc.r, cc.g, cc.b end
+    return T.accent[1] * 0.8, T.accent[2] * 0.8, T.accent[3] * 0.8
+end
+
+-- Enemy damage taken: who hit this enemy, added up per player from the spells that landed on it. Needs plain
+-- names and amounts, so it works out of combat (during a fight the plain spell list shows instead).
+local function Attackers(spells)
+    if type(spells) ~= "table" then return nil end
+    local list, by = {}, {}
+    for _, sp in ipairs(spells) do
+        local each = Casters(sp)
+        if each then
+            for _, c in ipairs(each) do
+                local who = type(c) == "table" and NameKey(c.unitName)
+                local amount = type(c) == "table" and ((Plain(c.amount) and c.amount > 0 and c.amount)
+                    or (#each == 1 and Plain(sp.totalAmount) and sp.totalAmount)) or nil
+                if who and amount then
+                    local pet = IsTrue(c.isPet)
+                    local key = who .. (pet and "|pet" or "")
+                    local a = by[key]
+                    if not a then
+                        local class = c.unitClassFilename
+                        a = { name = who, pet = pet, class = type(class) == "string" and not Secret(class) and class or nil, amount = 0 }
+                        by[key] = a
+                        list[#list + 1] = a
+                    end
+                    a.amount = a.amount + amount
+                end
+            end
+        end
+    end
+    if #list == 0 then return nil end
+    table.sort(list, function(a, b) return a.amount > b.amount end)
+    return list
+end
+
+-- Deaths: the game's death recap for this death, oldest hit first, plus the player's max health if the game has it
+local function Recap(src)
+    local id = src.deathRecapID
+    if not (Plain(id) and id > 0 and C_DeathRecap and C_DeathRecap.GetRecapEvents) then return nil end
+    local ok, events = pcall(C_DeathRecap.GetRecapEvents, id)
+    if not ok or type(events) ~= "table" then return nil end
+    local list = {}
+    for _, e in ipairs(events) do if type(e) == "table" then list[#list + 1] = e end end
+    if #list == 0 then return nil end
+    local function TS(e) return Plain(e.timestamp) and e.timestamp or 0 end
+    table.sort(list, function(a, b) return TS(a) < TS(b) end)
+    local okM, maxHP = false, nil
+    if C_DeathRecap.GetRecapMaxHealth then okM, maxHP = pcall(C_DeathRecap.GetRecapMaxHealth, id) end
+    if not (okM and Plain(maxHP) and maxHP > 0) then -- not handed out: the highest health seen in the recap
+        maxHP = nil
+        for _, e in ipairs(list) do
+            if Plain(e.currentHP) and (not maxHP or e.currentHP > maxHP) then maxHP = e.currentHP end
+        end
+    end
+    return list, maxHP
+end
+local function PlainText(v) return type(v) == "string" and not Secret(v) and v ~= "" and v or nil end
+local function RecapSpell(e)
+    local name, event = PlainText(e.spellName), PlainText(e.event)
+    if name then return name end
+    if event and event:find("SWING") then return "Melee" end
+    if event and event:find("ENVIRONMENTAL") then return "Environment" end
+    return "?"
+end
+local function Clock(secs)
+    if not Plain(secs) or secs < 0 then return nil end
+    return string.format("%d:%02d", math.floor(secs / 60), math.floor(secs % 60))
+end
+
 local function BreakRow(i)
     local r = bd.rows[i]
     if r then return r end
@@ -291,10 +448,6 @@ end
 
 -- who this player hit: the game's Enemy damage taken list, per enemy, the spells that landed on it and who cast
 -- them. Out of combat only (enemy ids and amounts are locked during a fight); kept until the fight list changes.
-local function NameKey(name)
-    if type(name) ~= "string" or Secret(name) then return nil end
-    return Ambiguate and Ambiguate(name, "short") or name
-end
 local function Targets(win, src)
     if not DT.EnemyDamageTaken or InCombatLockdown() then return nil end
     local who = NameKey(src.name)
@@ -368,7 +521,26 @@ local function HideBreakdown(force)
     bd.row = nil
 end
 
+-- Overview window: the breakdown is for the column under the mouse (its own list, rank and fight total). A player
+-- with nothing in that column (no interrupts, say) gets the main column's breakdown instead.
+local function AioPick(row)
+    local win = row and row.win
+    if not (win and win.cfg.mode == "aio" and row.srcBy) then return end
+    local col = row.col
+    if not (col and row.srcBy[col.key]) then col = AioPrimary(win) end
+    if not (col and row.srcBy[col.key]) then
+        col = nil
+        for _, c in ipairs(AioCols(win)) do if row.srcBy[c.key] then col = c break end end
+    end
+    if not col then return end
+    win.bdCol = col
+    row.src = row.srcBy[col.key]
+    row.rank = row.rankBy[col.key]
+    win.session = (win.sessions and win.sessions[col.src]) or win.session
+end
+
 function ShowBreakdown(row)
+    AioPick(row)
     local src, win = row and row.src, row and row.win
     if not (src and win and (db.hover or (bd and bd.locked == row))) then return HideBreakdown() end
     if not bd then
@@ -417,6 +589,9 @@ function ShowBreakdown(row)
     local mode = Mode(win)
     local session = win.session
     local shift = IsShiftKeyDown()
+    local taken = mode.key == "taken" or mode.key == "avoidable"
+    local isEnemy = mode.key == "enemy"
+    local isDeaths = mode.key == "deaths"
 
     -- header
     local class = src.classFilename
@@ -426,13 +601,19 @@ function ShowBreakdown(row)
     if cc then cr, cg, cb = cc.r, cc.g, cc.b end
     local coords = plainClass and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[plainClass]
     if coords then
+        bd.tile:SetTexture(CLASS_SHEET)
         bd.tile:SetTexCoord(coords[1] + 0.01, coords[2] - 0.01, coords[3] + 0.01, coords[4] - 0.01)
+        bd.tile:Show()
+    elseif isEnemy then -- an enemy has no class: a skull tile
+        bd.tile:SetTexture(SKULL)
+        bd.tile:SetTexCoord(0, 1, 0, 1)
         bd.tile:Show()
     else
         bd.tile:Hide()
     end
     if not pcall(bd.title.SetText, bd.title, src.name) then bd.title:SetText(mode.label) end
-    bd.title:SetTextColor(cc and cr or T.accent[1], cc and cg or T.accent[2], cc and cb or T.accent[3])
+    if isEnemy and not cc then bd.title:SetTextColor(1, 1, 1)
+    else bd.title:SetTextColor(cc and cr or T.accent[1], cc and cg or T.accent[2], cc and cb or T.accent[3]) end
     -- rank, then the spec icon (the game hands it out locked, but a texture can still show it) and the spec name
     -- where we can know it: always for yourself, for others only if the icon comes unlocked
     bd.sub:SetText("#" .. (row.rank or "?"))
@@ -466,6 +647,18 @@ function ShowBreakdown(row)
         okR = pcall(bd.rate.SetFormattedText, bd.rate, "%.0f%% of group", groupShare)
     end
     if not okR then bd.rate:SetText("") end
+    -- Deaths: when they died on the right, the killing blow under it (filled in with the recap below)
+    local recap, maxHP
+    if isDeaths then
+        bd.total:SetText(Clock(src.deathTimeSeconds) and ("died " .. Clock(src.deathTimeSeconds)) or "")
+        bd.rate:SetText("")
+        recap, maxHP = Recap(src)
+        local last = recap and recap[#recap]
+        if last then
+            local over = Plain(last.overkill) and last.overkill > 0 and ("  |cFF888888·|r  " .. Short(last.overkill) .. " overkill") or ""
+            bd.rate:SetText("|cFFFF6B5E" .. RecapSpell(last) .. "|r" .. over)
+        end
+    end
 
     -- spells, pets grouped
     local ok, detail = SessionSource(win, src)
@@ -476,7 +669,7 @@ function ShowBreakdown(row)
         local sp = spells[i]
         if not Plain(sp.totalAmount) then allPlain = false end
         local pet = sp.creatureName
-        if type(pet) == "string" and not Secret(pet) and pet ~= "" then
+        if not (taken or isEnemy) and type(pet) == "string" and not Secret(pet) and pet ~= "" then -- (in those modes it's the mob)
             local g = pets[pet]
             if not g then g = { pet = pet, list = {}, sum = 0 }; pets[pet] = g; entries[#entries + 1] = g end
             g.list[#g.list + 1] = sp
@@ -516,6 +709,7 @@ function ShowBreakdown(row)
         r:SetPoint("TOPRIGHT", -8, y)
         r.spellID, r.petKey = nil, nil
         r.icon:Show()
+        r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         r.bar:SetStatusBarColor(cr, cg, cb, 0.6)
         y = y - BD_ROW
         r:Show()
@@ -529,7 +723,17 @@ function ShowBreakdown(row)
         local okN, name = pcall(C_Spell.GetSpellName, sp.spellID)
         local pet = sp.creatureName
         local named
-        if okN and type(name) == "string" then
+        if not (okN and type(name) == "string") and Plain(sp.spellID) and sp.spellID == 0 then -- auto attacks come as spell 0
+            okN, name = true, "Melee"
+            r.icon:SetTexture(MELEE_ICON)
+        end
+        if okN and type(name) == "string" and taken then
+            -- damage taken: the AVOIDABLE tag, then who it came from in grey
+            local tag = IsTrue(sp.isAvoidable) and " |cFFF0A040AVOIDABLE|r" or ""
+            local from = SpellFrom(sp)
+            if from then named = pcall(r.name.SetFormattedText, r.name, "%s" .. tag .. "  |cFF999999%s|r", name, from) end
+            if not named then named = pcall(r.name.SetFormattedText, r.name, "%s" .. tag, name) end
+        elseif okN and type(name) == "string" then
             if not indent and type(pet) == "string" and Secret(pet) then -- a pet spell we couldn't group (locked name)
                 named = pcall(r.name.SetFormattedText, r.name, "%s |cFF999999(%s)|r", name, pet)
             else
@@ -551,7 +755,75 @@ function ShowBreakdown(row)
     end
 
     local shownSpells = 0
-    if n > 0 then
+    local attackers = isEnemy and not shift and Attackers(spells)
+    if isDeaths then
+        -- the recap: each hit with its time before death, amount and the health left. The bar is that health,
+        -- in the player's class color, so you can watch it drain toward the killing blow.
+        n = 0
+        if recap then
+            local first = math.max(1, #recap - (shift and 39 or (db.more and 14 or 7)))
+            local lastTS = Plain(recap[#recap].timestamp) and recap[#recap].timestamp or nil
+            Head("Before death", "Time", "Amount", "Health")
+            for i = first, #recap do
+                local e = recap[i]
+                local r = NextRow()
+                local okT, tex = false, nil
+                if Plain(e.spellId) and e.spellId > 0 then okT, tex = pcall(C_Spell.GetSpellTexture, e.spellId) end
+                if okT and tex then r.icon:SetTexture(tex) else r.icon:SetTexture(RecapSpell(e) == "Melee" and MELEE_ICON or "Interface\\Icons\\INV_Misc_QuestionMark") end
+                r.spellID = Plain(e.spellId) and e.spellId > 0 and e.spellId or nil
+                local from = PlainText(e.sourceName)
+                if from then r.name:SetFormattedText("%s  |cFF999999%s|r", RecapSpell(e), from) else r.name:SetText(RecapSpell(e)) end
+                if lastTS and Plain(e.timestamp) then
+                    r.amt:SetFormattedText("|cFFB9AE99%.1fs|r", e.timestamp - lastTS)
+                else
+                    r.amt:SetText("")
+                end
+                if Plain(e.amount) and e.amount > 0 then r.per:SetText("|cFFFF8A7E-" .. Short(e.amount) .. "|r") else r.per:SetText("") end
+                local hp = Plain(e.currentHP) and e.currentHP or nil
+                if i == #recap then hp = 0 end -- the killing blow
+                if hp and maxHP then
+                    r.bar:SetMinMaxValues(0, maxHP)
+                    r.bar:SetValue(math.min(hp, maxHP))
+                    local pct = hp / maxHP * 100
+                    local col = pct > 50 and "4FD66B" or pct > 25 and "E8C547" or "FF6B5E"
+                    r.pct:SetFormattedText("|cFF%s%d%%|r", col, pct + 0.5)
+                else
+                    r.bar:SetMinMaxValues(0, 1)
+                    r.bar:SetValue(0)
+                    r.pct:SetText("")
+                end
+            end
+        end
+    elseif attackers then
+        -- who hit this enemy: one class-colored bar per player, as long as their share of the top hitter
+        Head("Who hit it", "Amount", "", "%")
+        local whole = Plain(src.totalAmount) and src.totalAmount or nil
+        local top = attackers[1].amount
+        for i = 1, math.min(#attackers, limit) do
+            local a = attackers[i]
+            local r = NextRow()
+            local c = a.class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[a.class]
+            if c and not a.pet then
+                r.icon:SetTexture(CLASS_SHEET)
+                r.icon:SetTexCoord(c[1] + 0.01, c[2] - 0.01, c[3] + 0.01, c[4] - 0.01)
+            elseif a.pet then
+                r.icon:SetTexture("Interface\\Icons\\Ability_Hunter_Pet_Wolf")
+            else
+                r.icon:Hide()
+            end
+            local ar, ag, ab = ClassRGB(a.class)
+            if a.pet then ar, ag, ab = ar * 0.75, ag * 0.75, ab * 0.75 end
+            r.bar:SetStatusBarColor(ar, ag, ab, 0.72)
+            r.bar:SetMinMaxValues(0, top > 0 and top or 1)
+            r.bar:SetValue(a.amount)
+            if a.pet then r.name:SetFormattedText("%s |cFF999999(pet)|r", a.name) else r.name:SetText(a.name) end
+            r.amt:SetText((Short(a.amount)))
+            r.per:SetText("")
+            if whole and whole > 0 then r.pct:SetFormattedText("%.1f%%", a.amount / whole * 100) else r.pct:SetText("") end
+        end
+        shownSpells = n -- the spell count isn't what's listed here
+        attackers.hidden = math.max(0, #attackers - limit)
+    elseif n > 0 then
         Head("Spells", "Amount", mode.per and PerLabel(mode) or "", "%")
         for _, e in ipairs(entries) do
             if nr >= limit then break end
@@ -590,6 +862,20 @@ function ShowBreakdown(row)
         end
     end
     local hidden = n - shownSpells
+    if attackers then hidden = attackers.hidden end
+    -- damage taken: how much of it could have been avoided (needs plain amounts, so out of combat)
+    local avoidLine
+    if taken and allPlain and n > 0 then
+        local sum = 0
+        for i = 1, n do
+            local sp = spells[i]
+            if IsTrue(sp.isAvoidable) and Plain(sp.totalAmount) then sum = sum + sp.totalAmount end
+        end
+        local whole = Plain(detail.totalAmount) and detail.totalAmount or nil
+        if sum > 0 then
+            avoidLine = "Avoidable: |cFFF0A040" .. Short(sum) .. (whole and whole > 0 and string.format(" · %.1f%%", sum / whole * 100) or "") .. "|r"
+        end
+    end
 
     -- targets (damage modes, out of combat)
     local targets = (mode.key == "damage" or mode.key == "dps") and Targets(win, src)
@@ -618,31 +904,41 @@ function ShowBreakdown(row)
     bd.note:ClearAllPoints()
     bd.note:SetPoint("TOPLEFT", 8, y - 2)
     bd.note:SetPoint("RIGHT", -8, 0)
-    if n == 0 then
-        bd.note:SetText(InCombatLockdown() and "The game keeps this player's spells locked during the fight. They show here once it is over."
-            or "No spell list for this row.")
+    local lines = {}
+    if isDeaths and not recap then
+        lines[1] = InCombatLockdown() and "The game keeps the death recap locked during the fight. It shows here once it is over."
+            or "No death recap for this death."
+    elseif isDeaths then
+        lines[1] = "Newest at the bottom"
+    elseif n == 0 then
+        lines[1] = InCombatLockdown() and "The game keeps this player's spells locked during the fight. They show here once it is over."
+            or "No spell list for this row."
+    elseif hidden > 0 then
+        lines[1] = "... and " .. hidden .. " more"
+    end
+    if avoidLine then lines[#lines + 1] = avoidLine end
+    if isEnemy and not attackers and n > 0 and InCombatLockdown() then lines[#lines + 1] = "Who hit it shows once the fight is over." end
+    if #lines > 0 then
+        bd.note:SetText(table.concat(lines, "\n"))
         bd.note:Show()
         y = y - 6 - max(14, bd.note:GetStringHeight() or 14)
-    elseif hidden > 0 then
-        bd.note:SetText("... and " .. hidden .. " more")
-        bd.note:Show()
-        y = y - 16
     else
         bd.note:Hide()
     end
+    local shiftHint = isDeaths and "whole recap" or (isEnemy and "spells" or "all spells")
     local hint
     if bd.locked == row then
-        hint = "|cFFD8D8D8Click|r the row again: unpin   |cFFD8D8D8Shift|r: all spells"
+        hint = "|cFFD8D8D8Click|r the row again: unpin   |cFFD8D8D8Shift|r: " .. shiftHint
         if next(pets) then hint = hint .. "   |cFFD8D8D8Click|r a pet: open" end
     else
-        hint = "|cFFD8D8D8Click|r: pin   |cFFD8D8D8Shift|r: all spells"
+        hint = "|cFFD8D8D8Click|r: pin   |cFFD8D8D8Shift|r: " .. shiftHint
     end
     bd.hint:ClearAllPoints()
     bd.hint:SetPoint("TOPLEFT", 8, y - 6)
     bd.hint:SetPoint("RIGHT", -8, 0)
     bd.hint:SetText(hint)
     y = y - 10 - (bd.hint:GetStringHeight() or 12)
-    bd:SetSize(BD_W, -y + 4)
+    bd:SetSize(isDeaths and BD_W + 70 or BD_W, -y + 4) -- deaths: room for the mob names
 
     -- beside the window, on the side with more room
     bd:ClearAllPoints()
@@ -674,6 +970,13 @@ end
 SLASH_CYSMETERDEBUG1 = "/cysmeterdebug"
 SlashCmdList.CYSMETERDEBUG = function()
     if InCombatLockdown() then CUI:Print("Meter debug: run it out of combat.") return end
+    local okL, fights = pcall(C_DamageMeter.GetAvailableCombatSessions)
+    if okL and type(fights) == "table" and fights[#fights] then
+        CUI:Print("Newest fight in the fight list (" .. #fights .. " fights):")
+        Dump("fight", fights[#fights])
+    else
+        CUI:Print("Fight list: empty")
+    end
     local row = bd and (bd.locked or bd.row)
     local win = row and row.win or wins[1]
     local src = row and row.src or (win and win.rows[1] and win.rows[1].src)
@@ -753,8 +1056,39 @@ local function Row(win, i)
     end
     r.outline:Hide()
     r:EnableMouse(true)
-    r:SetScript("OnEnter", function(self) self.outline:Show(); ShowBreakdown(self) end)
+    -- Overview window: which column the mouse is over (the name part counts as the main column)
+    local function ColAt(self)
+        local cells = self.win.cells
+        if not (self.cellsOn and cells) then return nil end
+        local x = GetCursorPosition() / (self:GetEffectiveScale() or 1)
+        local hit
+        for j = 1, #cells do
+            local fs = self.cells[j]
+            local left = fs and fs:IsShown() and fs:GetLeft()
+            if left and x >= left - 3 then hit = cells[j] end
+        end
+        return hit
+    end
+    local function Track(self)
+        local c = ColAt(self)
+        if c ~= self.col then
+            self.col = c
+            if self.win.HotCol then self.win.HotCol(c or AioPrimary(self.win)) end
+            ShowBreakdown(self)
+        end
+    end
+    r:SetScript("OnEnter", function(self)
+        self.outline:Show()
+        if self.cellsOn then
+            self.col = ColAt(self)
+            if self.win.HotCol then self.win.HotCol(self.col or AioPrimary(self.win)) end
+            self:SetScript("OnUpdate", Track)
+        end
+        ShowBreakdown(self)
+    end)
     r:SetScript("OnLeave", function(self)
+        self:SetScript("OnUpdate", nil)
+        if self.win.HotCol then self.win.HotCol(nil) end
         if not (bd and bd.locked == self) then self.outline:Hide() end
         HideBreakdown()
     end)
@@ -779,10 +1113,10 @@ end
 local function FitBack(win)
     if not win.back then return end
     local cfg = win.cfg
-    local full = WinH(cfg.rows)
+    local full = WinH(cfg.rows, win)
     local h = full
     if db.fit and not win.resizing and not CUI.layoutMode then
-        h = WinH(math.min(cfg.rows, max(win.count or 0, 1)))
+        h = WinH(math.min(cfg.rows, max(win.count or 0, 1)), win)
     end
     -- grow up: the window's bottom edge stays put and the title strip rises as rows are added
     local up = db.growUp and true or false
@@ -805,15 +1139,64 @@ end
 
 local function Layout(win)
     local cfg = win.cfg
-    local w, h = cfg.width, WinH(cfg.rows)
+    local w, h = cfg.width, WinH(cfg.rows, win)
     if w ~= win.lastW or h ~= win.lastH then
         win.lastW, win.lastH = w, h
         win.holder:SetSize(w, h)
         CUI:ApplyLayout(win.mover) -- the Layout mode box follows
     end
+    -- Overview window: the column names strip under the title, and one text per column on each row
+    local aio = cfg.mode == "aio"
+    local cols = aio and AioCols(win) or nil
+    win.cells = cols
+    local scale = (db.fontSize or 11) / 11
+    if aio and not win.colHead then
+        local ch = CreateFrame("Frame", nil, win.holder)
+        win.colHead = ch
+        ch:SetFrameLevel(win.holder:GetFrameLevel() + 2)
+        ch:SetPoint("TOPLEFT", win.back, "TOPLEFT", 1, -(HEAD + 1))
+        ch:SetPoint("TOPRIGHT", win.back, "TOPRIGHT", -1, -(HEAD + 1))
+        ch:SetHeight(COLH - 1)
+        ch.nameL = W.Text(ch, 9, { 0.66, 0.6, 0.47 })
+        ch.labels = {}
+        -- the column the breakdown is showing lights up gold while you point at a row
+        function win.HotCol(c)
+            if not win.colHead then return end
+            for j, fs in ipairs(win.colHead.labels) do
+                local on = c and win.cells and win.cells[j] == c
+                if on then fs:SetTextColor(T.accent[1], T.accent[2], T.accent[3]) else fs:SetTextColor(0.66, 0.6, 0.47) end
+            end
+        end
+    end
+    if win.colHead then
+        local ch = win.colHead
+        ch:SetShown(aio)
+        if aio then
+            ch.nameL:ClearAllPoints()
+            ch.nameL:SetPoint("LEFT", (db.icons and (db.rowH + 1) or 0) + 6, 0)
+            ch.nameL:SetText("NAME")
+            local anchor, x = ch, -4
+            for j = #cols, 1, -1 do
+                local fs = ch.labels[j]
+                if not fs then fs = W.Text(ch, 9, { 0.66, 0.6, 0.47 }, "RIGHT"); ch.labels[j] = fs end
+                fs:ClearAllPoints()
+                fs:SetPoint("RIGHT", anchor, anchor == ch and "RIGHT" or "LEFT", x, 0)
+                fs:SetWidth(math.floor(cols[j].w * scale + 0.5))
+                fs:SetText(cols[j].label:upper())
+                fs:SetTextColor(0.66, 0.6, 0.47)
+                fs:Show()
+                anchor, x = fs, 0
+            end
+            for j = #cols + 1, #ch.labels do ch.labels[j]:Hide() end
+        end
+    end
+    local top = HEAD + 1 + ColH(win)
+    win.empty:ClearAllPoints()
+    win.empty:SetPoint("TOPLEFT", win.back, "TOPLEFT", 8, -top)
+    win.empty:SetPoint("TOPRIGHT", win.back, "TOPRIGHT", -8, -top)
     for i = 1, cfg.rows do
         local r = Row(win, i)
-        local y = -(HEAD + 1) - (i - 1) * (db.rowH + 1)
+        local y = -top - (i - 1) * (db.rowH + 1)
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", win.back, "TOPLEFT", 1, y) -- rows ride with the window's look (grow up / down)
         r:SetPoint("TOPRIGHT", win.back, "TOPRIGHT", -1, y)
@@ -827,6 +1210,36 @@ local function Layout(win)
             fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(db.fontSize), "")
             fs:SetTextColor(1, 1, 1)
             fs:SetShadowOffset(1, -1)
+        end
+        r.cells = r.cells or {}
+        r.cellsOn = aio
+        r.name:ClearAllPoints()
+        r.name:SetPoint("LEFT", 6, 0)
+        if aio then
+            r.value:Hide()
+            local anchor, x = r.bar, -4
+            for j = #cols, 1, -1 do
+                local fs = r.cells[j]
+                if not fs then
+                    fs = r.bar:CreateFontString(nil, "OVERLAY")
+                    fs:SetJustifyH("RIGHT")
+                    fs:SetWordWrap(false)
+                    r.cells[j] = fs
+                end
+                fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(db.fontSize), "")
+                fs:SetShadowOffset(1, -1)
+                fs:ClearAllPoints()
+                fs:SetPoint("RIGHT", anchor, anchor == r.bar and "RIGHT" or "LEFT", x, 0)
+                fs:SetWidth(math.floor(cols[j].w * scale + 0.5))
+                fs:Show()
+                anchor, x = fs, 0
+            end
+            for j = #cols + 1, #r.cells do r.cells[j]:Hide() end
+            r.name:SetPoint("RIGHT", r.cells[1], "LEFT", -4, 0)
+        else
+            r.value:Show()
+            for _, fs in ipairs(r.cells) do fs:Hide() end
+            r.name:SetPoint("RIGHT", r.value, "LEFT", -6, 0)
         end
     end
     for i = cfg.rows + 1, #win.rows do win.rows[i]:Hide() end
@@ -844,6 +1257,7 @@ end
 -- game's own total is shown as it is; out of combat we can add it up ourselves if the game didn't hand one out.
 local function PaintFoot(win, mode, session, sources, n)
     if n == 0 then win.footR:SetText("") return end
+    if mode.key == "deaths" then win.footR:SetText(n == 1 and "1 death" or (n .. " deaths")) return end
     local total = session and session.totalAmount
     if type(total) ~= "number" and not InCombatLockdown() then
         local sum = 0
@@ -873,8 +1287,68 @@ local function PaintFoot(win, mode, session, sources, n)
     if not ok then win.footR:SetText("") end
 end
 
+-- a row's class icon and bar color (shared by the normal and the Overview windows)
+local function StyleRow(r, src)
+    local class = src.classFilename
+    local plainClass = type(class) == "string" and not Secret(class) and class or nil
+    local coords = db.icons and plainClass and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[plainClass]
+    if coords then
+        r.icon:SetTexCoord(coords[1] + 0.01, coords[2] - 0.01, coords[3] + 0.01, coords[4] - 0.01)
+        r.icon:SetAlpha(1)
+    else
+        r.icon:SetAlpha(0)
+    end
+    local cr, cg, cb = T.accent[1] * 0.8, T.accent[2] * 0.8, T.accent[3] * 0.8
+    if db.classColors then
+        local cc = plainClass and RAID_CLASS_COLORS and RAID_CLASS_COLORS[plainClass]
+        if cc then cr, cg, cb = cc.r, cc.g, cc.b else cr, cg, cb = 0.55, 0.45, 0.35 end -- creatures, pets without a class
+    end
+    local grey = db.greyOOC and not InCombatLockdown()
+    if grey then -- out of combat: the bars go grey so a fight stands out
+        local l = cr * 0.3 + cg * 0.59 + cb * 0.11
+        cr, cg, cb = l, l, l
+    end
+    r.icon:SetDesaturated(grey and true or false)
+    r.bar:SetStatusBarColor(cr, cg, cb, 0.72)
+end
+local function NameRow(r, src, index)
+    local okN
+    if db.rank then
+        okN = pcall(r.name.SetFormattedText, r.name, "|cFFD8D8D8%d.|r %s", index, src.name)
+    else
+        okN = pcall(r.name.SetText, r.name, src.name)
+    end
+    if not okN then r.name:SetText(tostring(index)) end
+end
+
+-- fight length as m:ss (h:mm:ss past an hour); nil when the game doesn't hand out a plain number
+local function Length(secs)
+    if type(secs) ~= "number" or Secret(secs) or secs <= 0 then return nil end
+    if secs >= 3600 then
+        return string.format("%d:%02d:%02d", math.floor(secs / 3600), math.floor(secs % 3600 / 60), math.floor(secs % 60))
+    end
+    return string.format("%d:%02d", math.floor(secs / 60), math.floor(secs % 60))
+end
+-- title strip: what the window shows (with the little menu arrow after it), which fight and how long
+local function HeadText(win, title, session)
+    win.title:SetText(title)
+    if win.arrow then
+        local w, box = win.title:GetStringWidth() or 0, win.title:GetWidth() or 0
+        if box > 0 and box < w then w = box end
+        win.arrow:ClearAllPoints()
+        win.arrow:SetPoint("LEFT", win.title, "LEFT", w + 5, -1)
+    end
+    local label = SegmentLabel(win)
+    local len = Length(session and session.durationSeconds)
+    if len then label = label .. "  |cFFFFFFFF" .. len .. "|r" end
+    win.sub:SetText(label)
+end
+
+local PaintAio
 function Paint(win)
     local cfg = win.cfg
+    if cfg.mode == "aio" then return PaintAio(win) end
+    win.bdCol = nil
     local mode = Mode(win)
     local session = Fetch(win)
     local sources = session and session.combatSources
@@ -884,17 +1358,7 @@ function Paint(win)
     win.offset = max(0, math.min(win.offset, n - cfg.rows))
     local offset = win.offset
 
-    win.title:SetText(mode.label)
-    local label = SegmentLabel(win)
-    local secs = session and session.durationSeconds
-    if type(secs) == "number" and not Secret(secs) and secs > 0 then
-        if secs >= 3600 then
-            label = string.format("%s  %d:%02d:%02d", label, math.floor(secs / 3600), math.floor(secs % 3600 / 60), math.floor(secs % 60))
-        else
-            label = string.format("%s  %d:%02d", label, math.floor(secs / 60), math.floor(secs % 60))
-        end
-    end
-    win.sub:SetText(label)
+    HeadText(win, mode.label, session)
 
     -- your own row stays in sight: when you are scrolled out of the window, the last line shows you
     local mine
@@ -913,40 +1377,17 @@ function Paint(win)
         if src then
             r.src = src
             r.rank = index
-            local class = src.classFilename
-            local plainClass = type(class) == "string" and not Secret(class) and class or nil
-            local coords = db.icons and plainClass and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[plainClass]
-            if coords then
-                r.icon:SetTexCoord(coords[1] + 0.01, coords[2] - 0.01, coords[3] + 0.01, coords[4] - 0.01)
-                r.icon:SetAlpha(1)
-            else
-                r.icon:SetAlpha(0)
-            end
-            local cr, cg, cb = T.accent[1] * 0.8, T.accent[2] * 0.8, T.accent[3] * 0.8
-            if db.classColors then
-                local cc = plainClass and RAID_CLASS_COLORS and RAID_CLASS_COLORS[plainClass]
-                if cc then cr, cg, cb = cc.r, cc.g, cc.b else cr, cg, cb = 0.55, 0.45, 0.35 end -- creatures, pets without a class
-            end
-            local grey = db.greyOOC and not InCombatLockdown()
-            if grey then -- out of combat: the bars go grey so a fight stands out
-                local l = cr * 0.3 + cg * 0.59 + cb * 0.11
-                cr, cg, cb = l, l, l
-            end
-            r.icon:SetDesaturated(grey and true or false)
-            r.bar:SetStatusBarColor(cr, cg, cb, 0.72)
+            StyleRow(r, src)
             -- straight from the game into the bar: locked or not, the bar can show it
             if not pcall(r.bar.SetMinMaxValues, r.bar, 0, session.maxAmount) then r.bar:SetMinMaxValues(0, 1) end
             if not pcall(r.bar.SetValue, r.bar, src.totalAmount) then r.bar:SetValue(0) end
-            local okN
-            if db.rank then
-                okN = pcall(r.name.SetFormattedText, r.name, "|cFFD8D8D8%d.|r %s", index, src.name)
-            else
-                okN = pcall(r.name.SetText, r.name, src.name)
-            end
-            if not okN then r.name:SetText(tostring(index)) end
+            NameRow(r, src, index)
             local total, fT = Short(src.totalAmount)
             local okV
-            if mode.per then
+            if mode.key == "deaths" then -- when they died, not a 0
+                okV = true
+                r.value:SetText(Clock(src.deathTimeSeconds) or "")
+            elseif mode.per then
                 local per, fP = Short(src.amountPerSecond)
                 if mode.first then -- DPS / HPS: the per-second figure leads
                     okV = pcall(r.value.SetFormattedText, r.value, fP .. " |cFFD8D8D8(" .. fT .. ")|r", per, total)
@@ -980,6 +1421,184 @@ function Paint(win)
         win.empty:Hide()
     end
     if db.footer and win.foot then PaintFoot(win, mode, session, sources, n) end
+    FitBack(win)
+end
+--------------------------------------------------------------------------------
+-- Overview (all-in-one) window: one row per player, a column per thing (DPS, damage, HPS, interrupts, deaths...).
+-- Rows follow the main column's list (the game's own order); the other columns are matched to the player by
+-- GUID or name. During a fight the game may lock those, and then a column is asked for that player directly
+-- (its total only - a per second figure can't be worked out from a locked total).
+--------------------------------------------------------------------------------
+local function SrcKey(src)
+    if type(src) ~= "table" then return nil end
+    local g = src.sourceGUID
+    if type(g) == "string" and not Secret(g) and g ~= "" then return g end
+    local n = src.name
+    if type(n) == "string" and not Secret(n) and n ~= "" then return "n:" .. n end
+    return nil
+end
+local function SourceFor(win, dtType, src)
+    if win.segmentID and C_DamageMeter.GetCombatSessionSourceFromID then
+        return pcall(C_DamageMeter.GetCombatSessionSourceFromID, win.segmentID, dtType, src.sourceGUID, src.sourceCreatureID)
+    end
+    return pcall(C_DamageMeter.GetCombatSessionSourceFromType, SessionKind(win), dtType, src.sourceGUID, src.sourceCreatureID)
+end
+local MUTED = { 0.54, 0.5, 0.44 }
+function PaintAio(win)
+    local cfg = win.cfg
+    win.bdCol = nil
+    local cols = win.cells or AioCols(win)
+    local primary = AioPrimary(win)
+
+    -- each list once
+    local sessions, lists, read = {}, {}, {}
+    local function Read(key)
+        if read[key] then return end
+        read[key] = true
+        local m = ModeByKey(key)
+        local sess = m and FetchType(win, m.type)
+        sessions[key] = sess
+        lists[key] = sess and type(sess.combatSources) == "table" and sess.combatSources or {}
+    end
+    Read(primary.src)
+    for _, c in ipairs(cols) do Read(c.src) end
+    win.sessions = sessions
+    local session = sessions[primary.src]
+    local plist = lists[primary.src]
+
+    -- the other lists by player (where the game hands out a plain GUID or name)
+    local maps, counts = {}, {}
+    for key, list in pairs(lists) do
+        if key ~= primary.src then
+            local map, cnt = {}, {}
+            for i = 1, #list do
+                local k = SrcKey(list[i])
+                if k then
+                    if not map[k] then map[k] = i end
+                    cnt[k] = (cnt[k] or 0) + 1
+                end
+            end
+            maps[key], counts[key] = map, cnt
+        end
+    end
+
+    -- rows: the main list in the game's order; out of combat, players who only show up in another list follow
+    local entries, seen, allKeyed = {}, {}, true
+    for i = 1, #plist do
+        local k = SrcKey(plist[i])
+        if k then seen[k] = true else allKeyed = false end
+        entries[i] = { p = plist[i], any = plist[i], idx = i, key = k }
+    end
+    if allKeyed and not InCombatLockdown() then
+        for _, c in ipairs(cols) do
+            if c.src ~= primary.src and c.src ~= "deaths" then
+                local list = lists[c.src]
+                for i = 1, #list do
+                    local k = SrcKey(list[i])
+                    if k and not seen[k] then
+                        seen[k] = true
+                        entries[#entries + 1] = { any = list[i], key = k }
+                    end
+                end
+            end
+        end
+    end
+
+    local n = #entries
+    win.count = n
+    win.session = session
+    win.offset = max(0, math.min(win.offset, n - cfg.rows))
+    local offset = win.offset
+    HeadText(win, "Overview", session)
+
+    local mine
+    if db.pinMe and n > cfg.rows then
+        for i = 1, n do
+            if entries[i].any.isLocalPlayer == true then mine = i break end
+        end
+        if mine and mine > offset and mine <= offset + cfg.rows then mine = nil end
+    end
+
+    for i = 1, cfg.rows do
+        local r = Row(win, i)
+        local index = offset + i
+        if mine and i == cfg.rows then index = mine end
+        local e = entries[index]
+        if e then
+            local any = e.any
+            r.src, r.rank = any, index
+            StyleRow(r, any)
+            if e.p and session and pcall(r.bar.SetMinMaxValues, r.bar, 0, session.maxAmount) then
+                if not pcall(r.bar.SetValue, r.bar, e.p.totalAmount) then r.bar:SetValue(0) end
+            else
+                r.bar:SetMinMaxValues(0, 1)
+                r.bar:SetValue(0)
+            end
+            NameRow(r, any, index)
+            r.srcBy, r.rankBy = {}, {}
+            for j, c in ipairs(cols) do
+                local fs = r.cells[j]
+                local s, rank
+                if c.src == primary.src then
+                    s, rank = e.p, e.p and e.idx
+                elseif e.key then
+                    local at = maps[c.src] and maps[c.src][e.key]
+                    if at then s, rank = lists[c.src][at], at end
+                elseif c.field ~= "count" then -- locked: ask the game for this player's line directly
+                    local ok, d = SourceFor(win, ModeByKey(c.src).type, any)
+                    if ok and type(d) == "table" and d.totalAmount ~= nil then
+                        s = { name = any.name, classFilename = any.classFilename, specIconID = any.specIconID,
+                            isLocalPlayer = any.isLocalPlayer, sourceGUID = any.sourceGUID, sourceCreatureID = any.sourceCreatureID,
+                            totalAmount = d.totalAmount }
+                    end
+                end
+                r.srcBy[c.key], r.rankBy[c.key] = s, rank
+                if fs then
+                    local col = c.color or { 1, 1, 1 }
+                    if c.field == "count" then
+                        local k = e.key and counts[c.src] and (counts[c.src][e.key] or 0)
+                        if k then
+                            fs:SetText(tostring(k))
+                            if k > 0 then fs:SetTextColor(1, 0.54, 0.49) else fs:SetTextColor(MUTED[1], MUTED[2], MUTED[3]) end
+                        else
+                            fs:SetText("")
+                        end
+                    elseif not s then
+                        local known = e.key or c.src == primary.src
+                        fs:SetText(known and "0" or "")
+                        fs:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
+                    else
+                        local v = c.field == "per" and s.amountPerSecond or s.totalAmount
+                        if v == nil then
+                            fs:SetText("")
+                        else
+                            local t, f = Short(v)
+                            if not pcall(fs.SetFormattedText, fs, f, t) then fs:SetText("") end
+                            if Plain(v) and v == 0 then fs:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
+                            else fs:SetTextColor(col[1], col[2], col[3]) end
+                        end
+                    end
+                end
+            end
+            r.mark:SetShown(any.isLocalPlayer == true)
+            r:Show()
+        else
+            r.src, r.srcBy, r.rankBy = nil, nil, nil
+            r:Hide()
+        end
+    end
+
+    if bd and bd:IsShown() and bd.row and bd.row.win == win then -- the open breakdown follows the fight
+        if bd.row.src and bd.row:IsShown() then ShowBreakdown(bd.row) else HideBreakdown(true) end
+    end
+
+    if n == 0 then
+        win.empty:SetText(GameOn() and "Nothing yet - start a fight" or "The game's damage meter is not available right now")
+        win.empty:Show()
+    else
+        win.empty:Hide()
+    end
+    if db.footer and win.foot then PaintFoot(win, ModeByKey(primary.mode) or MODES[1], session, plist, #plist) end
     FitBack(win)
 end
 function PaintAll()
@@ -1031,6 +1650,7 @@ function UpdateShown()
         for _, r in ipairs(win.rows) do r:EnableMouse(show) end
         for _, b in ipairs(win.quick or {}) do b:EnableMouse(show) end
         if win.lock then win.lock:EnableMouse(show) end
+        if win.subBtn then win.subBtn:EnableMouse(show) end
         if win.grip then win.grip:EnableMouse(show) end
         FitBack(win)
     end
@@ -1045,7 +1665,7 @@ function CreateWindow(cfg)
     local holder = CreateFrame("Frame", first and "CysMeterFrame" or ("CysMeterFrame" .. cfg.id), UIParent)
     win.holder = holder
     local y = 180 + (index - 1) * 150
-    holder:SetSize(cfg.width, WinH(cfg.rows))
+    holder:SetSize(cfg.width, WinH(cfg.rows, win))
     holder:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -30, y)
     -- above the game's own bottom-right pieces (its bag bar keeps taking the mouse even while it is faded out),
     -- so the window's buttons get the click wherever the window is parked
@@ -1129,8 +1749,19 @@ function CreateWindow(cfg)
     }
     win.sub = W.Text(head, 10, { 0.7, 0.7, 0.7 }, "RIGHT")
     win.sub:SetPoint("RIGHT", -88, 0)
-    win.title:SetPoint("RIGHT", win.sub, "LEFT", -4, 0)
+    win.title:SetPoint("RIGHT", win.sub, "LEFT", -14, 0)
     win.title:SetWordWrap(false)
+    -- the small arrow after the title says it opens a menu; the fight label is a menu of its own
+    win.arrow = W.Glyph(head, "down", 6, { 0.75, 0.75, 0.75 }, 1.5)
+    win.arrow:SetPoint("LEFT", win.title, "LEFT", 40, -1)
+    local subBtn = CreateFrame("Button", nil, head)
+    win.subBtn = subBtn
+    subBtn:SetPoint("TOPLEFT", win.sub, "TOPLEFT", -3, 3)
+    subBtn:SetPoint("BOTTOMRIGHT", win.sub, "BOTTOMRIGHT", 3, -3)
+    subBtn:RegisterForClicks("AnyUp")
+    subBtn:SetScript("OnClick", function() OpenMenu(win, "fight") end)
+    subBtn:SetScript("OnEnter", function() win.sub:SetTextColor(1, 1, 1) end)
+    subBtn:SetScript("OnLeave", function() win.sub:SetTextColor(0.7, 0.7, 0.7) end)
     -- quiet title strip: the five buttons show only while you point at the window (or its menu is open), so the
     -- title and fight time get the whole strip the rest of the time
     function win.PaintHead()
@@ -1223,7 +1854,7 @@ function CreateWindow(cfg)
             if w == cfg.width and rowsN == cfg.rows then return end
             cfg.width, cfg.rows = w, rowsN
             -- keep the top-left corner in place: the saved spot is the window's middle, so it moves with the size
-            local h = WinH(rowsN)
+            local h = WinH(rowsN, win)
             local ux, uy = UIParent:GetCenter()
             local s = scale / (UIParent:GetEffectiveScale() or 1)
             CysUIDB.layout = CysUIDB.layout or {}
@@ -1247,7 +1878,7 @@ function CreateWindow(cfg)
 
     local function DragStart() if not cfg.locked then CloseMenu(); HideBreakdown(true); CUI:StartWindowDrag(win.mover) end end
     local function DragStop() CUI:StopWindowDrag(win.mover) end
-    for _, handle in ipairs({ head, holder }) do
+    for _, handle in ipairs({ head, holder, subBtn }) do
         handle:RegisterForDrag("LeftButton")
         handle:SetScript("OnDragStart", DragStart)
         handle:SetScript("OnDragStop", DragStop)
@@ -1365,22 +1996,37 @@ function CloseMenu()
     if menu then menu:Hide() end
     if catcher then catcher:Hide() end
 end
+-- Menu lines (Cys look): a gold check on the current choice (its line tinted too), the label, and on the right a
+-- small note (fight length) or tag (BOSS, new). Headings are small muted capitals with a thin line above.
+local MENU_ROW = 20
+local CHECK = "Interface\\Buttons\\UI-CheckBox-Check"
+local HEADC = { 0.66, 0.6, 0.47 }
 local function MenuRow(i)
     local r = menu.rows[i]
     if r then return r end
     r = CreateFrame("Button", nil, menu)
-    r:SetSize(188, 19)
-    r.hl = r:CreateTexture(nil, "BACKGROUND")
+    r:SetHeight(MENU_ROW)
+    r.sel = r:CreateTexture(nil, "BACKGROUND") -- the current choice
+    r.sel:SetAllPoints()
+    r.sel:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 0.10)
+    r.hl = r:CreateTexture(nil, "BORDER")
     r.hl:SetAllPoints()
     r.hl:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 0.15)
     r.hl:Hide()
-    r.dot = r:CreateTexture(nil, "ARTWORK") -- the current choice
-    r.dot:SetSize(5, 5)
-    r.dot:SetPoint("LEFT", 5, 0)
-    r.dot:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 1)
+    r.check = r:CreateTexture(nil, "ARTWORK")
+    r.check:SetSize(14, 14)
+    r.check:SetPoint("LEFT", 3, 0)
+    r.check:SetTexture(CHECK)
+    r.check:SetVertexColor(T.accent[1], T.accent[2], T.accent[3])
+    r.right = W.Text(r, 11, { 0.73, 0.68, 0.6 }, "RIGHT")
+    r.right:SetPoint("RIGHT", -6, 0)
+    r.tag = CreateFrame("Frame", nil, r)
+    r.tag:SetHeight(12)
+    W.Texture(r.tag, "BACKGROUND", { T.accent[1], T.accent[2], T.accent[3], 1 }):SetAllPoints()
+    r.tag.text = W.Text(r.tag, 9, { 0.1, 0.07, 0.03 }, "CENTER")
+    r.tag.text:SetPoint("CENTER", 0, 0)
     r.text = W.Text(r, 12, T.text)
-    r.text:SetPoint("LEFT", 16, 0)
-    r.text:SetPoint("RIGHT", -4, 0)
+    r.text:SetPoint("LEFT", 20, 0)
     r.text:SetWordWrap(false)
     r:SetScript("OnEnter", function(self) self.hl:Show() end)
     r:SetScript("OnLeave", function(self) self.hl:Hide() end)
@@ -1392,11 +2038,11 @@ local function MenuSize(i)
     local s = menu.sizes[i]
     if s then return s end
     s = CreateFrame("Frame", nil, menu)
-    s:SetSize(188, 20)
+    s:SetHeight(20)
     s.text = W.Text(s, 12, T.text)
-    s.text:SetPoint("LEFT", 16, 0)
+    s.text:SetPoint("LEFT", 20, 0)
     s.plus = W.Button(s, 20, 18, "+")
-    s.plus:SetPoint("RIGHT", 0, 0)
+    s.plus:SetPoint("RIGHT", -4, 0)
     s.value = W.Text(s, 12, T.accent, "CENTER")
     s.value:SetPoint("RIGHT", s.plus, "LEFT", -4, 0)
     s.value:SetWidth(40)
@@ -1411,6 +2057,7 @@ local function Report(win, channel, count)
         CUI:Print("The meter can be reported once the fight is over (the game locks the numbers during it).")
         return
     end
+    win.bdCol = nil -- an Overview window reports its main column
     local mode = Mode(win)
     local session = Fetch(win)
     local sources = session and session.combatSources
@@ -1435,8 +2082,33 @@ local function Report(win, channel, count)
     end
 end
 
-function OpenMenu(win, which)
-    if menu and menu:IsShown() and menu.win == win and menu.which == which then CloseMenu() return end
+-- Boss fights in the fight menu. The game's fight list may say so itself (looked for under a few names); if not,
+-- every boss pulled since the meter was set up is remembered by name (ENCOUNTER_START) and matched to the list.
+db.bossNames = db.bossNames or {}
+local function IsBoss(s, name)
+    for _, f in ipairs({ "isBossFight", "isBoss", "isEncounter" }) do
+        if IsTrue(s[f]) then return true end
+    end
+    local id = s.encounterID
+    if Plain(id) and id > 0 then return true end
+    return name and db.bossNames[name] and true or false
+end
+
+-- Switch a window to / from the Overview: it needs more width for its columns (given back when you switch away)
+local function SetMode(win, key)
+    local cfg = win.cfg
+    if key == cfg.mode then return end
+    if key == "aio" then
+        if cfg.width < AIO_W then cfg.preAioW = cfg.width; cfg.width = AIO_W end
+    elseif cfg.mode == "aio" and cfg.preAioW then
+        cfg.width, cfg.preAioW = cfg.preAioW, nil
+    end
+    cfg.mode = key
+    HideBreakdown(true)
+end
+
+function OpenMenu(win, which, keep)
+    if not keep and menu and menu:IsShown() and menu.win == win and menu.which == which then CloseMenu() return end
     if not menu then
         catcher = CreateFrame("Button", nil, UIParent)
         catcher:SetAllPoints(UIParent)
@@ -1447,42 +2119,85 @@ function OpenMenu(win, which)
         menu:SetFrameStrata("FULLSCREEN_DIALOG")
         menu:SetClampedToScreen(true)
         menu:EnableMouse(true)
-        W.Texture(menu, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 1 }):SetAllPoints()
+        W.Texture(menu, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.98 }):SetAllPoints()
         W.Border(menu, 1, T.border, "BORDER")
-        menu.rows, menu.heads, menu.sizes = {}, {}, {}
+        menu.rows, menu.heads, menu.sizes, menu.lines = {}, {}, {}, {}
     end
     menu.win, menu.which = win, which
     local cfg = win.cfg
+    local mw = which == "fight" and 236 or (which == "show" and 214 or 210) -- menu width
     for _, r in ipairs(menu.rows) do r:Hide() end
     for _, h in ipairs(menu.heads) do h:Hide() end
     for _, s in ipairs(menu.sizes) do s:Hide() end
-    local y, n, nh, ns = -6, 0, 0, 0
-    local function Heading(text)
+    for _, l in ipairs(menu.lines) do l:Hide() end
+    local y, n, nh, ns, nl = -4, 0, 0, 0, 0
+    local function Heading(text, line)
+        if line then
+            nl = nl + 1
+            local l = menu.lines[nl]
+            if not l then l = W.Texture(menu, "ARTWORK", T.line); l:SetHeight(1); menu.lines[nl] = l end
+            l:ClearAllPoints()
+            l:SetPoint("TOPLEFT", 1, y - 2)
+            l:SetPoint("TOPRIGHT", -1, y - 2)
+            l:Show()
+            y = y - 4
+        end
         nh = nh + 1
         local h = menu.heads[nh]
-        if not h then h = W.Text(menu, 11, T.accent); menu.heads[nh] = h end
+        if not h then h = W.Text(menu, 10, HEADC); menu.heads[nh] = h end
         h:ClearAllPoints()
-        h:SetPoint("TOPLEFT", 8, y - 2)
-        h:SetText(text)
+        h:SetPoint("TOPLEFT", 12, y - 4)
+        h:SetText(text:upper())
         h:Show()
-        y = y - 18
+        y = y - 17
     end
-    local function Item(text, current, fn)
+    -- opts: right = note on the right, tag = BOSS / new, keep = the menu stays open (toggles)
+    local function Item(text, current, fn, opts)
+        opts = opts or {}
         n = n + 1
         local r = MenuRow(n)
         r:ClearAllPoints()
-        r:SetPoint("TOPLEFT", 6, y)
+        r:SetPoint("TOPLEFT", 1, y)
+        r:SetWidth(mw - 2)
         r.text:SetText(text)
-        r.dot:SetShown(current and true or false)
-        r:SetScript("OnClick", function() CloseMenu(); fn() end)
+        r.check:SetShown(current and true or false)
+        r.sel:SetShown(current and true or false)
+        if current then r.text:SetTextColor(T.accent[1], T.accent[2], T.accent[3]) else r.text:SetTextColor(T.text[1], T.text[2], T.text[3]) end
+        r.right:SetText(opts.right or "")
+        local rightEdge = r.right
+        if opts.tag then
+            r.tag.text:SetText(opts.tag)
+            r.tag:SetWidth((r.tag.text:GetStringWidth() or 20) + 8)
+            r.tag:ClearAllPoints()
+            if opts.right and opts.right ~= "" then
+                r.tag:SetPoint("RIGHT", r, "RIGHT", -12 - (r.right:GetStringWidth() or 28), 0)
+            else
+                r.tag:SetPoint("RIGHT", r, "RIGHT", -6, 0)
+            end
+            r.tag:Show()
+            rightEdge = r.tag
+        else
+            r.tag:Hide()
+        end
+        r.text:ClearAllPoints()
+        r.text:SetPoint("LEFT", 20, 0)
+        if rightEdge == r.tag then
+            r.text:SetPoint("RIGHT", r.tag, "LEFT", -6, 0)
+        else
+            r.text:SetPoint("RIGHT", r, "RIGHT", -10 - (r.right:GetStringWidth() or 0), 0)
+        end
+        r:SetScript("OnClick", function()
+            if opts.keep then fn(); OpenMenu(win, which, true) else CloseMenu(); fn() end
+        end)
         r:Show()
-        y = y - 19
+        y = y - MENU_ROW
     end
     local function Size(text, key, lo, hi, step)
         ns = ns + 1
         local s = MenuSize(ns)
         s:ClearAllPoints()
-        s:SetPoint("TOPLEFT", 6, y)
+        s:SetPoint("TOPLEFT", 1, y)
+        s:SetWidth(mw - 2)
         s.text:SetText(text)
         s.value:SetText(tostring(cfg[key]))
         local function Set(v)
@@ -1496,31 +2211,49 @@ function OpenMenu(win, which)
         s:Show()
         y = y - 21
     end
-    local function Show(fn) return function() fn(); win.offset = 0; Paint(win) end end
+    local function Show(fn) return function() fn(); win.offset = 0; Layout(win); Paint(win) end end
 
     if which == "show" then
-        Heading("Show")
-        for _, m in ipairs(MODES) do
-            Item(m.label, m.key == Mode(win).key, Show(function() cfg.mode = m.key end))
+        -- grouped: Damage / Healing / Utility, then the Overview window style
+        local first = true
+        for _, group in ipairs(MODE_GROUPS) do
+            local any = false
+            for _, m in ipairs(MODES) do if m.group == group then any = true break end end
+            if any then
+                Heading(group, not first)
+                first = false
+                for _, m in ipairs(MODES) do
+                    if m.group == group then
+                        Item(m.label, cfg.mode == m.key, Show(function() SetMode(win, m.key) end), { tag = m.tag })
+                    end
+                end
+            end
+        end
+        if #COLS > 1 then
+            Heading("Window style", true)
+            Item("Overview (all-in-one)", cfg.mode == "aio", Show(function() SetMode(win, "aio") end), { tag = "new" })
         end
     elseif which == "fight" then
-        Heading("Fight")
-        Item("Current fight", not win.segmentID and cfg.segment ~= "overall", Show(function() win.segmentID = nil; cfg.segment = "current" end))
-        Item("Overall", not win.segmentID and cfg.segment == "overall", Show(function() win.segmentID = nil; cfg.segment = "overall" end))
+        -- current and overall with their length, then earlier fights newest first (bosses tagged)
+        local function LenOf(kind)
+            local sess = FetchType(win, (Mode(win) or MODES[1]).type, kind)
+            return Length(sess and sess.durationSeconds) or ""
+        end
+        Item("Current fight", not win.segmentID and cfg.segment ~= "overall",
+            Show(function() win.segmentID = nil; cfg.segment = "current" end), { right = LenOf(ST.Current) })
+        Item("Overall", not win.segmentID and cfg.segment == "overall",
+            Show(function() win.segmentID = nil; cfg.segment = "overall" end), { right = LenOf(ST.Overall) })
         local ok, list = pcall(C_DamageMeter.GetAvailableCombatSessions)
         if ok and type(list) == "table" then
             local added = 0
             for i = #list, 1, -1 do -- newest first, a handful
                 local s = list[i]
                 if added < 12 and type(s) == "table" and type(s.sessionID) == "number" and not Secret(s.sessionID) then
+                    if added == 0 then Heading("Earlier fights", true) end
                     added = added + 1
                     local name = (type(s.name) == "string" and not Secret(s.name) and s.name ~= "" and s.name) or ("Fight " .. s.sessionID)
-                    local secs = s.durationSeconds
-                    local shown = name
-                    if type(secs) == "number" and not Secret(secs) then
-                        shown = string.format("%s  %d:%02d", name, math.floor(secs / 60), math.floor(secs % 60))
-                    end
-                    Item(shown, win.segmentID == s.sessionID, Show(function() win.segmentID = s.sessionID; win.segmentName = name end))
+                    Item(name, win.segmentID == s.sessionID, Show(function() win.segmentID = s.sessionID; win.segmentName = name end),
+                        { right = Length(s.durationSeconds) or "", tag = IsBoss(s, name) and "BOSS" or nil })
                 end
             end
         end
@@ -1532,7 +2265,27 @@ function OpenMenu(win, which)
         Item("New window", false, function() NewWindow(win) end)
         if #wins > 1 then Item("Close this window", false, function() CloseWindow(win) end) end
         Item("Reset all fights", false, ResetAll)
-        Heading("Report the top 5 to")
+        if cfg.mode == "aio" then -- pick the Overview's columns (the menu stays open while you pick)
+            Heading("Columns", true)
+            local on = AioCols(win)
+            local set = {}
+            for _, c in ipairs(on) do set[c.key] = true end
+            for _, c in ipairs(COLS) do
+                Item(c.name, set[c.key], function()
+                    if set[c.key] then
+                        if #on <= 1 then return end -- keep one
+                        cfg.cols[c.key] = nil
+                    else
+                        if #on >= AIO_MAXCOLS then CUI:Print("Damage Meter: " .. AIO_MAXCOLS .. " columns is the most a window shows.") return end
+                        cfg.cols[c.key] = true
+                    end
+                    HideBreakdown(true)
+                    Layout(win)
+                    Paint(win)
+                end, { keep = true })
+            end
+        end
+        Heading("Report the top 5 to", true)
         if IsInRaid and IsInRaid() then Item("Raid", false, function() Report(win, "RAID", 5) end)
         elseif IsInGroup and IsInGroup() then Item("Party", false, function() Report(win, "PARTY", 5) end) end
         if IsInGuild and IsInGuild() then Item("Guild", false, function() Report(win, "GUILD", 5) end) end
@@ -1540,12 +2293,24 @@ function OpenMenu(win, which)
         Item("Just me", false, function() Report(win, nil, 5) end)
         Item("More settings", false, function() CUI:OpenConfig("Damage Meter") end)
     end
-    menu:SetSize(200, -y + 6)
+    menu:SetSize(mw, -y + 4)
+    -- open under the title strip (like a dropdown) when there is room, else above it; the fight menu lines up
+    -- with the right edge, the others with the left
     menu:ClearAllPoints()
-    menu:SetPoint("BOTTOMLEFT", win.head, "TOPLEFT", -1, 3)
+    local s = (win.head:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+    local bottom = (win.head:GetBottom() or 0) * s
+    local below = bottom - (menu:GetHeight() or 0) - 4 > 0
+    local side = which == "fight" and "RIGHT" or "LEFT"
+    local dx = which == "fight" and 1 or -1
+    if below then
+        menu:SetPoint("TOP" .. side, win.head, "BOTTOM" .. side, dx, -3)
+    else
+        menu:SetPoint("BOTTOM" .. side, win.head, "TOP" .. side, dx, 3)
+    end
     catcher:Show()
     menu:Show()
 end
+
 
 --------------------------------------------------------------------------------
 -- Events
@@ -1625,11 +2390,16 @@ ApplyKeys()
 
 local ev = CreateFrame("Frame")
 for _, event in ipairs({ "DAMAGE_METER_COMBAT_SESSION_UPDATED", "DAMAGE_METER_CURRENT_SESSION_UPDATED", "DAMAGE_METER_RESET",
-    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE", "ZONE_CHANGED_NEW_AREA" }) do
+    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE", "ZONE_CHANGED_NEW_AREA",
+    "ENCOUNTER_START" }) do
     pcall(ev.RegisterEvent, ev, event)
 end
-ev:SetScript("OnEvent", function(_, event)
-    if event == "DAMAGE_METER_RESET" then
+ev:SetScript("OnEvent", function(_, event, ...)
+    if event == "ENCOUNTER_START" then -- remember the boss by name, for the BOSS tag in the fight menu
+        local _, name = ...
+        if type(name) == "string" and not Secret(name) and name ~= "" then db.bossNames[name] = true end
+        return
+    elseif event == "DAMAGE_METER_RESET" then
         for _, win in ipairs(wins) do win.segmentID = nil; win.offset = 0 end
     elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" or event == "GROUP_ROSTER_UPDATE"
         or event == "ZONE_CHANGED_NEW_AREA" then
@@ -1783,7 +2553,8 @@ CUI:RegisterPage("Damage Meter", function(page)
     y = y - 10
 
     local note = W.Notes(page, 4, y, width, "", {
-        { "On the window", "everything about a window is on its title strip. Clicking the title itself also opens what to show." },
+        { "On the window", "everything about a window is on its title strip. Click the title for what to show (grouped: damage, healing, utility), click the fight label beside it for which fight (bosses are tagged BOSS)." },
+        { "Overview window", "pick Overview (all-in-one) in the what-to-show menu: one row per player with several columns side by side - DPS, damage, HPS, interrupts, deaths by default. Choose the columns (up to " .. AIO_MAXCOLS .. ") in the window menu. Point at a number for that column's breakdown." },
         { "More windows", "each window keeps its own choice - damage in one, HPS in another, the overall total in a third. Up to " .. MAX_WINDOWS .. ". Each has its own box in Layout mode." },
         { "Buttons on the strip", "what to show, which fight, this window (rows, width, lock, close), reset all fights (click twice), and + for another window." },
         { "Moving and sizing", "drag a window by its title strip or its background; drag its bottom-right corner to make it wider or longer. The padlock beside the corner fixes it in place. Layout mode still works too." },

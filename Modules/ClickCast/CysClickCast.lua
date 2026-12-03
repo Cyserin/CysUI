@@ -107,7 +107,19 @@ local function AttrsFor(b, out)
             out[b.mods .. "type" .. sfx] = "spell"
         end
     end
-    if b.kind == "spell" and b.id then
+    local resLines = b.kind == "spell" and b.id and b.btn == 1 and CUI.ClickRes and CUI.ClickRes.ResLines
+        and CUI.ClickRes.ResLines()
+    if resLines then
+        -- a left-click heal with Click to Res on: a dead friend gets your res instead (a heal can't land on
+        -- them anyway), anyone alive gets the heal. The game checks "dead" at the moment you click.
+        local spell = b.name or SpellName(b.id)
+        if b.max == false then
+            local rank = SpellRank(b.id)
+            if rank then spell = spell .. "(" .. rank .. ")" end
+        end
+        out[b.mods .. "type" .. key] = "macro"
+        out[b.mods .. "macrotext" .. key] = resLines .. "/cast [@mouseover] " .. spell
+    elseif b.kind == "spell" and b.id then
         out[b.mods .. "type" .. key] = "spell"
         out[b.mods .. "spell" .. key] = (b.max ~= false and b.name) or b.id
     elseif b.kind == "macro" and b.macro then
