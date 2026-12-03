@@ -523,6 +523,7 @@ if CysChangelog then
               improved = {
                   "Spell Scout: Paladin guides for Holy, Retribution and Protection, from Wowhead's WoW Forever leveling guides. Each one says which spells and ranks to buy at every level, what to skip and why, and has a quick reference on its settings page (rotation, seals, talents).",
                   "Spell Scout: Druid guides for Feral, Bear (tank), Balance and Restoration, from Wowhead's WoW Forever leveling guides, with what to buy at each level, what to skip and why, and a quick reference on the settings page (rotation, talents, professions). New file: restart the game once.",
+                  "Spell Scout: Hunter guides for Beast Mastery, Marksmanship and Survival, from Wowhead's WoW Forever leveling guides, with what to buy at each level, what to skip and why, and a quick reference on the settings page (rotation, AoE, talents, pets). New file: restart the game once.",
                   "Spell Scout: the level-up box is much smaller. One line per spell with its tags on the right (optional, from level N); hover a spell for the reason, and hover the Skip line for what to skip and why. The level sits in the title bar; hover the title bar for the guide's name.",
                   "Spell Scout: new switch on its settings page, Write the reasons in the box, for the old look with the reasons under each spell.",
               },

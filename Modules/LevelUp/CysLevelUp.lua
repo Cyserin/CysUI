@@ -766,7 +766,7 @@ CUI:RegisterModule({
     key = "levelup",
     name = "Level-Up Spells",
     addon = "CysUI",
-    desc = "When you level up or open your trainer, a small box lists the spells worth buying now (hover one for why; skipped ranks stay on the list). Guides for Shaman, Paladin and Druid so far; more classes are coming.",
+    desc = "When you level up or open your trainer, a small box lists the spells worth buying now (hover one for why; skipped ranks stay on the list). Guides for Shaman, Paladin, Druid and Hunter so far; more classes are coming.",
     onEnable = Enable,
     open = function() CUI:OpenConfig("Level-Up Spells") end,
 })
