@@ -31,7 +31,7 @@ local db = CysUIDB.meter
 local DEFAULTS = { rowH = 18, fontSize = 11, show = "always", hideGame = true, classColors = true, rank = true, rate = 0.5,
     icons = true, pinMe = true, hover = true, more = false, autoCurrent = true,
     hideParty = false, hideRaid = false, hidePvP = false, hideWorld = false, greyOOC = false, timer = false,
-    fit = false, growUp = false, quietHead = true }
+    fit = false, growUp = false, quietHead = true, footer = true }
 for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
 -- back to full-size windows: switch off the shrink-to-rows / grow-up look once (both stay in settings)
 if not db.fullWinV1 then db.fit, db.growUp, db.fullWinV1 = false, false, true end
@@ -44,6 +44,9 @@ local MAX_WINDOWS = 5
 
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 local HEAD = 18
+local FOOT = 16 -- the group total line at the bottom
+local function FootH() return db.footer and FOOT or 0 end
+local function WinH(rows) return HEAD + rows * (db.rowH + 1) + 2 + FootH() end
 local DT, ST = Enum.DamageMeterType, Enum.DamageMeterSessionType or {}
 local MODES = {}
 for _, m in ipairs({
@@ -124,12 +127,83 @@ local function GameOn()
 end
 
 --------------------------------------------------------------------------------
--- Breakdown: point at a row and its spells open in a small panel beside the window - icon, name, a bar and the
--- amount for each. It is our own panel (not the game tooltip), so it can show locked values during combat too:
--- your own row always, other players whenever the game hands their list out (otherwise it says so and shows
--- them once the fight is over). It follows the fight while you keep pointing.
+-- Breakdown: point at a row and that player's spells open in a panel beside the window. It is our own panel (not
+-- the game tooltip), so it can show locked values during combat too: your own row always, other players whenever
+-- the game hands their list out (otherwise it says so and fills in once the fight is over). It follows the fight
+-- while you keep pointing.
+--
+--   header   class tile, name, rank and spec, total, per second and share of the group
+--   spells   icon, bar, amount / per second / share. Pet spells sit under one "Wolf (pet)" line (click it to open)
+--   targets  out of combat, damage modes: who this player hit, read from the game's Enemy damage taken list
+--
+-- Shares during a fight: an addon can't divide a locked number, but the game's curve object can map one onto
+-- 0-100 for us (two points: 0 -> 0 and the total -> 100), and the result can still be shown.
 --------------------------------------------------------------------------------
-local bd
+local BD_W, BD_ROW = 300, 19
+local COL_PCT, COL_PER, COL_AMT = 36, 50, 52
+local bd, ShowBreakdown
+
+local function Plain(v) return type(v) == "number" and not Secret(v) end
+
+-- a "curve" for shares: our own math when the total is unlocked, the game's curve object when it is locked
+local function MakeShare(whole)
+    if Plain(whole) then return { plain = whole } end
+    if type(whole) ~= "number" or not (C_CurveUtil and C_CurveUtil.CreateCurve) then return nil end
+    local ok, curve = pcall(function()
+        local c = C_CurveUtil.CreateCurve()
+        c:AddPoint(0, 0)
+        c:AddPoint(whole, 100)
+        return c
+    end)
+    return ok and curve or nil
+end
+local function ShareOf(share, part)
+    if not share or type(part) ~= "number" then return nil end
+    if share.plain then
+        if share.plain > 0 and Plain(part) then return part / share.plain * 100 end
+        return nil
+    end
+    local ok, v = pcall(share.Evaluate, share, part)
+    if ok and type(v) == "number" then return v end
+    return nil
+end
+local function SetShare(fs, share, part)
+    local v = ShareOf(share, part)
+    if v == nil or not pcall(fs.SetFormattedText, fs, "%.0f%%", v) then fs:SetText("") end
+end
+
+-- spec name from the icon the game hands out (looked up once, out of combat)
+local specNames
+local function MySpec()
+    local ok, name = pcall(function()
+        local i = GetSpecialization and GetSpecialization()
+        if not i then return nil end
+        local _, specName = GetSpecializationInfo(i)
+        return specName
+    end)
+    return ok and type(name) == "string" and name ~= "" and name or nil
+end
+local function SpecName(icon)
+    if not Plain(icon) then return nil end
+    if not specNames then
+        specNames = {}
+        pcall(function()
+            for classID = 1, (GetNumClasses and GetNumClasses() or 0) do
+                for i = 1, (GetNumSpecializationsForClassID and GetNumSpecializationsForClassID(classID) or 0) do
+                    local _, name, _, specIcon = GetSpecializationInfoForClassID(classID, i)
+                    if specIcon and name then specNames[specIcon] = name end
+                end
+            end
+        end)
+    end
+    return specNames[icon]
+end
+
+local function PerLabel(mode)
+    if mode.key == "healing" or mode.key == "hps" then return "HPS" end
+    return "DPS"
+end
+
 local function BreakRow(i)
     local r = bd.rows[i]
     if r then return r end
@@ -146,7 +220,8 @@ local function BreakRow(i)
     local back = r.bar:CreateTexture(nil, "BACKGROUND")
     back:SetAllPoints()
     back:SetColorTexture(0.16, 0.16, 0.16, 0.6)
-    -- point at a spell (with the breakdown pinned open by a click) for the game's spell tooltip
+    -- point at a spell (with the breakdown pinned open by a click) for the game's spell tooltip;
+    -- click a pet line to open or close its spells
     r:EnableMouse(true)
     r:SetScript("OnEnter", function(self)
         local id = self.spellID
@@ -157,18 +232,117 @@ local function BreakRow(i)
         if pcall(GameTooltip.SetSpellByID, GameTooltip, id) then GameTooltip:Show() else GameTooltip:Hide() end
     end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    r.value = r.bar:CreateFontString(nil, "OVERLAY")
-    r.value:SetFont(CysUICompat.Font(), CysUICompat.FontSize(11), "")
-    r.value:SetPoint("RIGHT", -4, 0)
+    r:SetScript("OnMouseUp", function(self)
+        if not self.petKey then return end
+        bd.petOpen[self.petKey] = not bd.petOpen[self.petKey] or nil
+        if bd.row then ShowBreakdown(bd.row) end
+    end)
+    local function Col(width, x)
+        local fs = r.bar:CreateFontString(nil, "OVERLAY")
+        fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(11), "")
+        fs:SetJustifyH("RIGHT")
+        fs:SetWidth(width)
+        fs:SetPoint("RIGHT", x, 0)
+        fs:SetShadowOffset(1, -1)
+        return fs
+    end
+    r.pct = Col(COL_PCT, -4)
+    r.per = Col(COL_PER, -4 - COL_PCT)
+    r.amt = Col(COL_AMT, -4 - COL_PCT - COL_PER)
     r.name = r.bar:CreateFontString(nil, "OVERLAY")
     r.name:SetFont(CysUICompat.Font(), CysUICompat.FontSize(11), "")
+    r.name:SetShadowOffset(1, -1)
     r.name:SetPoint("LEFT", 4, 0)
-    r.name:SetPoint("RIGHT", r.value, "LEFT", -6, 0)
+    r.name:SetPoint("RIGHT", r.amt, "LEFT", -4, 0)
     r.name:SetJustifyH("LEFT")
     r.name:SetWordWrap(false)
     bd.rows[i] = r
     return r
 end
+local function Heading(i)
+    local h = bd.heads[i]
+    if h then return h end
+    h = CreateFrame("Frame", nil, bd)
+    h:SetHeight(14)
+    h.text = W.Text(h, 11, T.accent)
+    h.text:SetPoint("LEFT", 0, 0)
+    local function Lab(width, x)
+        local fs = W.Text(h, 10, { 0.6, 0.6, 0.6 }, "RIGHT")
+        fs:SetWidth(width)
+        fs:SetPoint("RIGHT", x, 0)
+        return fs
+    end
+    h.pct = Lab(COL_PCT, -4)
+    h.per = Lab(COL_PER, -4 - COL_PCT)
+    h.amt = Lab(COL_AMT, -4 - COL_PCT - COL_PER)
+    bd.heads[i] = h
+    return h
+end
+
+-- who this player hit: the game's Enemy damage taken list, per enemy, the spells that landed on it and who cast
+-- them. Out of combat only (enemy ids and amounts are locked during a fight); kept until the fight list changes.
+local function NameKey(name)
+    if type(name) ~= "string" or Secret(name) then return nil end
+    return Ambiguate and Ambiguate(name, "short") or name
+end
+local function Targets(win, src)
+    if not DT.EnemyDamageTaken or InCombatLockdown() then return nil end
+    local who = NameKey(src.name)
+    if not who then return nil end
+    local ok, session
+    if win.segmentID then
+        ok, session = pcall(C_DamageMeter.GetCombatSessionFromID, win.segmentID, DT.EnemyDamageTaken)
+    else
+        ok, session = pcall(C_DamageMeter.GetCombatSessionFromType, SessionKind(win), DT.EnemyDamageTaken)
+    end
+    local enemies = ok and type(session) == "table" and session.combatSources
+    if type(enemies) ~= "table" then return nil end
+    local key = table.concat({ tostring(win.segmentID or win.cfg.segment), who, #enemies,
+        tostring(Plain(session.durationSeconds) and session.durationSeconds or ""), tostring(Plain(session.totalAmount) and session.totalAmount or "") }, "|")
+    bd.tcache = bd.tcache or {}
+    if bd.tcache[key] then return bd.tcache[key] end
+    local list = {}
+    for e = 1, math.min(#enemies, 30) do
+        local enemy = enemies[e]
+        local okD, detail
+        if win.segmentID and C_DamageMeter.GetCombatSessionSourceFromID then
+            okD, detail = pcall(C_DamageMeter.GetCombatSessionSourceFromID, win.segmentID, DT.EnemyDamageTaken, enemy.sourceGUID, enemy.sourceCreatureID)
+        else
+            okD, detail = pcall(C_DamageMeter.GetCombatSessionSourceFromType, SessionKind(win), DT.EnemyDamageTaken, enemy.sourceGUID, enemy.sourceCreatureID)
+        end
+        local spells = okD and type(detail) == "table" and detail.combatSpells
+        local sum = 0
+        if type(spells) == "table" then
+            for _, sp in ipairs(spells) do
+                local d = sp.combatSpellDetails
+                if type(d) == "table" then
+                    local each = d[1] and d or { d } -- a list of casters, or a single one
+                    for _, c in ipairs(each) do
+                        if type(c) == "table" and c.isPet ~= true and NameKey(c.unitName) == who then
+                            -- the caster's own amount comes back as 0: with one caster the spell's total is theirs
+                            if Plain(c.amount) and c.amount > 0 then
+                                sum = sum + c.amount
+                            elseif #each == 1 and Plain(sp.totalAmount) then
+                                sum = sum + sp.totalAmount
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        local name = type(enemy.name) == "string" and not Secret(enemy.name) and enemy.name or nil
+        if sum > 0 and name then list[#list + 1] = { name = name, amount = sum } end
+    end
+    table.sort(list, function(a, b) return a.amount > b.amount end)
+    bd.tcache = { [key] = list } -- only the latest one is kept
+    return list
+end
+
+-- the outline on the meter row the panel belongs to
+local function Outline(row, on)
+    if row and row.outline then row.outline:SetShown(on and true or false) end
+end
+
 -- force = close it even when it was pinned open by a click
 local function HideBreakdown(force)
     if not bd then return end
@@ -176,13 +350,15 @@ local function HideBreakdown(force)
         if bd.row ~= bd.locked then bd.row = bd.locked; if Paint and bd.locked.win then Paint(bd.locked.win) end end
         return
     end
+    Outline(bd.locked, false)
     bd.locked = nil
     local owner = GameTooltip:GetOwner()
     if owner and owner.GetParent and owner:GetParent() == bd then GameTooltip:Hide() end
     bd:Hide()
     bd.row = nil
 end
-local function ShowBreakdown(row)
+
+function ShowBreakdown(row)
     local src, win = row and row.src, row and row.win
     if not (src and win and (db.hover or (bd and bd.locked == row))) then return HideBreakdown() end
     if not bd then
@@ -191,75 +367,273 @@ local function ShowBreakdown(row)
         bd:SetClampedToScreen(true)
         W.Texture(bd, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.96 }):SetAllPoints()
         W.Border(bd, 1, T.border, "BORDER")
-        bd.title = W.Text(bd, 12, T.accent)
-        bd.title:SetPoint("TOPLEFT", 8, -7)
-        bd.total = W.Text(bd, 11, { 1, 1, 1 }, "RIGHT")
-        bd.total:SetPoint("TOPRIGHT", -8, -8)
+        -- header: class tile, name / rank and spec on the left; total / per second and share on the right
+        bd.tile = bd:CreateTexture(nil, "ARTWORK")
+        bd.tile:SetSize(30, 30)
+        bd.tile:SetPoint("TOPLEFT", 8, -8)
+        bd.tile:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES")
+        bd.total = W.Text(bd, 13, { 1, 1, 1 }, "RIGHT")
+        bd.total:SetPoint("TOPRIGHT", -8, -9)
+        bd.rate = W.Text(bd, 10, { 0.8, 0.8, 0.8 }, "RIGHT")
+        bd.rate:SetPoint("TOPRIGHT", -8, -26)
+        bd.title = W.Text(bd, 13, T.accent)
+        bd.title:SetPoint("TOPLEFT", 46, -9)
         bd.title:SetPoint("RIGHT", bd.total, "LEFT", -6, 0)
         bd.title:SetWordWrap(false)
+        bd.sub = W.Text(bd, 10, { 0.7, 0.7, 0.7 })
+        bd.sub:SetPoint("TOPLEFT", 46, -26)
+        bd.sub:SetPoint("RIGHT", bd.rate, "LEFT", -6, 0)
+        bd.sub:SetWordWrap(false)
+        bd.specIcon = bd:CreateTexture(nil, "ARTWORK")
+        bd.specIcon:SetSize(12, 12)
+        bd.specIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        bd.spec = W.Text(bd, 10, { 0.7, 0.7, 0.7 })
+        bd.spec:SetPoint("LEFT", bd.specIcon, "RIGHT", 3, 0)
+        bd.spec:SetPoint("RIGHT", bd.rate, "LEFT", -6, 0)
+        bd.spec:SetWordWrap(false)
+        bd.line = W.Texture(bd, "ARTWORK", T.line)
+        bd.line:SetHeight(1)
+        bd.line:SetPoint("TOPLEFT", 6, -44)
+        bd.line:SetPoint("TOPRIGHT", -6, -44)
         bd.note = W.Text(bd, 11, { 0.7, 0.7, 0.7 })
         bd.note:SetWordWrap(true)
-        bd.rows = {}
+        bd.hint = W.Text(bd, 10, { 0.55, 0.55, 0.55 })
+        bd.hint:SetWordWrap(true)
+        bd.rows, bd.heads, bd.petOpen = {}, {}, {}
     end
+    if bd.row and bd.row ~= row and bd.row ~= bd.locked then Outline(bd.row, false) end
     bd.row = row
+    Outline(row, true)
     local mode = Mode(win)
+    local session = win.session
+    local shift = IsShiftKeyDown()
+
+    -- header
+    local class = src.classFilename
+    local plainClass = type(class) == "string" and not Secret(class) and class or nil
+    local cr, cg, cb = T.accent[1] * 0.8, T.accent[2] * 0.8, T.accent[3] * 0.8
+    local cc = db.classColors and plainClass and RAID_CLASS_COLORS and RAID_CLASS_COLORS[plainClass]
+    if cc then cr, cg, cb = cc.r, cc.g, cc.b end
+    local coords = plainClass and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[plainClass]
+    if coords then
+        bd.tile:SetTexCoord(coords[1] + 0.01, coords[2] - 0.01, coords[3] + 0.01, coords[4] - 0.01)
+        bd.tile:Show()
+    else
+        bd.tile:Hide()
+    end
     if not pcall(bd.title.SetText, bd.title, src.name) then bd.title:SetText(mode.label) end
+    bd.title:SetTextColor(cc and cr or T.accent[1], cc and cg or T.accent[2], cc and cb or T.accent[3])
+    -- rank, then the spec icon (the game hands it out locked, but a texture can still show it) and the spec name
+    -- where we can know it: always for yourself, for others only if the icon comes unlocked
+    bd.sub:SetText("#" .. (row.rank or "?"))
+    bd.specIcon:ClearAllPoints()
+    bd.specIcon:SetPoint("LEFT", bd.sub, "LEFT", (bd.sub:GetStringWidth() or 12) + 6, 0)
+    local hasIcon = type(src.specIconID) == "number" and pcall(bd.specIcon.SetTexture, bd.specIcon, src.specIconID)
+    bd.specIcon:SetShown(hasIcon and true or false)
+    local spec = (src.isLocalPlayer == true and MySpec()) or SpecName(src.specIconID)
+    bd.spec:SetText(spec or "")
+    if not hasIcon then
+        bd.spec:ClearAllPoints()
+        bd.spec:SetPoint("LEFT", bd.sub, "LEFT", (bd.sub:GetStringWidth() or 12) + 6, 0)
+        bd.spec:SetPoint("RIGHT", bd.rate, "LEFT", -6, 0)
+    else
+        bd.spec:ClearAllPoints()
+        bd.spec:SetPoint("LEFT", bd.specIcon, "RIGHT", 3, 0)
+        bd.spec:SetPoint("RIGHT", bd.rate, "LEFT", -6, 0)
+    end
     local total, fT = Short(src.totalAmount)
     if not pcall(bd.total.SetFormattedText, bd.total, fT, total) then bd.total:SetText("") end
-    local cr, cg, cb = T.accent[1] * 0.8, T.accent[2] * 0.8, T.accent[3] * 0.8
-    local class = src.classFilename
-    local cc = db.classColors and type(class) == "string" and not Secret(class) and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
-    if cc then cr, cg, cb = cc.r, cc.g, cc.b end
+    local groupShare = ShareOf(MakeShare(session and session.totalAmount), src.totalAmount)
+    local okR
+    if mode.per and type(src.amountPerSecond) == "number" then
+        local per, fP = Short(src.amountPerSecond)
+        if groupShare ~= nil then
+            okR = pcall(bd.rate.SetFormattedText, bd.rate, fP .. " " .. PerLabel(mode) .. "  |cFF888888·|r  %.0f%%", per, groupShare)
+        else
+            okR = pcall(bd.rate.SetFormattedText, bd.rate, fP .. " " .. PerLabel(mode), per)
+        end
+    elseif groupShare ~= nil then
+        okR = pcall(bd.rate.SetFormattedText, bd.rate, "%.0f%% of group", groupShare)
+    end
+    if not okR then bd.rate:SetText("") end
 
+    -- spells, pets grouped
     local ok, detail = SessionSource(win, src)
     local spells = ok and type(detail) == "table" and detail.combatSpells
     local n = type(spells) == "table" and #spells or 0
-    local shown = math.min(n, db.more and 15 or 8)
-    for i = 1, shown do
+    local entries, pets, allPlain = {}, {}, true
+    for i = 1, n do
         local sp = spells[i]
-        local r = BreakRow(i)
-        r.spellID = sp.spellID
+        if not Plain(sp.totalAmount) then allPlain = false end
+        local pet = sp.creatureName
+        if type(pet) == "string" and not Secret(pet) and pet ~= "" then
+            local g = pets[pet]
+            if not g then g = { pet = pet, list = {}, sum = 0 }; pets[pet] = g; entries[#entries + 1] = g end
+            g.list[#g.list + 1] = sp
+            if Plain(sp.totalAmount) then g.sum = g.sum + sp.totalAmount end
+        else
+            entries[#entries + 1] = { sp = sp, amount = sp.totalAmount }
+        end
+    end
+    if allPlain then -- unlocked: a pet line takes its place by its combined amount
+        for _, e in ipairs(entries) do if e.pet then e.amount = e.sum end end
+        table.sort(entries, function(a, b) return (a.amount or 0) > (b.amount or 0) end)
+    end
+    local share = ok and type(detail) == "table" and MakeShare(detail.totalAmount)
+    local maxAmount = ok and type(detail) == "table" and detail.maxAmount
+    if allPlain then -- a pet line can be bigger than any single spell
+        for _, e in ipairs(entries) do if e.pet and Plain(maxAmount) and e.sum > maxAmount then maxAmount = e.sum end end
+    end
+    local limit = shift and 40 or (db.more and 15 or 8)
+
+    local y, nr, nh = -50, 0, 0
+    local function Head(text, a, p, c)
+        nh = nh + 1
+        local h = Heading(nh)
+        h:ClearAllPoints()
+        h:SetPoint("TOPLEFT", 8, y)
+        h:SetPoint("TOPRIGHT", -8, y)
+        h.text:SetText(text)
+        h.amt:SetText(a or ""); h.per:SetText(p or ""); h.pct:SetText(c or "")
+        h:Show()
+        y = y - 16
+    end
+    local function NextRow(indent)
+        nr = nr + 1
+        local r = BreakRow(nr)
         r:ClearAllPoints()
-        r:SetPoint("TOPLEFT", 8, -26 - (i - 1) * 19)
-        r:SetPoint("TOPRIGHT", -8, -26 - (i - 1) * 19)
+        r:SetPoint("TOPLEFT", 8 + (indent or 0), y)
+        r:SetPoint("TOPRIGHT", -8, y)
+        r.spellID, r.petKey = nil, nil
+        r.icon:Show()
+        r.bar:SetStatusBarColor(cr, cg, cb, 0.6)
+        y = y - BD_ROW
+        r:Show()
+        return r
+    end
+    local function SpellRow(sp, indent)
+        local r = NextRow(indent)
+        r.spellID = sp.spellID
         local okI, icon = pcall(C_Spell.GetSpellTexture, sp.spellID)
         if not (okI and icon and pcall(r.icon.SetTexture, r.icon, icon)) then r.icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark") end
         local okN, name = pcall(C_Spell.GetSpellName, sp.spellID)
-        if not (okN and name ~= nil and pcall(r.name.SetText, r.name, name)) then
-            if not pcall(r.name.SetText, r.name, sp.creatureName) then r.name:SetText("?") end
+        local pet = sp.creatureName
+        local named
+        if okN and type(name) == "string" then
+            if not indent and type(pet) == "string" and Secret(pet) then -- a pet spell we couldn't group (locked name)
+                named = pcall(r.name.SetFormattedText, r.name, "%s |cFF999999(%s)|r", name, pet)
+            else
+                named = pcall(r.name.SetText, r.name, name)
+            end
         end
-        r.bar:SetStatusBarColor(cr, cg, cb, 0.6)
-        if not pcall(r.bar.SetMinMaxValues, r.bar, 0, detail.maxAmount) then r.bar:SetMinMaxValues(0, 1) end
+        if not named and not pcall(r.name.SetText, r.name, pet) then r.name:SetText("?") end
+        if not pcall(r.bar.SetMinMaxValues, r.bar, 0, maxAmount) then r.bar:SetMinMaxValues(0, 1) end
         if not pcall(r.bar.SetValue, r.bar, sp.totalAmount) then r.bar:SetValue(0) end
-        local amount, fA = Short(sp.totalAmount)
-        local whole, part = detail.totalAmount, sp.totalAmount
-        local okV
-        if type(whole) == "number" and type(part) == "number" and not Secret(whole) and not Secret(part) and whole > 0 then
-            okV = pcall(r.value.SetFormattedText, r.value, fA .. "  %d%%", amount, part / whole * 100 + 0.5) -- unlocked: our own math is fine
+        local a, fA = Short(sp.totalAmount)
+        if not pcall(r.amt.SetFormattedText, r.amt, fA, a) then r.amt:SetText("") end
+        if mode.per and type(sp.amountPerSecond) == "number" then
+            local p, fP = Short(sp.amountPerSecond)
+            if not pcall(r.per.SetFormattedText, r.per, fP, p) then r.per:SetText("") end
         else
-            okV = pcall(r.value.SetFormattedText, r.value, fA, amount)
+            r.per:SetText("")
         end
-        if not okV then r.value:SetText("") end
-        r:Show()
+        SetShare(r.pct, share, sp.totalAmount)
     end
-    for i = shown + 1, #bd.rows do bd.rows[i]:Hide() end
-    local h = 30 + shown * 19
+
+    local shownSpells = 0
+    if n > 0 then
+        Head("Spells", "Amount", mode.per and PerLabel(mode) or "", "%")
+        for _, e in ipairs(entries) do
+            if nr >= limit then break end
+            if e.sp then
+                SpellRow(e.sp)
+                shownSpells = shownSpells + 1
+            else
+                local open = shift or bd.petOpen[e.pet]
+                local r = NextRow()
+                r.petKey = e.pet
+                r.icon:SetTexture("Interface\\Icons\\Ability_Hunter_Pet_Wolf")
+                r.bar:SetStatusBarColor(cr * 0.75, cg * 0.75, cb * 0.75, 0.6)
+                r.name:SetFormattedText("%s %s |cFF999999(pet)|r", open and "-" or "+", e.pet)
+                r.per:SetText("")
+                if allPlain then
+                    r.bar:SetMinMaxValues(0, Plain(maxAmount) and maxAmount > 0 and maxAmount or 1)
+                    r.bar:SetValue(e.sum)
+                    r.amt:SetText((Short(e.sum)))
+                    SetShare(r.pct, share, e.sum)
+                else -- the pet's spells can't be added up during a fight
+                    r.bar:SetMinMaxValues(0, 1)
+                    r.bar:SetValue(0)
+                    r.amt:SetText(#e.list == 1 and "1 spell" or (#e.list .. " spells"))
+                    r.pct:SetText("")
+                end
+                if open then
+                    for _, sp in ipairs(e.list) do
+                        if nr >= limit then break end
+                        SpellRow(sp, 12)
+                        shownSpells = shownSpells + 1
+                    end
+                else
+                    shownSpells = shownSpells + #e.list
+                end
+            end
+        end
+    end
+    local hidden = n - shownSpells
+
+    -- targets (damage modes, out of combat)
+    local targets = (mode.key == "damage" or mode.key == "dps") and Targets(win, src)
+    if targets and #targets > 0 then
+        y = y - 4
+        Head("Targets", "Amount", "", "%")
+        local own = Plain(src.totalAmount) and src.totalAmount or nil
+        local top = targets[1].amount
+        for i = 1, math.min(#targets, shift and 10 or 3) do
+            local t = targets[i]
+            local r = NextRow()
+            r.icon:Hide()
+            r.name:SetText(t.name)
+            r.bar:SetStatusBarColor(0.55, 0.2, 0.2, 0.6)
+            r.bar:SetMinMaxValues(0, top > 0 and top or 1)
+            r.bar:SetValue(t.amount)
+            r.amt:SetText((Short(t.amount)))
+            r.per:SetText("")
+            if own and own > 0 then r.pct:SetFormattedText("%d%%", t.amount / own * 100 + 0.5) else r.pct:SetText("") end
+        end
+    end
+    for i = nr + 1, #bd.rows do bd.rows[i]:Hide() end
+    for i = nh + 1, #bd.heads do bd.heads[i]:Hide() end
+
+    -- notes and key hints
     bd.note:ClearAllPoints()
-    bd.note:SetPoint("TOPLEFT", 8, -28 - shown * 19)
+    bd.note:SetPoint("TOPLEFT", 8, y - 2)
     bd.note:SetPoint("RIGHT", -8, 0)
-    if shown == 0 then
+    if n == 0 then
         bd.note:SetText(InCombatLockdown() and "The game keeps this player's spells locked during the fight. They show here once it is over."
             or "No spell list for this row.")
         bd.note:Show()
-        h = 34 + max(14, bd.note:GetStringHeight() or 14)
-    elseif n > shown then
-        bd.note:SetText("... and " .. (n - shown) .. " more")
+        y = y - 6 - max(14, bd.note:GetStringHeight() or 14)
+    elseif hidden > 0 then
+        bd.note:SetText("... and " .. hidden .. " more")
         bd.note:Show()
-        h = h + 16
+        y = y - 16
     else
         bd.note:Hide()
     end
-    bd:SetSize(240, h)
+    local hint
+    if bd.locked == row then
+        hint = "|cFFD8D8D8Click|r the row again: unpin   |cFFD8D8D8Shift|r: all spells"
+        if next(pets) then hint = hint .. "   |cFFD8D8D8Click|r a pet: open" end
+    else
+        hint = "|cFFD8D8D8Click|r: pin   |cFFD8D8D8Shift|r: all spells"
+    end
+    bd.hint:ClearAllPoints()
+    bd.hint:SetPoint("TOPLEFT", 8, y - 6)
+    bd.hint:SetPoint("RIGHT", -8, 0)
+    bd.hint:SetText(hint)
+    y = y - 10 - (bd.hint:GetStringHeight() or 12)
+    bd:SetSize(BD_W, -y + 4)
+
     -- beside the window, on the side with more room
     bd:ClearAllPoints()
     local cx = win.holder:GetCenter()
@@ -271,6 +645,60 @@ local function ShowBreakdown(row)
     end
     bd:Show()
 end
+
+-- /cysmeterdebug: prints what the game hands out for the pinned row (or the top row of the first window) - spec
+-- fields on the player, and how the Enemy damage taken list stores who hit each enemy. Out of combat only.
+local function Dump(label, t, depth, seen)
+    depth, seen = depth or 0, seen or {}
+    if type(t) ~= "table" or seen[t] or depth > 2 then return end
+    seen[t] = true
+    local count = 0
+    for k, v in pairs(t) do
+        count = count + 1
+        if count > 14 then CUI:Print(string.rep("  ", depth + 1) .. "...") break end
+        local shown = type(v) == "table" and ("table (" .. #v .. " in list)") or (Secret(v) and "<locked>" or tostring(v))
+        CUI:Print(string.rep("  ", depth + 1) .. tostring(k) .. " = " .. shown)
+        if type(v) == "table" then Dump(label, (v[1] ~= nil and type(v[1]) == "table") and v[1] or v, depth + 1, seen) end
+    end
+end
+SLASH_CYSMETERDEBUG1 = "/cysmeterdebug"
+SlashCmdList.CYSMETERDEBUG = function()
+    if InCombatLockdown() then CUI:Print("Meter debug: run it out of combat.") return end
+    local row = bd and (bd.locked or bd.row)
+    local win = row and row.win or wins[1]
+    local src = row and row.src or (win and win.rows[1] and win.rows[1].src)
+    if not (win and src) then CUI:Print("Meter debug: no row to read. Point at or pin a row first.") return end
+    CUI:Print("|cFFFFD100Meter debug|r  window fight: " .. tostring(win.segmentID or win.cfg.segment))
+    CUI:Print("Player row:")
+    Dump("src", src)
+    if not DT.EnemyDamageTaken then CUI:Print("No Enemy damage taken type in this client.") return end
+    local ok, session
+    if win.segmentID then
+        ok, session = pcall(C_DamageMeter.GetCombatSessionFromID, win.segmentID, DT.EnemyDamageTaken)
+    else
+        ok, session = pcall(C_DamageMeter.GetCombatSessionFromType, SessionKind(win), DT.EnemyDamageTaken)
+    end
+    local enemies = ok and type(session) == "table" and session.combatSources
+    CUI:Print("Enemy damage taken: " .. (type(enemies) == "table" and (#enemies .. " enemies") or ("none (" .. tostring(session) .. ")")))
+    local enemy = type(enemies) == "table" and enemies[1]
+    if not enemy then return end
+    Dump("enemy", enemy)
+    local okD, detail
+    if win.segmentID and C_DamageMeter.GetCombatSessionSourceFromID then
+        okD, detail = pcall(C_DamageMeter.GetCombatSessionSourceFromID, win.segmentID, DT.EnemyDamageTaken, enemy.sourceGUID, enemy.sourceCreatureID)
+    else
+        okD, detail = pcall(C_DamageMeter.GetCombatSessionSourceFromType, SessionKind(win), DT.EnemyDamageTaken, enemy.sourceGUID, enemy.sourceCreatureID)
+    end
+    CUI:Print("First enemy's detail: " .. (okD and type(detail) == "table" and "" or ("failed: " .. tostring(detail))))
+    if okD and type(detail) == "table" then Dump("detail", detail) end
+end
+
+-- holding or letting go of Shift while the panel is open shows / hides the full spell list
+local shiftWatch = CreateFrame("Frame")
+shiftWatch:RegisterEvent("MODIFIER_STATE_CHANGED")
+shiftWatch:SetScript("OnEvent", function(_, key)
+    if bd and bd:IsShown() and bd.row and type(key) == "string" and key:find("SHIFT") then ShowBreakdown(bd.row) end
+end)
 
 --------------------------------------------------------------------------------
 -- A window
@@ -301,17 +729,34 @@ local function Row(win, i)
     r.name:SetPoint("RIGHT", r.value, "LEFT", -6, 0)
     r.name:SetJustifyH("LEFT")
     r.name:SetWordWrap(false)
+    -- thin accent outline while you point at the row (and while its breakdown is pinned open)
+    r.outline = CreateFrame("Frame", nil, r)
+    r.outline:SetAllPoints()
+    r.outline:SetFrameLevel(r.bar:GetFrameLevel() + 3)
+    for _, side in ipairs({ { "TOPLEFT", "TOPRIGHT", nil, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", nil, 1 },
+        { "TOPLEFT", "BOTTOMLEFT", 1 }, { "TOPRIGHT", "BOTTOMRIGHT", 1 } }) do
+        local t = r.outline:CreateTexture(nil, "OVERLAY")
+        t:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 0.9)
+        t:SetPoint(side[1], 0, 0)
+        t:SetPoint(side[2], 0, 0)
+        if side[3] then t:SetWidth(1) else t:SetHeight(1) end
+    end
+    r.outline:Hide()
     r:EnableMouse(true)
-    r:SetScript("OnEnter", ShowBreakdown)
-    r:SetScript("OnLeave", function() HideBreakdown() end)
+    r:SetScript("OnEnter", function(self) self.outline:Show(); ShowBreakdown(self) end)
+    r:SetScript("OnLeave", function(self)
+        if not (bd and bd.locked == self) then self.outline:Hide() end
+        HideBreakdown()
+    end)
     -- click a row: its breakdown stays open (and keeps following the fight) until you click the row again
     r:SetScript("OnMouseUp", function(self)
         if bd and bd.locked == self then
             HideBreakdown(true)
+            if self:IsMouseOver() then self.outline:Show() end
         else
-            if bd then bd.locked = nil end
+            if bd and bd.locked then bd.locked.outline:Hide(); bd.locked = nil end
             ShowBreakdown(self)
-            if bd and bd:IsShown() then bd.locked = self end
+            if bd and bd:IsShown() then bd.locked = self; self.outline:Show(); ShowBreakdown(self) end -- repaint for the pinned hints
         end
     end)
     win.rows[i] = r
@@ -324,10 +769,10 @@ end
 local function FitBack(win)
     if not win.back then return end
     local cfg = win.cfg
-    local full = HEAD + cfg.rows * (db.rowH + 1) + 2
+    local full = WinH(cfg.rows)
     local h = full
     if db.fit and not win.resizing and not CUI.layoutMode then
-        h = HEAD + math.min(cfg.rows, max(win.count or 0, 1)) * (db.rowH + 1) + 2
+        h = WinH(math.min(cfg.rows, max(win.count or 0, 1)))
     end
     -- grow up: the window's bottom edge stays put and the title strip rises as rows are added
     local up = db.growUp and true or false
@@ -350,7 +795,7 @@ end
 
 local function Layout(win)
     local cfg = win.cfg
-    local w, h = cfg.width, HEAD + cfg.rows * (db.rowH + 1) + 2
+    local w, h = cfg.width, WinH(cfg.rows)
     if w ~= win.lastW or h ~= win.lastH then
         win.lastW, win.lastH = w, h
         win.holder:SetSize(w, h)
@@ -375,6 +820,7 @@ local function Layout(win)
         end
     end
     for i = cfg.rows + 1, #win.rows do win.rows[i]:Hide() end
+    if win.foot then win.foot:SetShown(db.footer and true or false) end
     win.backH = nil
     FitBack(win)
 end
@@ -384,6 +830,39 @@ local function SegmentLabel(win)
     return win.cfg.segment == "overall" and "Overall" or "Current"
 end
 
+-- Group total line: the whole fight's total (and per second) for what this window shows. During a fight the
+-- game's own total is shown as it is; out of combat we can add it up ourselves if the game didn't hand one out.
+local function PaintFoot(win, mode, session, sources, n)
+    if n == 0 then win.footR:SetText("") return end
+    local total = session and session.totalAmount
+    if type(total) ~= "number" and not InCombatLockdown() then
+        local sum = 0
+        for i = 1, n do
+            local v = sources[i].totalAmount
+            if not Plain(v) then sum = nil break end
+            sum = sum + v
+        end
+        total = sum
+    end
+    if type(total) ~= "number" then win.footR:SetText("") return end
+    local per = session.amountPerSecond
+    local secs = session.durationSeconds
+    if type(per) ~= "number" and Plain(total) and Plain(secs) and secs > 0 then per = total / secs end
+    local t, fT = Short(total)
+    local ok
+    if mode.per and type(per) == "number" then
+        local p, fP = Short(per)
+        if mode.first then
+            ok = pcall(win.footR.SetFormattedText, win.footR, fP .. " |cFFD8D8D8(" .. fT .. ")|r", p, t)
+        else
+            ok = pcall(win.footR.SetFormattedText, win.footR, fT .. " |cFFD8D8D8(" .. fP .. ")|r", t, p)
+        end
+    else
+        ok = pcall(win.footR.SetFormattedText, win.footR, fT, t)
+    end
+    if not ok then win.footR:SetText("") end
+end
+
 function Paint(win)
     local cfg = win.cfg
     local mode = Mode(win)
@@ -391,6 +870,7 @@ function Paint(win)
     local sources = session and session.combatSources
     local n = type(sources) == "table" and #sources or 0
     win.count = n
+    win.session = session
     win.offset = max(0, math.min(win.offset, n - cfg.rows))
     local offset = win.offset
 
@@ -422,6 +902,7 @@ function Paint(win)
         local src = n > 0 and sources[index]
         if src then
             r.src = src
+            r.rank = index
             local class = src.classFilename
             local plainClass = type(class) == "string" and not Secret(class) and class or nil
             local coords = db.icons and plainClass and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[plainClass]
@@ -488,6 +969,7 @@ function Paint(win)
     else
         win.empty:Hide()
     end
+    if db.footer and win.foot then PaintFoot(win, mode, session, sources, n) end
     FitBack(win)
 end
 function PaintAll()
@@ -553,7 +1035,7 @@ function CreateWindow(cfg)
     local holder = CreateFrame("Frame", first and "CysMeterFrame" or ("CysMeterFrame" .. cfg.id), UIParent)
     win.holder = holder
     local y = 180 + (index - 1) * 150
-    holder:SetSize(cfg.width, HEAD + cfg.rows * (db.rowH + 1) + 2)
+    holder:SetSize(cfg.width, WinH(cfg.rows))
     holder:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -30, y)
     -- above the game's own bottom-right pieces (its bag bar keeps taking the mouse even while it is faded out),
     -- so the window's buttons get the click wherever the window is parked
@@ -661,6 +1143,10 @@ function CreateWindow(cfg)
             win.cornerHot = corner
             if win.lock then win.lock:SetAlpha(corner and 1 or 0) end
             if win.grip then win.grip:SetAlpha(corner and 1 or 0) end
+            if win.footR then -- the group total steps aside for the lock and grip
+                win.footR:ClearAllPoints()
+                win.footR:SetPoint("RIGHT", corner and -34 or -4, 0)
+            end
         end
     end)
     win.headHot = not db.quietHead
@@ -727,7 +1213,7 @@ function CreateWindow(cfg)
             if w == cfg.width and rowsN == cfg.rows then return end
             cfg.width, cfg.rows = w, rowsN
             -- keep the top-left corner in place: the saved spot is the window's middle, so it moves with the size
-            local h = HEAD + rowsN * (db.rowH + 1) + 2
+            local h = WinH(rowsN)
             local ux, uy = UIParent:GetCenter()
             local s = scale / (UIParent:GetEffectiveScale() or 1)
             CysUIDB.layout = CysUIDB.layout or {}
@@ -756,6 +1242,25 @@ function CreateWindow(cfg)
         handle:SetScript("OnDragStart", DragStart)
         handle:SetScript("OnDragStop", DragStop)
     end
+
+    -- group total line along the bottom edge (rides with the window's look)
+    local foot = CreateFrame("Frame", nil, holder)
+    win.foot = foot
+    foot:SetPoint("BOTTOMLEFT", back, "BOTTOMLEFT", 1, 1)
+    foot:SetPoint("BOTTOMRIGHT", back, "BOTTOMRIGHT", -1, 1)
+    foot:SetHeight(FOOT - 1)
+    foot:SetFrameLevel(holder:GetFrameLevel() + 2)
+    W.Texture(foot, "BACKGROUND", T.header):SetAllPoints()
+    local footLine = W.Texture(foot, "ARTWORK", T.line)
+    footLine:SetHeight(1)
+    footLine:SetPoint("TOPLEFT", 0, 0)
+    footLine:SetPoint("TOPRIGHT", 0, 0)
+    win.footL = W.Text(foot, 10, { 0.7, 0.7, 0.7 })
+    win.footL:SetPoint("LEFT", 6, 0)
+    win.footL:SetText("Group total")
+    win.footR = W.Text(foot, 10, { 1, 1, 1 }, "RIGHT")
+    win.footR:SetPoint("RIGHT", -4, 0)
+    foot:SetShown(db.footer and true or false)
 
     win.empty = W.Text(holder, 11, { 0.6, 0.6, 0.6 }, "CENTER")
     win.empty:SetPoint("TOPLEFT", back, "TOPLEFT", 8, -(HEAD + 1)) -- rides with the window's look, like the rows
@@ -1190,6 +1695,7 @@ CUI:RegisterPage("Damage Meter", function(page)
         for _, w in ipairs(wins) do w.headHot = not db.quietHead; w.PaintHead() end
     end)
     Check("Keep my own row in sight (last line when I am scrolled out)", "pinMe")
+    Check("Group total line at the bottom of each window", "footer")
     Check("Spell breakdown when pointing at a row", "hover")
     Check("Breakdown shows 15 spells instead of 8", "more")
     Check("Jump back to the current fight when combat starts", "autoCurrent")
@@ -1271,8 +1777,8 @@ CUI:RegisterPage("Damage Meter", function(page)
         { "More windows", "each window keeps its own choice - damage in one, HPS in another, the overall total in a third. Up to " .. MAX_WINDOWS .. ". Each has its own box in Layout mode." },
         { "Buttons on the strip", "what to show, which fight, this window (rows, width, lock, close), reset all fights (click twice), and + for another window." },
         { "Moving and sizing", "drag a window by its title strip or its background; drag its bottom-right corner to make it wider or longer. The padlock beside the corner fixes it in place. Layout mode still works too." },
-        { "Spell tooltips", "with a breakdown pinned open (click a row), point at a spell for the game's tooltip." },
-        { "Spell breakdown", "click a row to keep its breakdown open while you fight; click it again to close. Or just point at a row and that player's spells open beside the window: icon, name, bar and amount, with each spell's share once the fight is over. Your own row works during a fight; for other players the game decides - if it keeps their list locked the panel says so and fills in after the fight." },
+        { "Spell tooltips", "with a breakdown pinned open (click a row), point at a spell for the game's tooltip, or click a pet line to open its spells." },
+        { "Spell breakdown", "point at a row and that player's breakdown opens beside the window: rank, spec, total, per second and share of the group on top, then each spell with its amount, per second and share (shares work during a fight too). Pet spells sit under one pet line. Out of combat, damage windows also list who the player hit (Targets). Hold Shift for every spell; click a row to pin it open, click it again to close. Your own row works during a fight; for other players the game decides - if it keeps their list locked the panel says so and fills in after the fight." },
         { "Where the numbers come from", "WoW Forever counts everything itself; these windows only show it. Nothing reads a combat log, so it stays light even in a raid." },
         { "The game's own window", "is only faded out. You can also set it to Hidden in the game's Edit Mode." },
         { "Details!", "its Cys skin has its own page (Details Skin), if you still use it." },
