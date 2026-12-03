@@ -516,9 +516,18 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.47",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.48",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.48", date = "2026-12-03",
+              improved = {
+                  "Spell Scout: the level-up box is much smaller. One line per spell with its tags on the right (optional, from level N); hover a spell for the reason, and hover the Skip line for what to skip and why. The level sits in the title bar; hover the title bar for the guide's name.",
+                  "Spell Scout: new switch on its settings page, Write the reasons in the box, for the old look with the reasons under each spell.",
+              },
+              fixed = {
+                  "Raid frames: names no longer get cut short in the 20 and 40-player layouts. The name has the top line to itself; the role icon and missing health sit on the bottom line.",
+              },
+            },
             { version = "0.58.47", date = "2026-12-03",
               improved = {
                   "Flight Timer: a route you haven't flown yet now counts down from an estimate instead of starting at 0. It uses the same trip flown the other way, or two routes you've flown that meet at a stop.",

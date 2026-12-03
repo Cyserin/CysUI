@@ -266,6 +266,35 @@ local function GetRole(unit)
     return "DAMAGER"
 end
 
+-- Where the name, health text, role and raid icons sit. 10-man: one line (role, name, health text on the right).
+-- 20 and 40 (narrow buttons): the name gets the whole top line, so it is never cut short; the role icon and the
+-- health text share the bottom-left (debuff icons keep the bottom-right).
+local function PlaceText(b)
+    local show = b.role:IsShown()
+    b.name:ClearAllPoints()
+    b.healthText:ClearAllPoints()
+    b.role:ClearAllPoints()
+    b.raidIcon:ClearAllPoints()
+    if b.cysCompact then
+        b.role:SetSize(10, 10)
+        b.role:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", 2, 2)
+        b.name:SetPoint("TOPLEFT", b.health, "TOPLEFT", 3, -2)
+        b.name:SetPoint("TOPRIGHT", b.health, "TOPRIGHT", -3, -2)
+        if show then b.healthText:SetPoint("BOTTOMLEFT", b.role, "BOTTOMRIGHT", 2, 0)
+        else b.healthText:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", 3, 2) end
+        b.raidIcon:SetSize(10, 10)
+        b.raidIcon:SetPoint("CENTER", b, "TOP", 0, 2)
+    else
+        b.role:SetSize(12, 12)
+        b.role:SetPoint("LEFT", b.health, "LEFT", 2, 0)
+        b.healthText:SetPoint("RIGHT", b.health, "RIGHT", -3, 0)
+        if show then b.name:SetPoint("LEFT", b.role, "RIGHT", 1, 0) else b.name:SetPoint("LEFT", b.health, "LEFT", 3, 0) end
+        b.name:SetPoint("RIGHT", b.healthText, "LEFT", -2, 0)
+        b.raidIcon:SetSize(12, 12)
+        b.raidIcon:SetPoint("CENTER", b, "TOP", 0, -1)
+    end
+end
+
 local function SetRole(b, role)
     local mode = DB().roleIcons
     local show = role and mode ~= "off" and (mode == "all" or role == "TANK" or role == "HEALER")
@@ -275,9 +304,7 @@ local function SetRole(b, role)
     else
         b.role:Hide()
     end
-    b.name:ClearAllPoints()
-    if show then b.name:SetPoint("LEFT", b.role, "RIGHT", 1, 0) else b.name:SetPoint("LEFT", b.health, "LEFT", 3, 0) end
-    b.name:SetPoint("RIGHT", b.healthText, "LEFT", -2, 0)
+    PlaceText(b)
 end
 
 local function UpdateRole(b)
@@ -369,6 +396,8 @@ local function LayoutButton(b)
     end
     b.name:SetFont(CysUICompat.Font(), CysUICompat.FontSize(mode.font), "OUTLINE")
     b.healthText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(mode.font - 1), "OUTLINE")
+    b.cysCompact = not mode.power -- 20 and 40: name on its own line
+    if b.role then PlaceText(b) end
 end
 
 local function BuildButton(b, preview)

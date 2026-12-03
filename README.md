@@ -1,8 +1,8 @@
 # Cys's UI
 
-A light, flat, gold-and-dark replacement UI for **WoW Classic Era**: one addon instead of a stack of them. It takes over from ElvUI without the weight. Every piece is a module you can switch on or off, and everything can be moved and resized.
+A light, flat, gold-and-dark UI for **WoW Forever**: one addon instead of a stack of them. It does the job of ElvUI without the weight. Every piece is a module you can switch on or off, and everything can be moved and resized.
 
-> **Status: alpha.** Public testing is open: expect rough edges, and settings may change between versions. Built and played on Classic Era (1.15.9). It is also being prepared for **WoW Forever** (interface 16001, launching Nov 4, 2026); that side is untested until launch. Bug reports from both are very welcome (see [Reporting a bug](#reporting-a-bug)).
+> **Status: release.** Made for WoW Forever. Bug reports and ideas are very welcome (see [Reporting a bug](#reporting-a-bug)).
 
 ![Cys's UI](Screenshots/readme/ui-overview.png)
 
@@ -10,48 +10,51 @@ A light, flat, gold-and-dark replacement UI for **WoW Classic Era**: one addon i
 
 | If you use | Cys's UI has |
 | --- | --- |
-| **ElvUI** | Action bars, unit frames, raid frames, chat, tooltips, minimap, info bars, XP bar, bags, nameplates, cast bars, group-loot boxes and skins for the Blizzard windows |
-| **Plater / Platynator** | Flat nameplates: class and reaction colors, "mob is on you" coloring, your debuffs, a small cast bar and a gold target frame. It is not a scripting engine like Plater |
-| **Postal** | Tick mails in the inbox (shift-click for a range), then Open or Return the ticked ones. Blizzard's Open All stays |
-| **Pawn** | Scores gear with stat weights you choose, adds the score and "Upgrade / Downgrade / Side-grade" to item tooltips, and marks bag items that beat what you wear. Imports a [SixtyUpgrades](https://sixtyupgrades.com) CSV |
-| **Bagnon / AdiBags** | One categorized, searchable, sortable bag window, plus a matching bank |
-| **Titan Panel / bar addons** | An info bar with combat timer, guild and friends online, durability, bag slots, gold, FPS and latency, clock |
-| **Chatter / Prat** | Flat chat with a Copy button, class-colored names, timestamps |
+| **ElvUI** | Action bars, unit frames, raid frames, chat, tooltips, minimap, data panels, XP bar, bags, nameplates, cast bars, group-loot boxes and skins for the Blizzard windows |
+| **Plater / Platynator** | Flat nameplates: class and reaction colors, "mob is on you" coloring, your debuffs, a cast bar that shows when your interrupt is ready, and a gold target frame |
+| **Details!** | A damage meter window fed by the game's own meter data (damage, healing, damage taken, interrupts, dispels) with a spell breakdown on hover. Prefer Details? There's a Cys skin for it too |
+| **WeakAuras (cooldowns)** | The Cys look for the game's Cooldown Manager, plus your own cooldown bars that can show by stance or form, a resource bar and a swing timer |
+| **Postal** | Tick mails in the inbox (shift-click for a range), then Open or Return the ticked ones |
+| **Pawn** | Scores gear with stat weights you choose, shows Upgrade / Downgrade on item tooltips and marks bag items that beat what you wear |
+| **Bagnon / AdiBags** | One categorized, searchable, sortable bag window with your own categories and sub-categories |
+| **TomTom** | A waypoint arrow with distance and time left |
+| **Clique** | Click-casting on Cys's unit and raid frames |
+| **Titan Panel / bar addons** | Data panels with guild and friends online, durability, bag slots, gold, FPS and latency, clock |
+| **Chatter / Prat** | Flat chat with a Copy button, class-colored names and timestamps |
+| **BetterFriendlist** | A friends window with Battle.net groups, guild roster and ignore list |
 
-It plays well with **Details!**, **Questie**, **Postal**, **Plater** and **Platynator**, and has its own skins for Details! and Questie. `/cui` has a **Conflicts** page that lists what overlaps so you can turn one side off.
+`/cui` has a **Conflicts** page: if an addon that does the same job is running, it asks whether to use Cys's version or keep yours, so nothing doubles up.
 
 The full list of what each module does is in **[FEATURES.md](FEATURES.md)**.
 
 ## Install
 
-1. Download the latest zip from the [Releases](../../releases) page.
-2. Unzip it so the folder is named exactly **`CysUI`** and sits in `World of Warcraft\_classic_era_\Interface\AddOns\`.
-3. Start the game and type **`/cui`**.
+Easiest: install **Cys's UI** with the [CurseForge](https://www.curseforge.com/) or [Wago](https://addons.wago.io/) app so it updates by itself.
 
-Running ElvUI too? Open the **Conflicts** page in `/cui`. Don't run two versions of the same piece (two action bars, two chat windows) at once.
+By hand:
+1. Download the latest zip from the [Releases](../../releases) page.
+2. Unzip it so the folder is named exactly **`CysUI`** and sits in `World of Warcraft\_forever_\Interface\AddOns\`.
+3. Start the game and type **`/cui`**.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
 | `/cui` | Settings window: a page per module, every feature has a switch |
-| `/cui layout` | Layout mode: drag and resize every frame, snap to the grid |
+| `/cui layout` | Layout mode: drag and resize every HUD piece, snap to the grid |
 | `/cui debug` | Prints client version and feature checks (include this in bug reports) |
-| `/cui reload` | Reload the UI |
 | `/cfriends` | Friends window |
-| `/armory` | Armory (gear sets) |
-| `/cysbags`, `/cysbank` | Bags and bank windows |
-| `/cysskills` | Weapon skill and profession tracker |
+| `/cysbags` | Bags |
+| `/cysraid` | Raid frames: `test`, `party`, or `role <name> tank/healer/dps/clear` |
+| `/way 45 62 Name` | Drop a waypoint arrow (or Alt + left-click the world map) |
+| `/cuilevel` | Spell Scout: the spells worth buying at your level. `/cuilevel 30` previews level 30, `/cuilevel list` names the guides |
+| `/cuirank` | Healers: the Heal Advisor (which heal rank to use for what) |
+| `/cuichars` | Your characters: rested XP, gold and more across the account |
+| `/cuiruns` | Dungeon runs: time, XP per hour and runs to your next level |
+| `/cuicrates` | Crate Tracker |
+| `/cuirecruit` | Guild Recruiter |
 | `/crt` | Roll tracker |
 | `/cystotems` | Totem loadouts (`load`, `save`, `list`), Shaman |
-| `/cysraid` | Raid frames: `test`, or `role <name> tank/healer/dps/clear` |
-| `/cysmap` | Reset the world map position, or `scale 0.8` to resize it |
-| `/cuiheal` | Heal test: scans you, checks each heal rank against what it really heals (see Help test) |
-| `/way 45 62 Name` | Drop a waypoint arrow (or Ctrl + left-click the world map) |
-| `/cuilevel` | Show the level-up spell box now. `/cuilevel 30` previews level 30, `/cuilevel 24 restoration` previews another guide, `/cuilevel list` names them |
-| `/cuiscan` | At your class trainer: save its spell list and check the guide's levels |
-| `/cuirank` | Healers: open the Heal Advisor (which heal rank to use for what; `scan` takes a new scan, `preview` shows a sample, `report` makes a copyable report for bug reports) |
-| `/cuitremor` | Shaman: test the Tremor alert (`list` shows learned mobs, `clear` forgets them) |
 
 ## Screenshots
 
@@ -59,13 +62,13 @@ Running ElvUI too? Open the **Conflicts** page in `/cui`. Don't run two versions
 
 ![In combat](Screenshots/readme/ui-combat.png)
 
-**Layout mode**: move and resize every frame
+**Layout mode**: move and resize every HUD piece
 
 ![Layout mode](Screenshots/readme/layout-mode.png)
 
-**Bags** and **Armory** (gear sets next to the character window)
+**Bags**
 
-![Bags](Screenshots/readme/bags.png) ![Character and Armory](Screenshots/readme/character.png)
+![Bags](Screenshots/readme/bags.png)
 
 **Tooltips** with an item score, and **nameplates**
 
@@ -87,7 +90,7 @@ Running ElvUI too? Open the **Conflicts** page in `/cui`. Don't run two versions
 <img src="Screenshots/readme/border-blue.png" width="49%"> <img src="Screenshots/readme/border-grey.png" width="49%">
 <img src="Screenshots/readme/border-black.png" width="49%">
 
-**Settings**: a switch for every module, with a memory light (green, yellow, red) and Export / Import / Debug tools
+**Settings**: a switch for every module, profiles, Export / Import and Debug tools
 
 ![Settings](Screenshots/readme/settings.png)
 
@@ -101,54 +104,41 @@ Running ElvUI too? Open the **Conflicts** page in `/cui`. Don't run two versions
 
 ![Options window](Screenshots/readme/options.png)
 
-![Spellbook and talents](Screenshots/readme/skins.png) ![Vendor](Screenshots/readme/vendor.png)
-
-![Friends](Screenshots/readme/friends.png) ![Mail](Screenshots/readme/mail.png) ![Questie](Screenshots/readme/questie.png)
+![Vendor](Screenshots/readme/vendor.png) ![Friends](Screenshots/readme/friends.png) ![Mail](Screenshots/readme/mail.png)
 
 ## Class support
 
-Modules that depend on your class or spec. Anything not listed is on the list to add.
+Modules that depend on your class or spec.
 
-| Module | Class / spec | Client | State |
-| --- | --- | --- | --- |
-| Level-Up Spells | Shaman: Earth Warden (tank), Enhancement, Elemental, Restoration | Era | in alpha, new in 0.41.0 (Enhancement, Elemental, Restoration follow Wowhead's leveling guides) |
-| Level-Up Spells | every other class | Era | to add |
-| Level-Up Spells | every class | WoW Forever | work in progress (no leveling guides out yet) |
-| Totem bar | Shaman | Era | in alpha |
-| Heal Advisor | Shaman (Healing Wave, Lesser Healing Wave, Chain Heal); Priest, Druid and Paladin heals (Priest and Paladin numbers checked in game at low levels; Druid still to check) | Era | in alpha, new in 0.42.0 |
-| Tremor Alert | Shaman (dungeon list Wailing Caverns to Scholomance, learns new NPCs) | Era | in alpha, new in 0.41.0 |
-| Battle Shout alert | Warrior | Era | in alpha |
-| Raid debuffs, interrupt announcer, waypoints, upgrade scores | every class | Era | in alpha |
+| Module | Class / spec |
+| --- | --- |
+| Spell Scout (level-up spells) | Shaman: Earth Warden (tank), Enhancement, Elemental, Restoration. Other classes list every spell their trainer teaches until their guides are added |
+| Totem bar | Shaman |
+| Heal Advisor | Shaman, Priest, Druid, Paladin |
+| Battle Shout alert | Warrior |
+| Cooldown bars by stance / form | Warrior, Druid (every other class sees the whole bar) |
+| Everything else | every class |
 
-## Help test: healing numbers
+## Profiles and sharing
 
-Healers (Druid, Paladin, Priest, Shaman) can help check the Heal Advisor's numbers:
-
-1. Equip the gear you normally heal in.
-2. Type `/cuiheal`. It scans your character by itself and opens a small Heal Test box.
-3. Cast each heal rank once on anyone, even yourself at full health. A critical heal does not count (it doubles the number); the box tells you to cast that rank again.
-4. When the box says **All ranks logged**, click **Copy report**, press Ctrl+A then Ctrl+C. In the `cysui-feedback` channel in Discord type `/bug`, pick your class under **area**, and paste the report into **text**. The report is split into parts that fit Discord's limit; click **Next part** and send each one the same way.
-
-Closing the box turns the test off. `/cuiheal off` turns it off and `/cuiheal clear` starts the list over.
-
-## Settings are per feature
-
-Nothing is all-or-nothing. `/cui` has a switch for each module and for each skin, so if one thing doesn't suit you (or clashes with another addon) turn just that off. **Export settings** makes one line you can send to a friend, and **Import settings** loads theirs.
+Nothing is all-or-nothing: `/cui` has a switch for each module and each skin. **Profiles** save a whole setup by name (for example General and Healer) and can follow your spec. **Export** makes one line you can send to a friend, and **Import** loads theirs.
 
 ## Reporting a bug
 
-Open an [issue](../../issues/new/choose) and pick **Bug report**. It asks for:
+Open an [issue](../../issues/new/choose) and pick **Bug report**, or post in the `cysui-feedback` channel on Discord. Helpful to include:
 1. What you did and what you expected
 2. The red error text, if any (a BugSack/BugGrabber screenshot is perfect)
-3. The output of **Copy debug info** (`/cui` -> General -> Tools)
-4. Whether you're on Classic Era or WoW Forever
+3. The output of **Copy debug info** (`/cui` -> Home)
 
-Suggestions go the same way, under **Suggestion**. Screenshots of anything that looks off are the fastest way to get it fixed.
+Suggestions go the same way. Screenshots of anything that looks off are the fastest way to get it fixed.
 
 ## Notes
 
-- Saved variables: `CysUIDB` and one per module (`CysBagsDB`, `CysArmoryDB`, ...). To start fresh, use **Reset everything** in `/cui`, or delete them from `WTF\Account\<name>\SavedVariables` with the game closed.
-- The Auction House module is not part of this release.
+- Saved variables: `CysUIDB`, `CysUICharDB`, `CysBagsDB`, `CysTotemsDB` and `CysRollTrackerDB`. To start fresh, use **Reset everything** in `/cui`, or delete them from `WTF\Account\<name>\SavedVariables` with the game closed.
+
+## Support
+
+Cys's UI is free. If you'd like to say thanks, there's a Ko-fi page (link on the CurseForge and Wago pages).
 
 ## Credits & license
 

@@ -13,7 +13,7 @@ local CUI = CysUI
 local W = CUI.W
 local T = W.T
 
-local DEFAULTS = { onLevel = true, onTrainer = true, char = {}, asked = {}, askedDual = {} } -- char / asked / askedDual: per character
+local DEFAULTS = { onLevel = true, onTrainer = true, showNotes = false, char = {}, asked = {}, askedDual = {} } -- char / asked / askedDual: per character
 
 local function DB()
     CysUIDB = CysUIDB or {}
@@ -182,85 +182,126 @@ end
 -- The box
 --------------------------------------------------------------------------------
 local box
-local MAXROWS = 10
-local ROW_W = 320
+local MAXROWS = 8
+local ROW_W = 232       -- inner width; the box is ROW_W + 16
+local ROW_H = 17
 local shownLevel, shownBy, shownGuide
+
+-- drag anything on the box (rows included) to move it; same saved position as layout mode
+local function DragStart()
+    local m = CUI.movers and CUI.movers.levelup
+    if m and m.mover then m.mover:StartMoving() end
+end
+local function DragStop()
+    local m = CUI.movers and CUI.movers.levelup
+    if not (m and m.mover) then return end
+    m.mover:StopMovingOrSizing()
+    local cx, cy = m.mover:GetCenter()
+    local ux, uy = UIParent:GetCenter()
+    if not (cx and ux) then return end
+    CysUIDB.layout = CysUIDB.layout or {}
+    local e = CysUIDB.layout.levelup or {}
+    CysUIDB.layout.levelup = e
+    e.point, e.x, e.y = "CENTER", math.floor(cx - ux + 0.5), math.floor(cy - uy + 0.5)
+    CUI:ApplyLayout("levelup")
+end
+local function Draggable(f)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", DragStart)
+    f:SetScript("OnDragStop", DragStop)
+end
+
+-- hover: the reason for a spell (or the skip list) in a tooltip, so the box itself stays one line per spell
+local function ShowTip(owner, title, lines)
+    GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
+    GameTooltip:AddLine(title, T.accent[1], T.accent[2], T.accent[3])
+    for _, l in ipairs(lines) do GameTooltip:AddLine(l, 1, 1, 1, true) end
+    GameTooltip:Show()
+end
+local function HideTip() GameTooltip:Hide() end
 
 local function Build()
     if box then return box end
     box = CreateFrame("Frame", "CysLevelUpBox", UIParent)
-    box:SetSize(ROW_W + 20, 160)
+    box:SetSize(ROW_W + 16, 80)
     box:SetPoint("RIGHT", UIParent, "RIGHT", -60, 60)
     box:SetFrameStrata("DIALOG")
     box:SetClampedToScreen(true)
     W.Texture(box, "BACKGROUND", T.bg):SetAllPoints()
     W.Border(box, 2, T.border, "BORDER") -- two pixels so no edge is lost after the box is moved
 
-    -- header strip with the module's name
-    local strip = W.Texture(box, "ARTWORK", T.header)
+    -- header strip: module name on the left, the level on the right; hover it for the guide's name
+    local strip = CreateFrame("Frame", nil, box)
     strip:SetPoint("TOPLEFT", 2, -2)
     strip:SetPoint("TOPRIGHT", -2, -2)
     strip:SetHeight(20)
+    W.Texture(strip, "ARTWORK", T.header):SetAllPoints()
     local line = W.Texture(box, "ARTWORK", T.brand)
     line:SetPoint("TOPLEFT", 2, -22)
     line:SetPoint("TOPRIGHT", -2, -22)
-    line:SetHeight(2)
-    box.header = W.Text(box, 11, T.accent)
-    box.header:SetPoint("TOPLEFT", 10, -7)
-    box.header:SetText("CYS'S SPELL SCOUT")
-
-    box.title = W.Text(box, 13, T.accent)
-    box.title:SetPoint("TOPLEFT", 10, -32)
-    box.sub = W.Text(box, 10, T.desc, "RIGHT") -- the loaded guide, in the header strip
-    box.sub:SetPoint("TOPRIGHT", -28, -8)
-    box.sub:SetPoint("TOPLEFT", box.header, "TOPRIGHT", 8, -1) -- never runs over the module name
+    line:SetHeight(1)
+    box.header = W.Text(strip, 11, T.accent)
+    box.header:SetPoint("LEFT", 8, 0)
+    box.header:SetText("SPELL SCOUT")
+    box.sub = W.Text(strip, 10, T.text, "RIGHT") -- "Level 24"
+    box.sub:SetPoint("RIGHT", -24, 0)
     box.sub:SetWordWrap(false)
-    box.sub:SetHeight(12)
+    Draggable(strip)
+    strip:SetScript("OnEnter", function(s)
+        if box.guideName then ShowTip(s, box.guideName, { "Left-drag to move. /cui -> Level-Up Spells for options." }) end
+    end)
+    strip:SetScript("OnLeave", HideTip)
 
-    local close = W.Button(box, 18, 18, "x")
+    local close = W.Button(box, 16, 16, "x")
     close:SetPoint("TOPRIGHT", -5, -4)
+    close:SetFrameLevel(strip:GetFrameLevel() + 2)
     close:SetScript("OnClick", function() box:Hide() end)
 
     box.rows = {}
     for i = 1, MAXROWS do
-        local r = {}
-        r.name = W.Text(box, 12, T.accent)
-        r.name:SetWidth(ROW_W)
-        r.note = W.Text(box, 10, T.desc)
-        r.note:SetWidth(ROW_W - 8)
+        local r = CreateFrame("Frame", nil, box)
+        r:SetSize(ROW_W, ROW_H)
+        local hl = W.Texture(r, "BACKGROUND", { 1, 1, 1, 0.06 }, 1)
+        hl:SetAllPoints()
+        hl:Hide()
+        r.name = W.Text(r, 11, T.accent)
+        r.name:SetPoint("TOPLEFT", 0, -3)
+        r.name:SetWordWrap(false)
+        r.tag = W.Text(r, 10, T.desc, "RIGHT")
+        r.tag:SetPoint("TOPRIGHT", -2, -3)
+        r.name:SetPoint("RIGHT", r.tag, "LEFT", -6, 0)
+        r.note = W.Text(r, 10, T.desc)
+        r.note:SetPoint("TOPLEFT", 8, -ROW_H)
+        r.note:SetWidth(ROW_W - 10)
         r.note:SetJustifyV("TOP")
+        Draggable(r)
+        r:SetScript("OnEnter", function(s)
+            hl:Show()
+            if s.tipTitle then ShowTip(s, s.tipTitle, s.tipLines) end
+        end)
+        r:SetScript("OnLeave", function() hl:Hide(); HideTip() end)
         box.rows[i] = r
     end
-    box.skip = W.Text(box, 10, { 0.69, 0.69, 0.69 })
-    box.skip:SetWidth(ROW_W)
-    box.skip:SetJustifyV("TOP")
-    box.skip:SetSpacing(2)
-    box.foot = W.Text(box, 10, T.desc)
-    box.foot:SetWidth(ROW_W)
-    box.foot:SetJustifyV("TOP")
+    -- skips and the footer: one short line each; the skip reasons are in the line's tooltip
+    local function InfoLine(color)
+        local f = CreateFrame("Frame", nil, box)
+        f:SetSize(ROW_W, 14)
+        f.text = W.Text(f, 10, color)
+        f.text:SetPoint("TOPLEFT")
+        f.text:SetWidth(ROW_W)
+        f.text:SetJustifyV("TOP")
+        f.text:SetSpacing(2)
+        Draggable(f)
+        f:SetScript("OnEnter", function(s) if s.tipTitle then ShowTip(s, s.tipTitle, s.tipLines) end end)
+        f:SetScript("OnLeave", HideTip)
+        return f
+    end
+    box.skip = InfoLine({ 0.69, 0.69, 0.69 })
+    box.foot = InfoLine(T.desc)
 
     CUI:RegisterMovable(box, "levelup", "Level-up spells", { point = "RIGHT", x = -60, y = 60, freeMove = true })
-
-    -- left-click and drag the box itself to move it (same saved position as layout mode)
-    box:EnableMouse(true)
-    box:RegisterForDrag("LeftButton")
-    box:SetScript("OnDragStart", function()
-        local m = CUI.movers and CUI.movers.levelup
-        if m and m.mover then m.mover:StartMoving() end
-    end)
-    box:SetScript("OnDragStop", function()
-        local m = CUI.movers and CUI.movers.levelup
-        if not (m and m.mover) then return end
-        m.mover:StopMovingOrSizing()
-        local cx, cy = m.mover:GetCenter()
-        local ux, uy = UIParent:GetCenter()
-        if not (cx and ux) then return end
-        CysUIDB.layout = CysUIDB.layout or {}
-        local e = CysUIDB.layout.levelup or {}
-        CysUIDB.layout.levelup = e
-        e.point, e.x, e.y = "CENTER", math.floor(cx - ux + 0.5), math.floor(cy - uy + 0.5)
-        CUI:ApplyLayout("levelup")
-    end)
+    Draggable(box)
     box:Hide()
     return box
 end
@@ -273,64 +314,75 @@ local function Render(level, override)
     local buy, later = Evaluate(guide, level)
     Build()
     shownLevel = level
+    local full = DB().showNotes -- reasons written out under each spell (off = hover for them)
 
-    box.title:SetText("Level " .. level .. (guide.generated and ": spells to train" or ": spells worth buying"))
-    local sub = guide.generated and "All trainer spells" or guide.name
-    box.sub:SetText(override and (guide.name .. " - preview") or sub)
+    box.sub:SetText("Level " .. level .. (override and " (preview)" or ""))
+    box.guideName = guide.generated and "All trainer spells (no guide for your class yet)" or guide.name
 
-    local y = -54
+    local y = -27
     local shown = math.min(#buy, MAXROWS)
     for i = 1, MAXROWS do
         local r, e = box.rows[i], buy[i]
         if i <= shown then
-            r.name:ClearAllPoints()
-            r.name:SetPoint("TOPLEFT", box, "TOPLEFT", 10, y)
-            local tag = ""
-            if e.optional then tag = "  |cFF8FC8FF(optional)|r" end
-            if EffLevel(e) < level then tag = tag .. "  |cFFFF9040(from level " .. EffLevel(e) .. ")|r" end
-            r.name:SetText(Label(e) .. tag)
-            r.name:Show()
-            y = y - 16
-            if e.note then
-                r.note:ClearAllPoints()
-                r.note:SetPoint("TOPLEFT", box, "TOPLEFT", 18, y)
+            r:ClearAllPoints()
+            r:SetPoint("TOPLEFT", box, "TOPLEFT", 8, y)
+            r.name:SetText(Label(e))
+            local tags = {}
+            if e.optional then tags[#tags + 1] = "|cFF8FC8FFoptional|r" end
+            if EffLevel(e) < level then tags[#tags + 1] = "|cFFFF9040from " .. EffLevel(e) .. "|r" end
+            r.tag:SetText(table.concat(tags, " "))
+            local tip = {}
+            if e.note then tip[#tip + 1] = e.note end
+            if EffLevel(e) < level then tip[#tip + 1] = "|cFFFF9040Skipped at level " .. EffLevel(e) .. ": still worth buying.|r" end
+            if e.optional then tip[#tip + 1] = "|cFF8FC8FFOptional: buy it if you have gold to spare.|r" end
+            r.tipTitle, r.tipLines = (#tip > 0) and Label(e) or nil, tip
+            local h = ROW_H
+            if full and e.note then
                 r.note:SetText(e.note)
                 r.note:Show()
-                y = y - (r.note:GetStringHeight() or 12) - 3
+                h = ROW_H + math.ceil(r.note:GetStringHeight() or 12) + 2
             else
-                r.note:SetText("")
                 r.note:Hide()
             end
-            y = y - 4
+            r:SetHeight(h)
+            r:Show()
+            y = y - h
         else
-            r.name:Hide()
-            r.note:Hide()
+            r:Hide()
         end
     end
+    y = y - 4
 
     -- spells the guide says not to spend gold on at this stage (this level and the one before it)
-    local skipLines = {}
+    local skips = {}
     for _, sk in ipairs(guide.skips or {}) do
         if sk.level <= level and sk.level >= level - 1 then
-            skipLines[#skipLines + 1] = "Skip " .. sk.spell .. (sk.rank and (" R" .. sk.rank) or "") .. ": " .. sk.why
+            skips[#skips + 1] = "|cFFFFFFFF" .. sk.spell .. (sk.rank and (" R" .. sk.rank) or "") .. "|r: " .. sk.why
         end
     end
-    box.skip:ClearAllPoints()
-    if #skipLines > 0 then
-        box.skip:SetPoint("TOPLEFT", box, "TOPLEFT", 10, y - 2)
-        box.skip:SetText(table.concat(skipLines, "\n"))
-        box.skip:Show()
-        y = y - (box.skip:GetStringHeight() or 12) - 8
+    local s = box.skip
+    s:ClearAllPoints()
+    if #skips > 0 then
+        s:SetPoint("TOPLEFT", box, "TOPLEFT", 8, y)
+        if full then
+            s.text:SetText("Skip " .. table.concat(skips, "\nSkip "))
+            s.tipTitle = nil
+        else
+            s.text:SetText("Skip " .. #skips .. " spell" .. (#skips == 1 and "" or "s") .. " for now  |cFF808080(hover)|r")
+            s.tipTitle, s.tipLines = "Not worth the gold yet", skips
+        end
+        local h = math.ceil(s.text:GetStringHeight() or 12)
+        s:SetHeight(h)
+        s:Show()
+        y = y - h - 4
     else
-        box.skip:Hide()
+        s:Hide()
     end
 
-    local foot
-    if #buy > MAXROWS then
-        foot = "+" .. (#buy - MAXROWS) .. " more: see /cui -> Level-Up Spells"
-    elseif #buy == 0 then
-        foot = "Nothing to buy right now."
-    end
+    -- one footer line: what didn't fit, or nothing to buy, plus when the next spells come
+    local parts = {}
+    if #buy > MAXROWS then parts[#parts + 1] = "+" .. (#buy - MAXROWS) .. " more (/cui)"
+    elseif #buy == 0 then parts[#parts + 1] = "Nothing to buy right now." end
     local nextLevel
     for _, e in ipairs(later) do
         local l = EffLevel(e)
@@ -339,19 +391,21 @@ local function Render(level, override)
     if nextLevel then
         local n = 0
         for _, e in ipairs(later) do if EffLevel(e) == nextLevel then n = n + 1 end end
-        local line = "Next: " .. n .. " spell" .. (n == 1 and "" or "s") .. " at level " .. nextLevel
-        foot = foot and (foot .. "\n" .. line) or line
+        parts[#parts + 1] = "Next: " .. n .. " at level " .. nextLevel
     end
-    box.foot:ClearAllPoints()
-    if foot then
-        box.foot:SetPoint("TOPLEFT", box, "TOPLEFT", 10, y - 2)
-        box.foot:SetText(foot)
-        box.foot:Show()
-        y = y - (box.foot:GetStringHeight() or 12) - 6
+    local f = box.foot
+    f:ClearAllPoints()
+    if #parts > 0 then
+        f:SetPoint("TOPLEFT", box, "TOPLEFT", 8, y)
+        f.text:SetText(table.concat(parts, "  -  "))
+        local h = math.ceil(f.text:GetStringHeight() or 12)
+        f:SetHeight(h)
+        f:Show()
+        y = y - h - 4
     else
-        box.foot:Hide()
+        f:Hide()
     end
-    box:SetHeight(math.max(90, math.ceil((-y + 10) / 2) * 2)) -- whole, even height keeps the edges on whole pixels
+    box:SetHeight(math.max(48, math.ceil((-y + 4) / 2) * 2)) -- whole, even height keeps the edges on whole pixels
     if CUI.ApplyLayout then CUI:ApplyLayout("levelup") end -- keep the layout-mode box the same size
     return #buy
 end
@@ -486,7 +540,7 @@ local function BuildChooser()
     chooser.src = W.Text(chooser, 10, { 0.69, 0.69, 0.69 })
     chooser.src:SetWidth(320)
     chooser.src:SetJustifyV("TOP")
-    chooser.src:SetText("Picks come from Wowhead's Classic Era leveling recommendations and community guides.")
+    chooser.src:SetText("Picks come from Wowhead's leveling recommendations and community guides.")
     chooser.btns = {}
     chooser:Hide()
     return chooser
@@ -701,7 +755,7 @@ CUI:RegisterModule({
     key = "levelup",
     name = "Level-Up Spells",
     addon = "CysUI",
-    desc = "When you level up or open your trainer, a box lists the spells worth buying now and why (skipped ranks stay on the list). Shaman tank guide first; more classes and specs are added over time.",
+    desc = "When you level up or open your trainer, a small box lists the spells worth buying now (hover one for why; skipped ranks stay on the list). Shaman guides so far; more classes and specs are coming.",
     onEnable = Enable,
     open = function() CUI:OpenConfig("Level-Up Spells") end,
 })
@@ -725,7 +779,7 @@ CUI:RegisterPage("Level-Up Spells", function(page)
     intro:SetWidth(width - 8)
     intro:SetJustifyV("TOP")
     intro:SetSpacing(3)
-    intro:SetText("A box that lists the spells worth buying at your level, with the reason for each. Spells you already know are left out; anything you skipped stays on the list until you buy it.")
+    intro:SetText("A small box that lists the spells worth buying at your level. Hover a spell for the reason. Spells you already know are left out; anything you skipped stays on the list until you buy it.")
 
     local y = -92
     local function Check(label, key)
@@ -735,6 +789,11 @@ CUI:RegisterPage("Level-Up Spells", function(page)
     end
     Check("Show the box when I level up", "onLevel")
     Check("Show the box when I open my trainer", "onTrainer")
+    local notes = W.Checkbox(page, "Write the reasons in the box (off: hover a spell)",
+        function() return db.showNotes end,
+        function(on) db.showNotes = on; if box and box:IsShown() and shownLevel then Render(shownLevel, shownGuide) end end)
+    notes:SetPoint("TOPLEFT", 4, y)
+    y = y - 26
     local scan = W.Checkbox(page, "Record what my class trainer teaches (helps build class guides)",
         function() return db.autoScan ~= false end, function(on) db.autoScan = on end)
     scan:SetPoint("TOPLEFT", 4, y)
@@ -781,7 +840,7 @@ CUI:RegisterPage("Level-Up Spells", function(page)
     local cmdItems = {
         { "/cuilevel", "show the box now; /cuilevel 30 previews level 30; /cuilevel 24 restoration previews another guide (yours is not changed); /cuilevel list names the guides" },
         { "/cuiscan", "at your class trainer: saves the trainer's spells and checks the guide's levels (helps fix the guides)" },
-        "Earth Warden is a community tank build; Enhancement, Elemental and Restoration follow Wowhead's Classic Era leveling guides. At level 10, and again when you get a second talent spec (or reach level 40 on a client that can't say), Spell Scout asks which guide to follow, once per character.",
+        "Earth Warden is a community tank build; Enhancement, Elemental and Restoration follow Wowhead's leveling guides. At level 10, and again when you get a second talent spec (or reach level 40 on a client that can't say), Spell Scout asks which guide to follow, once per character.",
         "The Shaman guides are checked against WoW Forever's trainer levels. Once you have visited your class trainer, the levels it showed are used over the guide's.",
         "Other classes on WoW Forever get every spell their trainer teaches (no reasons yet) until their own guides are written.",
     }

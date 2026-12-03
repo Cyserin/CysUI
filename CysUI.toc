@@ -1,12 +1,12 @@
 ## Interface: 11509, 16001
 ## Title: Cys's UI
-## Notes: A light, minimal UI made of small Cys addons: settings window (/cui), module switches and vendor helpers.
+## Notes: A light, flat gold-and-dark UI for WoW Forever: frames, bars, bags, nameplates, damage meter and more, every piece with its own switch. /cui
 ## Author: Cyserin
-## Version: 0.58.47
+## Version: 0.58.48
 ## SavedVariables: CysUIDB, CysBagsDB, CysTotemsDB, CysRollTrackerDB
 ## SavedVariablesPerCharacter: CysUICharDB
 ## OptionalDeps: Postal, ElvUI, Plater, Platynator, Bagnon
-## IconTexture: Interface\Icons\INV_Misc_Gear_01
+## IconTexture: Interface\AddOns\CysUI\Media\CysLogoSquare
 ## X-Curse-Project-ID: 1775372
 ## X-Wago-ID: x61xeQN1
 
