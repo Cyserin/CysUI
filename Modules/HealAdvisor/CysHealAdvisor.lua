@@ -56,7 +56,7 @@ local SPELLS = {
     -- WoW Forever heals with a cooldown or a twist: listed under "Cooldowns and extras", never picked for a row.
     -- Rank levels from the Forever Spell Scout guides; the game's own level is used when it gives one.
     ["Riptide"]             = { cast = 0, levels = { 40, 50, 60 } },
-    ["Holy Shock"]          = { cast = 0, levels = { 40, 48, 56 } },
+    ["Holy Shock"]          = { cast = 0, levels = { 30, 40, 48, 56 } },
     ["Penance"]             = { cast = 2, levels = {} },
     ["Binding Heal"]        = { cast = 1.5, levels = {} },
 }
@@ -692,7 +692,7 @@ local function Situations(spells, snap)
                 if a.heal ~= b.heal then return a.heal < b.heal end
                 return (a.cost or 0) < (b.cost or 0)
             end, general)
-        Add("small", "Small hits, topping off", small, "Cheapest heal that is still efficient. For small hits and topping people off.")
+        Add("small", "Topping off", small, "Cheapest heal that is still efficient. For small hits and topping people off.")
         Add("general", "General healing", general, general == heavy
             and "Nothing smaller is nearly as efficient, so this is also your biggest efficient heal. Use it most of the time."
             or "Almost as efficient as your biggest heal, faster, and wastes less on normal tank damage. Use this most of the time.")
@@ -728,12 +728,12 @@ local function Situations(spells, snap)
     end
     if swift and heavy then why = why .. " Or: Nature's Swiftness + " .. heavy.spell .. " " .. heavy.rank .. "." end
     if em then
-        Add("fast", "Emergency spot heal", em, why)
+        Add("fast", "Emergency", em, why)
     elseif swift and heavy then
-        Add("fast", "Emergency spot heal", heavy, "Nature's Swiftness + " .. heavy.spell .. " " .. heavy.rank .. ".")
+        Add("fast", "Emergency", heavy, "Nature's Swiftness + " .. heavy.spell .. " " .. heavy.rank .. ".")
     end
     if #group > 0 then
-        Add("group", "Several people hurt", Peak(group) or Biggest(group), "Your most efficient group heal. It heals the first target fully; the rest get less.")
+        Add("group", "Group healing", Peak(group) or Biggest(group), "Your most efficient group heal. It heals the first target fully; the rest get less.")
     end
     return rows
 end
@@ -748,19 +748,44 @@ local function Recs(spells, snap)
 end
 
 --------------------------------------------------------------------------------
--- Window
+-- Window (1.0 look): a compact box like Spell Scout. Title bar, stat chips, three tabs (Advice, Ranks,
+-- Talents), one line per item, and the explanations in hover tooltips.
 --------------------------------------------------------------------------------
-local win, content, lines
-local WIDTH, HEIGHT = 640, 580
+local win, content, scroll, lines, tabs
+local WIDTH = 320
+local CHROME = 78        -- title bar + chips + tabs, above the content
+local MAX_CONTENT = 420  -- taller than this scrolls
+local ROW_W = WIDTH - 16
 
 local function Fmt(n) return n and tostring(math.floor(n + 0.5)) or "?" end
 local function Fmt1(n) return n and string.format("%.1f", n) or "?" end
 local function CastTxt(c) return c == 0 and "instant" or (Fmt1(c) .. "s") end
 local function Gold(s) return "|cFFFFD100" .. s .. "|r" end
 local function Grey(s) return "|cFFB0B0B0" .. s .. "|r" end
+local function ClassName(token) return token:sub(1, 1) .. token:sub(2):lower() end
 
+local function ShowTip(owner, title, tipLines)
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(title, T.accent[1], T.accent[2], T.accent[3])
+    for _, l in ipairs(tipLines or {}) do
+        if type(l) == "table" then
+            GameTooltip:AddDoubleLine(l[1], l[2], 0.8, 0.8, 0.8, 1, 1, 1)
+        else
+            GameTooltip:AddLine(l, 1, 1, 1, true)
+        end
+    end
+    GameTooltip:Show()
+end
+local function HideTip() GameTooltip:Hide() end
+
+local function SpellIcon(id)
+    local tex = id and ((C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)) or (GetSpellTexture and GetSpellTexture(id)))
+    return tex or 136235 -- a plain question-mark-free placeholder (generic spell icon)
+end
+
+-- loose text on the content frame (cleared on every refresh)
 local function Txt(x, y, text, color, size, width, justify)
-    local fs = W.Text(content, size or 12, color or T.text, justify or "LEFT")
+    local fs = W.Text(content, size or 11, color or T.text, justify or "LEFT")
     fs:SetPoint("TOPLEFT", x, y)
     if width then fs:SetWidth(width) end
     fs:SetWordWrap(false)
@@ -769,46 +794,181 @@ local function Txt(x, y, text, color, size, width, justify)
     return fs
 end
 
-local function Para(y, text, color, x, width)
-    local fs = W.Text(content, 12, color or T.desc)
-    fs:SetPoint("TOPLEFT", x or 14, y)
-    fs:SetWidth(width or (WIDTH - 60))
+-- reusable rows: icon, two-line name, right-side numbers, optional bar, hover highlight + tooltip
+local rowPool, rowsUsed = {}, 0
+local function GetRow()
+    rowsUsed = rowsUsed + 1
+    local r = rowPool[rowsUsed]
+    if not r then
+        r = CreateFrame("Frame", nil, content)
+        r:SetWidth(ROW_W)
+        r:EnableMouse(true)
+        r.hl = W.Texture(r, "BACKGROUND", { 1, 1, 1, 0.05 }, 1)
+        r.hl:SetAllPoints()
+        r.band = W.Texture(r, "BACKGROUND", { 1, 1, 1, 0.025 })
+        r.band:SetAllPoints()
+        r.iconEdge = W.Texture(r, "ARTWORK", T.line)
+        r.iconEdge:SetSize(22, 22)
+        r.icon = r:CreateTexture(nil, "OVERLAY")
+        r.icon:SetSize(20, 20)
+        r.icon:SetPoint("CENTER", r.iconEdge, "CENTER")
+        r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        r.small = W.Text(r, 10, { 0.62, 0.62, 0.62 })
+        r.main = W.Text(r, 12, T.accent)
+        r.main:SetWordWrap(false)
+        r.right = W.Text(r, 11, T.text, "RIGHT")
+        r.right:SetWordWrap(false)
+        r.barBg = W.Texture(r, "ARTWORK", T.field)
+        r.bar = W.Texture(r, "OVERLAY", T.brand)
+        r:SetScript("OnEnter", function(s)
+            s.hl:Show()
+            if s.tipTitle then ShowTip(s, s.tipTitle, s.tipLines) end
+        end)
+        r:SetScript("OnLeave", function(s) s.hl:Hide(); HideTip() end)
+        rowPool[rowsUsed] = r
+    end
+    r:ClearAllPoints()
+    r.main:SetWidth(0)
+    r.hl:Hide()
+    r.band:Hide()
+    r.tipTitle, r.tipLines = nil, nil
+    for _, part in ipairs({ r.iconEdge, r.icon, r.small, r.main, r.right, r.barBg, r.bar }) do part:Hide(); part:ClearAllPoints() end
+    r:Show()
+    return r
+end
+
+-- Advice row: icon | situation (small) over spell + rank (gold) | heal · mana · cast
+local function AdviceRow(y, label, rec, tipLines, striped)
+    local r = GetRow()
+    r:SetPoint("TOPLEFT", 8, y)
+    r:SetHeight(32)
+    r.band:SetShown(striped)
+    r.iconEdge:SetPoint("LEFT", 4, 0); r.iconEdge:Show()
+    r.icon:SetPoint("CENTER", r.iconEdge, "CENTER"); r.icon:Show()
+    r.icon:SetTexture(SpellIcon(rec and rec.id))
+    r.icon:SetDesaturated(not rec)
+    r.small:SetPoint("TOPLEFT", 34, -3); r.small:SetText(label); r.small:Show()
+    r.main:SetPoint("TOPLEFT", 34, -15)
+    r.main:SetText(rec and (rec.spell .. " " .. rec.rank) or Grey("not learned yet"))
+    r.main:Show()
+    if rec then
+        r.right:SetPoint("RIGHT", -6, 0)
+        r.right:SetText(Fmt(rec.heal) .. Grey(" \194\183 ") .. Fmt(rec.cost) .. Grey(" \194\183 ") .. CastTxt(rec.cast))
+        r.right:Show()
+        r.main:SetPoint("RIGHT", r.right, "LEFT", -6, 0)
+    end
+    r.tipTitle, r.tipLines = label, tipLines
+    return 32
+end
+
+-- Rank row: name | heal | heal-per-mana bar | number
+local BAR_X, BAR_W = 184, 80
+local function RankRow(y, r0, best, striped)
+    local r = GetRow()
+    r:SetPoint("TOPLEFT", 8, y)
+    r:SetHeight(16)
+    r.band:SetShown(striped)
+    r.main:SetPoint("LEFT", 4, 0)
+    r.main:SetText(r0.spell .. " " .. Grey(r0.rank))
+    r.main:SetWidth(132)
+    r.main:Show()
+    r.small:SetPoint("RIGHT", r, "LEFT", BAR_X - 8, 0)
+    r.small:SetText(Fmt(r0.heal))
+    r.small:Show()
+    r.barBg:SetPoint("LEFT", BAR_X, 0); r.barBg:SetSize(BAR_W, 6); r.barBg:Show()
+    local eff = (r0.hpm and best and best > 0) and math.min(1, r0.hpm / best) or 0
+    if eff > 0 then
+        r.bar:SetPoint("LEFT", r.barBg, "LEFT")
+        r.bar:SetSize(math.max(1, BAR_W * eff), 6)
+        local c = T.brand
+        r.bar:SetColorTexture(c[1], c[2], c[3], eff >= 0.9 and 1 or 0.45)
+        r.bar:Show()
+    end
+    r.right:SetPoint("RIGHT", -6, 0)
+    r.right:SetText(r0.hpm and Fmt1(r0.hpm) or "?")
+    r.right:Show()
+    r.tipTitle = r0.spell .. " (Rank " .. r0.rank .. ")"
+    r.tipLines = {
+        { "Heals", Fmt(r0.heal) }, { "Mana", Fmt(r0.cost) }, { "Cast", CastTxt(r0.cast) },
+        { "Heal per mana", r0.hpm and Fmt1(r0.hpm) or "?" },
+        { "Casts from full mana", r0.casts and tostring(r0.casts) or "?" },
+        { "Bonus healing kept", math.floor(100 * r0.keep + 0.5) .. "%" },
+    }
+    return 16
+end
+
+-- Talent row: bullet name rank | tag
+local TAGS = {
+    cast = { "|cFF4FD66B", "counted", "The game's cast times already include it." },
+    heal = { "|cFF4FD66B", "counted", "Added to every heal it names." },
+    cost = { "|cFFFFD100", "in mana costs", "The game's mana costs already include it." },
+    other = { "|cFFB0B0B0", "not counted", "Crits, chances and procs are not counted in the numbers." },
+}
+local function TalentRow(y, tl, striped)
+    local r = GetRow()
+    r:SetPoint("TOPLEFT", 8, y)
+    r:SetHeight(18)
+    r.band:SetShown(striped)
+    local tag = TAGS[tl.kind] or TAGS.other
+    r.right:SetPoint("RIGHT", -6, 0)
+    r.right:SetText(tag[1] .. tag[2] .. "|r")
+    r.right:Show()
+    r.main:SetPoint("LEFT", 4, 0)
+    r.main:SetPoint("RIGHT", r.right, "LEFT", -6, 0)
+    r.main:SetText(tl.name .. " " .. Grey(tl.rank .. (tl.max and ("/" .. tl.max) or "")))
+    r.main:Show()
+    r.tipTitle = tl.name
+    r.tipLines = { tl.text ~= "" and tl.text or "(no description)", " ", tag[1] .. tag[3] .. "|r" }
+    return 18
+end
+
+local function SubHead(y, text)
+    Txt(12, y - 2, text, T.accent, 10)
+    local rule = W.Texture(content, "ARTWORK", T.line)
+    rule:SetPoint("TOPLEFT", 12, y - 15)
+    rule:SetSize(ROW_W - 8, 1)
+    lines[#lines + 1] = rule
+    return 20
+end
+
+local function Footer(y, text)
+    local fs = W.Text(content, 10, { 0.6, 0.6, 0.6 })
+    fs:SetPoint("TOPLEFT", 12, y - 6)
+    fs:SetWidth(ROW_W - 8)
     fs:SetJustifyV("TOP")
-    fs:SetSpacing(3)
+    fs:SetSpacing(2)
     fs:SetText(text)
     lines[#lines + 1] = fs
-    return fs:GetStringHeight() or 14
+    return (fs:GetStringHeight() or 12) + 10
 end
 
-local function Head(y, text)
-    local fs = Txt(14, y, text, T.accent, 13)
-    local rule = W.Texture(content, "ARTWORK", T.line)
-    rule:SetPoint("TOPLEFT", 14, y - 19)
-    rule:SetSize(WIDTH - 60, 1)
-    lines[#lines + 1] = rule
-    return 28
+-- stat chip in the bar under the title
+local function SetChip(chip, label, value, tipTitle, tipLines)
+    chip.text:SetText(label .. " " .. Gold(value))
+    chip:SetWidth((chip.text:GetStringWidth() or 40) + 12)
+    chip.tipTitle, chip.tipLines = tipTitle, tipLines
+    chip:Show()
 end
 
-local function Band(y, h)
-    local b = W.Texture(content, "BACKGROUND", T.field)
-    b:SetPoint("TOPLEFT", 10, y + 3)
-    b:SetSize(WIDTH - 52, h)
-    lines[#lines + 1] = b
-end
-
--- right-aligned number columns, shared by both tables
-local COL = { heals = 490, mana = 545, cast = 600 } -- right edges for the situations table
-local function Num(rightEdge, y, text, color, size)
-    Txt(rightEdge - 90, y, text, color, size, 90, "RIGHT")
+local function BestHpm(spells)
+    local best = 0
+    for _, name in ipairs(MYFAM.main or {}) do
+        for _, r in ipairs(spells[name] or {}) do if r.hpm and r.hpm > best then best = r.hpm end end
+    end
+    for _, name in ipairs(MYFAM.fast or {}) do
+        for _, r in ipairs(spells[name] or {}) do if r.hpm and r.hpm > best then best = r.hpm end end
+    end
+    return best
 end
 
 local function Refresh(fresh)
     if not win then return end
     for _, o in ipairs(lines) do o:Hide() end
     wipe(lines)
+    for i = 1, #rowPool do rowPool[i]:Hide() end
+    rowsUsed = 0
     local db = DB()
-    local snap
-    local spells, recs, haveRecs
+    local snap, spells
     if PV then
         snap = PVSnap()
         spells = Analyze(snap)
@@ -816,167 +976,186 @@ local function Refresh(fresh)
         snap = db.snap[CharKey()]
         if not snap or fresh then snap = TakeSnapshot() end
         spells = Analyze(snap)
-        recs, haveRecs = Recs(spells, snap)
-        if fresh or not snap.recs then
-            if haveRecs then snap.recs = recs end
-        end
+        local recs, haveRecs = Recs(spells, snap)
+        if (fresh or not snap.recs) and haveRecs then snap.recs = recs end
     end
-
-    local y = -8
     local level = PV and PV_LEVEL or UnitLevel("player")
-    if PV then
-        Band(y + 2, 22)
-        Txt(14, y - 2, "|cFFFFD100PREVIEW|r  made-up level 40 " .. PV:sub(1, 1) .. PV:sub(2):lower() .. ", not your numbers. Scan or close to go back.", T.text, 12, WIDTH - 60)
-        y = y - 28
-    end
-    local resto = 0
-    for _, p in pairs(snap.points or {}) do resto = math.max(resto, p) end
+    local className = PV and ClassName(PV) or UnitClass("player")
 
-    -- your character
-    y = y - Head(y, "Your character (from your last scan)")
-    Txt(14, y, "Level " .. level .. "   " .. (PV and (PV:sub(1, 1) .. PV:sub(2):lower()) or UnitClass("player")) .. "   Bonus healing " .. Gold(Fmt(snap.bonus)) .. "   Intellect " .. Gold(Fmt(snap.int)) .. "   Spirit " .. Gold(Fmt(snap.spirit)) .. "   Mana " .. Gold(Fmt(snap.mana)), T.desc, 12, WIDTH - 60)
-    y = y - 18
-    if snap.regenOut then
-        local regen = "Mana per second: " .. Gold(Fmt1(snap.regenOut)) .. " resting"
-        if snap.regenIn then regen = regen .. ", " .. Gold(Fmt1(snap.regenIn)) .. " while casting" end
-        Txt(14, y, regen, T.desc, 12, WIDTH - 60)
-        y = y - 18
+    -- title bar and chips
+    win.sub:SetText((PV and "|cFFFFD100Preview|r " or "") .. className .. " " .. level)
+    win.scanTip = PV and "A made-up level 40 " .. className .. ", not your numbers. Scan or close to go back."
+        or ("Scanned " .. (snap.time or "?") .. ". Scan again after changing gear.")
+    local regen = snap.regenIn or snap.regenOut
+    SetChip(win.chips[1], "Healing", Fmt(snap.bonus), "Bonus healing", {
+        "From your last scan. Low ranks and ranks learned under level 20 keep less of it (see the Ranks tab).",
+        DB().descBonus and "The game's spell text already includes it, so it is not added again." or nil,
+    })
+    SetChip(win.chips[2], "Mana", Fmt(snap.mana), "Mana", { { "Intellect", Fmt(snap.int) }, { "Spirit", Fmt(snap.spirit) } })
+    if regen then
+        SetChip(win.chips[3], "Regen", Fmt1(regen), "Mana per second", {
+            { "While casting", Fmt1(snap.regenIn) }, { "Out of casting", Fmt1(snap.regenOut) } })
+    else
+        win.chips[3]:Hide()
     end
-    Txt(14, y, Grey("Scanned " .. (snap.time or "?") .. ". Press Scan after changing gear or talents."), T.desc, 11, WIDTH - 60)
-    y = y - 26
 
-    -- talents
-    y = y - Head(y, "What your healing talents do")
-    if #snap.talents == 0 then
-        Txt(14, y, "No healing talents with points in them, so nothing changes the numbers.", T.desc, 12, WIDTH - 60)
-        y = y - 20
+    local tab = db.tab or "advice"
+    for key, b in pairs(tabs) do
+        local on = key == tab
+        b.text:SetTextColor(on and T.accent[1] or 0.55, on and T.accent[2] or 0.55, on and T.accent[3] or 0.55)
+        b.line:SetShown(on)
     end
-    local TAGS = {
-        cast = { "|cFF4FD66B", "counted" }, heal = { "|cFF4FD66B", "counted" },
-        cost = { "|cFFFFD100", "already in your mana costs" }, other = { "|cFFB0B0B0", "listed, not counted" },
-    }
-    for _, tl in ipairs(snap.talents) do
-        local tag = TAGS[tl.kind] or TAGS.other
-        Txt(14, y, "|cFFFFD100\226\128\162|r " .. tl.name .. " " .. tl.rank .. (tl.max and ("/" .. tl.max) or "") .. "   " .. tag[1] .. tag[2] .. "|r", T.desc, 12, WIDTH - 60)
-        y = y - 16
-        local h = Para(y, tl.text ~= "" and tl.text or "(no description)", T.dim, 26, WIDTH - 80)
-        y = y - h - 6
-    end
-    y = y - 12
 
-    -- which rank for what
-    y = y - Head(y, "Which rank for what")
-    Txt(14, y, "Situation", T.dim, 11, 250)
-    Txt(270, y, "Use", T.dim, 11, 160)
-    Num(COL.heals, y, "Heals", T.dim, 11)
-    Num(COL.mana, y, "Mana", T.dim, 11)
-    Num(COL.cast, y, "Cast", T.dim, 11)
-    y = y - 20
-    local rows = Situations(spells, snap)
-    if #rows == 0 then
-        Txt(14, y, "No healing spells found in your spellbook yet.", T.desc, 12, WIDTH - 60)
-        y = y - 20
-    end
-    for i, row in ipairs(rows) do
-        local r = row.rec
-        if i % 2 == 1 then Band(y, 40) end
-        Txt(14, y - 2, row.label, T.text, 12, 250)
-        Txt(270, y - 2, r and Gold(r.spell .. " " .. r.rank) or Grey("none"), T.text, 12, 160)
-        if r then
-            Num(COL.heals, y - 2, Fmt(r.heal))
-            Num(COL.mana, y - 2, Fmt(r.cost))
-            Num(COL.cast, y - 2, CastTxt(r.cast))
+    local y = -4
+    if tab == "advice" then
+        local rows = Situations(spells, snap)
+        if #rows == 0 then
+            y = y - Footer(y, "No healing spells found in your spellbook yet.")
         end
-        local why = row.why
-        Txt(14, y - 20, Grey(why), T.text, 11, WIDTH - 70)
-        y = y - 44
-    end
-    y = y - 8
-
-    -- all ranks
-    y = y - Head(y, "Every rank you know")
-    Txt(14, y, "Spell", T.dim, 11, 200)
-    Num(320, y, "Heals", T.dim, 11)
-    Num(380, y, "Mana", T.dim, 11)
-    Num(440, y, "Cast", T.dim, 11)
-    Num(515, y, "Per mana", T.dim, 11)
-    Num(600, y, "Bonus kept", T.dim, 11)
-    y = y - 20
-    local any = false
-    local n = 0
-    local order = {}
-    for _, group in ipairs(FamLists(MYFAM)) do
-        for _, name in ipairs(group) do order[#order + 1] = name end
-    end
-    for _, name in ipairs(order) do
-        for _, r in ipairs(spells[name] or {}) do
-            any = true
-            n = n + 1
-            if n % 2 == 0 then Band(y, 17) end
-            Txt(14, y, r.spell .. "  " .. Grey("Rank " .. r.rank), T.text, 12, 220)
-            Num(320, y, Fmt(r.heal))
-            Num(380, y, Fmt(r.cost))
-            Num(440, y, CastTxt(r.cast))
-            Num(515, y, r.hpm and Fmt1(r.hpm) or "?")
-            Num(600, y, math.floor(100 * r.keep + 0.5) .. "%")
-            y = y - 17
+        local i = 0
+        for _, row in ipairs(rows) do
+            i = i + 1
+            local r = row.rec
+            local tip = { row.why }
+            if r then
+                tip[#tip + 1] = " "
+                tip[#tip + 1] = { "Heals", Fmt(r.heal) }
+                tip[#tip + 1] = { "Mana", Fmt(r.cost) .. (r.casts and ("  (" .. r.casts .. " casts)") or "") }
+                tip[#tip + 1] = { "Cast", CastTxt(r.cast) }
+                tip[#tip + 1] = { "Heal per mana", r.hpm and Fmt1(r.hpm) or "?" }
+            end
+            y = y - AdviceRow(y, row.label, r, tip, i % 2 == 0)
+        end
+        -- Forever extras: one line, details on hover
+        local extras, tip = {}, {}
+        for _, name in ipairs(MYFAM.extra or {}) do
+            local list = spells[name] or {}
+            local top = list[#list]
+            if top then
+                extras[#extras + 1] = top.spell .. " " .. top.rank
+                tip[#tip + 1] = { top.spell .. " " .. top.rank, Fmt(top.heal) .. " heal, " .. Fmt(top.cost) .. " mana, " .. CastTxt(top.cast) }
+            end
+        end
+        if #extras > 0 then
+            tip[#tip + 1] = " "
+            tip[#tip + 1] = "Cooldowns and two-target heals: use them whenever they are ready. They are never picked for a row above."
+            local r = GetRow()
+            r:SetPoint("TOPLEFT", 8, y - 4)
+            r:SetHeight(16)
+            r.small:SetPoint("LEFT", 4, 0)
+            r.small:SetText("Also: " .. Gold(table.concat(extras, ", ")))
+            r.small:Show()
+            r.tipTitle, r.tipLines = "Cooldowns and extras", tip
+            y = y - 22
+        end
+        y = y - Footer(y, "Hover a row for why. Numbers: heal \194\183 mana \194\183 cast.")
+    elseif tab == "ranks" then
+        local best = BestHpm(spells)
+        local sections = {
+            { "Main heals", MYFAM.main }, { "Fast heals", MYFAM.fast },
+            { "Group heals", MYFAM.group }, { "Cooldowns and extras", MYFAM.extra },
+        }
+        local any = false
+        for _, sec in ipairs(sections) do
+            local list = {}
+            for _, name in ipairs(sec[2] or {}) do
+                for _, r in ipairs(spells[name] or {}) do list[#list + 1] = r end
+            end
+            if #list > 0 then
+                any = true
+                y = y - SubHead(y, sec[1])
+                for i, r in ipairs(list) do y = y - RankRow(y, r, best, i % 2 == 0) end
+                y = y - 4
+            end
+        end
+        if not any then
+            y = y - Footer(y, "No healing spells found in your spellbook yet.")
+        else
+            y = y - Footer(y, "Bars: heal per mana against your best rank (gold = within 10%). Group heals count the first target. Hover a rank for details.")
+        end
+    else
+        if #snap.talents == 0 then
+            y = y - Footer(y, "No healing talents with points in them, so nothing changes the numbers.")
+        end
+        for i, tl in ipairs(snap.talents) do y = y - TalentRow(y, tl, i % 2 == 0) end
+        if #snap.talents > 0 then
+            y = y - Footer(y, "Hover a talent for what it does. Read from your talent tree at the last scan.")
         end
     end
-    if not any then
-        Txt(14, y, "No healing spells found in your spellbook yet.", T.desc, 12, WIDTH - 60)
-        y = y - 18
-    end
-    y = y - 10
-    y = y - Para(y, "Per mana is heal divided by mana cost. Bonus kept is how much of your bonus healing the rank keeps: spells learned under level 20 and ranks far below your level lose some, which is the downranking penalty. Group heals show the first target. Damage-over-time and heal-over-time parts of spells (Regrowth, Renew) are not counted. These are estimates.", T.dim) - 10
 
-    content:SetHeight(math.max(-y + 10, 100))
+    local h = -y + 6
+    content:SetHeight(h)
+    win:SetHeight(CHROME + math.min(h, MAX_CONTENT) + 4)
+    scroll:SetVerticalScroll(0)
 end
 
 --------------------------------------------------------------------------------
--- "Your recommendations have changed" popup
+-- "Your advice changed" popup
 --------------------------------------------------------------------------------
 local popup
-local LABELS = { small = "Small hits", general = "General healing", heavy = "Heavy damage", fast = "Emergency", group = "Group healing" }
+local LABELS = { small = "Topping off", general = "General healing", heavy = "Heavy damage", fast = "Emergency", group = "Group" }
 local ORDER = { "small", "general", "heavy", "fast", "group" }
+
+-- title strip shared by the window, the popup and the report box
+local function TitleStrip(f, text, h)
+    h = h or 22
+    local strip = CreateFrame("Frame", nil, f)
+    strip:SetPoint("TOPLEFT", 2, -2)
+    strip:SetPoint("TOPRIGHT", -2, -2)
+    strip:SetHeight(h)
+    W.Texture(strip, "ARTWORK", T.header):SetAllPoints()
+    local line = W.Texture(f, "ARTWORK", T.brand)
+    line:SetPoint("TOPLEFT", strip, "BOTTOMLEFT")
+    line:SetPoint("TOPRIGHT", strip, "BOTTOMRIGHT")
+    line:SetHeight(1)
+    local title = W.Text(strip, 11, T.accent)
+    title:SetPoint("LEFT", 8, 0)
+    title:SetText(text)
+    strip.title = title
+    local close = CreateFrame("Button", nil, strip)
+    close:SetSize(20, 18)
+    close:SetPoint("RIGHT", -2, 0)
+    W.CloseGlyph(close, T.desc, true)
+    strip.close = close
+    strip:EnableMouse(true)
+    strip:RegisterForDrag("LeftButton")
+    strip:SetScript("OnDragStart", function() f:StartMoving() end)
+    strip:SetScript("OnDragStop", function() f:StopMovingOrSizing() end)
+    return strip
+end
+
+local function Shell(name, w, h, strata)
+    local f = CreateFrame("Frame", name, UIParent)
+    f:SetSize(w, h)
+    f:SetFrameStrata(strata)
+    f:SetToplevel(true)
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    W.Texture(f, "BACKGROUND", T.bg):SetAllPoints()
+    W.Border(f, 2, T.border, "BORDER") -- two pixels so no edge is lost after the window is moved
+    return f
+end
 
 local function BuildPopup()
     if popup then return popup end
-    popup = CreateFrame("Frame", "CysHealAdvisorPopup", UIParent)
-    popup:SetSize(380, 130)
+    popup = Shell("CysHealAdvisorPopup", 300, 120, "DIALOG")
     popup:SetPoint("TOP", UIParent, "TOP", 0, -160)
-    popup:SetFrameStrata("DIALOG")
-    popup:SetClampedToScreen(true)
-    popup:SetMovable(true)
-    popup:EnableMouse(true)
-    popup:RegisterForDrag("LeftButton")
-    popup:SetScript("OnDragStart", popup.StartMoving)
-    popup:SetScript("OnDragStop", popup.StopMovingOrSizing)
-    W.Texture(popup, "BACKGROUND", T.bg):SetAllPoints()
-    W.Border(popup, 2, T.border, "BORDER")
-    local strip = W.Texture(popup, "ARTWORK", T.header)
-    strip:SetPoint("TOPLEFT", 2, -2)
-    strip:SetPoint("TOPRIGHT", -2, -2)
-    strip:SetHeight(20)
-    local line = W.Texture(popup, "ARTWORK", T.brand)
-    line:SetPoint("TOPLEFT", 2, -22)
-    line:SetPoint("TOPRIGHT", -2, -22)
-    line:SetHeight(2)
-    local head = W.Text(popup, 11, T.accent, "CENTER")
-    head:SetPoint("TOP", popup, "TOP", 0, -7)
-    head:SetText("CYS'S HEAL ADVISOR")
+    local strip = TitleStrip(popup, "HEAL ADVISOR", 20)
+    strip.close:SetScript("OnClick", function() popup:Hide() end)
     popup.title = W.Text(popup, 12, T.accent)
-    popup.title:SetPoint("TOPLEFT", 12, -32)
-    popup.title:SetText("Your recommendations have changed")
-    popup.body = W.Text(popup, 12, T.desc)
-    popup.body:SetPoint("TOPLEFT", 12, -52)
-    popup.body:SetWidth(356)
+    popup.title:SetPoint("TOPLEFT", 10, -30)
+    popup.title:SetText("Your advice changed")
+    popup.body = W.Text(popup, 11, T.desc)
+    popup.body:SetPoint("TOPLEFT", 10, -48)
+    popup.body:SetWidth(280)
     popup.body:SetJustifyV("TOP")
     popup.body:SetSpacing(3)
-    popup.open = W.Button(popup, 120, 22, "Open the advisor", true)
-    popup.open:SetPoint("BOTTOMLEFT", 12, 10)
+    popup.open = W.Button(popup, 90, 20, "Open", true)
+    popup.open:SetPoint("BOTTOMLEFT", 10, 8)
     popup.open:SetScript("OnClick", function() popup:Hide(); SlashCmdList["CYSRANK"]("open") end)
-    popup.close = W.Button(popup, 90, 22, "Dismiss")
-    popup.close:SetPoint("LEFT", popup.open, "RIGHT", 8, 0)
+    popup.close = W.Button(popup, 80, 20, "Dismiss")
+    popup.close:SetPoint("LEFT", popup.open, "RIGHT", 6, 0)
     popup.close:SetScript("OnClick", function() popup:Hide() end)
     popup:Hide()
     return popup
@@ -995,14 +1174,14 @@ local function CheckChanges()
     for _, key in ipairs(ORDER) do
         local old, new = snap.recs[key], recs[key]
         if new and old ~= new then
-            changes[#changes + 1] = LABELS[key] .. ": " .. (old and (old .. "  >  ") or "new: ") .. new
+            changes[#changes + 1] = Grey(LABELS[key] .. ":") .. " " .. (old and (old .. Grey("  >  ")) or "") .. Gold(new)
         end
     end
     if #changes == 0 then return end
     snap.recs = recs
     BuildPopup()
     popup.body:SetText(table.concat(changes, "\n"))
-    popup:SetHeight(86 + 16 * #changes)
+    popup:SetHeight(84 + 15 * #changes)
     popup:Show()
 end
 
@@ -1011,60 +1190,84 @@ end
 --------------------------------------------------------------------------------
 local function Build()
     if win then return win end
-    win = CreateFrame("Frame", "CysHealAdvisorFrame", UIParent)
-    win:SetSize(WIDTH, HEIGHT)
+    win = Shell("CysHealAdvisorFrame", WIDTH, 300, "DIALOG")
     win:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
-    win:SetFrameStrata("DIALOG")
-    win:SetToplevel(true)
-    win:SetClampedToScreen(true)
-    win:SetMovable(true)
-    win:EnableMouse(true)
-    win:RegisterForDrag("LeftButton")
-    win:SetScript("OnDragStart", win.StartMoving)
-    win:SetScript("OnDragStop", win.StopMovingOrSizing)
     win:Hide()
     tinsert(UISpecialFrames, "CysHealAdvisorFrame")
     CUI:ManageWindow(win, "left", 1) -- opens beside Blizzard's windows instead of on top of them
-    W.Texture(win, "BACKGROUND", T.bg):SetAllPoints()
-    W.Border(win, 2, T.border, "BORDER")
-    local strip = W.Texture(win, "ARTWORK", T.header)
-    strip:SetPoint("TOPLEFT", 2, -2)
-    strip:SetPoint("TOPRIGHT", -2, -2)
-    strip:SetHeight(24)
-    local line = W.Texture(win, "ARTWORK", T.brand)
-    line:SetPoint("TOPLEFT", 2, -26)
-    line:SetPoint("TOPRIGHT", -2, -26)
-    line:SetHeight(2)
-    local title = W.Text(win, 12, T.accent)
-    title:SetPoint("TOPLEFT", 12, -9)
-    title:SetText("CYS'S HEAL ADVISOR")
-    local sub = W.Text(win, 11, T.desc)
-    sub:SetPoint("LEFT", title, "RIGHT", 10, 0)
-    sub:SetText("which rank, for what")
 
-    local close = W.Button(win, 22, 18, "X")
-    close:SetPoint("TOPRIGHT", -6, -7)
-    close:SetScript("OnClick", function() CUI:HideWindow(win) end)
-    local again = W.Button(win, 90, 18, "Scan", true)
-    again:SetPoint("RIGHT", close, "LEFT", -6, 0)
-    again:SetScript("OnClick", function()
+    local strip = TitleStrip(win, "HEAL ADVISOR")
+    strip.close:SetScript("OnClick", function() CUI:HideWindow(win) end)
+    local scan = W.Button(strip, 40, 16, "Scan")
+    scan:SetPoint("RIGHT", strip.close, "LEFT", -4, 0)
+    scan:SetScript("OnClick", function()
         if PV then PV = nil; MYFAM = FAMILY[myClass] end
         if not MYFAM then win:Hide() return end
         Refresh(true)
     end)
-    local rep = W.Button(win, 100, 18, "Copy report")
-    rep:SetPoint("RIGHT", again, "LEFT", -6, 0)
+    scan:HookScript("OnEnter", function(s) ShowTip(s, "Scan", { "Reads your bonus healing, mana and healing talents again.", win.scanTip }) end)
+    scan:HookScript("OnLeave", HideTip)
+    local rep = W.Button(strip, 46, 16, "Report")
+    rep:SetPoint("RIGHT", scan, "LEFT", -4, 0)
     rep:SetScript("OnClick", function() CUI.HealAdvisorReport() end)
+    rep:HookScript("OnEnter", function(s) ShowTip(s, "Copy report", { "Your ranks, costs and talents as text, to paste with /bug in the cysui-feedback channel if a number looks wrong." }) end)
+    rep:HookScript("OnLeave", HideTip)
+    win.sub = W.Text(strip, 10, T.text, "RIGHT")
+    win.sub:SetPoint("RIGHT", rep, "LEFT", -8, 0)
+    win.sub:SetWordWrap(false)
 
-    local scroll = CreateFrame("ScrollFrame", nil, win)
-    scroll:SetPoint("TOPLEFT", 6, -34)
-    scroll:SetPoint("BOTTOMRIGHT", -6, 6)
+    -- stat chips
+    win.chips = {}
+    for i = 1, 3 do
+        local chip = CreateFrame("Frame", nil, win)
+        chip:SetHeight(18)
+        W.Texture(chip, "BACKGROUND", T.field):SetAllPoints()
+        chip.text = W.Text(chip, 10, T.text)
+        chip.text:SetPoint("LEFT", 6, 0)
+        if i == 1 then chip:SetPoint("TOPLEFT", 8, -30) else chip:SetPoint("LEFT", win.chips[i - 1], "RIGHT", 4, 0) end
+        chip:EnableMouse(true)
+        chip:SetScript("OnEnter", function(s) if s.tipTitle then ShowTip(s, s.tipTitle, s.tipLines) end end)
+        chip:SetScript("OnLeave", HideTip)
+        win.chips[i] = chip
+    end
+
+    -- tabs (plain text, gold with an underline when selected)
+    tabs = {}
+    local prev
+    for _, t in ipairs({ { "advice", "Advice" }, { "ranks", "Ranks" }, { "talents", "Talents" } }) do
+        local b = CreateFrame("Button", nil, win)
+        b.text = W.Text(b, 11, T.accent)
+        b.text:SetPoint("BOTTOM", 0, 5)
+        b.text:SetText(t[2])
+        b:SetSize((b.text:GetStringWidth() or 40) + 12, 22)
+        if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("TOPLEFT", 8, -54) end
+        b.line = W.Texture(b, "ARTWORK", T.brand)
+        b.line:SetPoint("BOTTOMLEFT", 2, 0)
+        b.line:SetPoint("BOTTOMRIGHT", -2, 0)
+        b.line:SetHeight(2)
+        b:SetScript("OnClick", function() DB().tab = t[1]; Refresh(false) end)
+        b:SetScript("OnEnter", function(s) if DB().tab ~= t[1] then s.text:SetTextColor(0.85, 0.85, 0.85) end end)
+        b:SetScript("OnLeave", function(s)
+            local on = (DB().tab or "advice") == t[1]
+            s.text:SetTextColor(on and T.accent[1] or 0.55, on and T.accent[2] or 0.55, on and T.accent[3] or 0.55)
+        end)
+        tabs[t[1]] = b
+        prev = b
+    end
+    local rule = W.Texture(win, "ARTWORK", T.line)
+    rule:SetPoint("TOPLEFT", 2, -CHROME + 2)
+    rule:SetPoint("TOPRIGHT", -2, -CHROME + 2)
+    rule:SetHeight(1)
+
+    scroll = CreateFrame("ScrollFrame", nil, win)
+    scroll:SetPoint("TOPLEFT", 0, -CHROME)
+    scroll:SetPoint("BOTTOMRIGHT", 0, 4)
     scroll:EnableMouseWheel(true)
     content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(WIDTH - 12, 100)
+    content:SetSize(WIDTH, 100)
     scroll:SetScrollChild(content)
     scroll:SetScript("OnMouseWheel", function(s, delta)
-        s:SetVerticalScroll(math.max(0, math.min(s:GetVerticalScroll() - delta * 40, s:GetVerticalScrollRange())))
+        s:SetVerticalScroll(math.max(0, math.min(s:GetVerticalScroll() - delta * 32, s:GetVerticalScrollRange())))
     end)
     lines = {}
     -- closing the window always ends a preview, so /cuirank opens your real character next time
@@ -1167,44 +1370,33 @@ function CUI.HealAdvisorReport()
     end
 
     if not reportWin then
-        reportWin = CreateFrame("Frame", "CysHealAdvisorReport", UIParent)
-        reportWin:SetSize(560, 360)
+        reportWin = Shell("CysHealAdvisorReport", 480, 340, "FULLSCREEN_DIALOG")
         reportWin:SetPoint("CENTER")
-        reportWin:SetFrameStrata("FULLSCREEN_DIALOG")
-        reportWin:SetToplevel(true)
-        reportWin:SetClampedToScreen(true)
-        reportWin:SetMovable(true)
-        reportWin:EnableMouse(true)
-        reportWin:RegisterForDrag("LeftButton")
-        reportWin:SetScript("OnDragStart", reportWin.StartMoving)
-        reportWin:SetScript("OnDragStop", reportWin.StopMovingOrSizing)
         tinsert(UISpecialFrames, "CysHealAdvisorReport")
-        W.Texture(reportWin, "BACKGROUND", T.bg):SetAllPoints()
-        W.Border(reportWin, 2, T.border, "BORDER")
-        local t = W.Text(reportWin, 12, T.accent)
-        t:SetPoint("TOPLEFT", 12, -10)
-        t:SetText("HEAL ADVISOR REPORT")
-        reportWin.title = t
-        local hint = W.Text(reportWin, 11, T.desc)
-        hint:SetPoint("TOPLEFT", 12, -30)
-        hint:SetWidth(536)
+        local strip = TitleStrip(reportWin, "HEAL ADVISOR REPORT")
+        strip.close:SetScript("OnClick", function() reportWin:Hide() end)
+        reportWin.title = strip.title
+        local hint = W.Text(reportWin, 10, T.desc)
+        hint:SetPoint("TOPLEFT", 10, -32)
+        hint:SetWidth(460)
         hint:SetJustifyH("LEFT")
-        hint:SetText("In the cysui-feedback channel in Discord type /bug, pick your class under area, then paste this into text and send. Click in the box, press Ctrl+A then Ctrl+C. Nothing is sent from the game.")
-        local nextBtn = W.Button(reportWin, 100, 18, "Next part", true)
+        hint:SetSpacing(2)
+        hint:SetText("Ctrl+A, Ctrl+C, then in the cysui-feedback channel on Discord type /bug, pick your class under area and paste it into text. Nothing is sent from the game.")
+        local nextBtn = W.Button(strip, 70, 16, "Next part", true)
+        nextBtn:SetPoint("RIGHT", strip.close, "LEFT", -4, 0)
         reportWin.nextBtn = nextBtn
-        local x = W.Button(reportWin, 22, 18, "X")
-        x:SetPoint("TOPRIGHT", -6, -7)
-        x:SetScript("OnClick", function() reportWin:Hide() end)
-        reportWin.nextBtn:SetPoint("RIGHT", x, "LEFT", -6, 0)
+        local well = W.Texture(reportWin, "BACKGROUND", T.field, 1)
+        well:SetPoint("TOPLEFT", 8, -62)
+        well:SetPoint("BOTTOMRIGHT", -8, 8)
         local sf = CreateFrame("ScrollFrame", nil, reportWin)
-        sf:SetPoint("TOPLEFT", 10, -64)
-        sf:SetPoint("BOTTOMRIGHT", -10, 10)
+        sf:SetPoint("TOPLEFT", 14, -68)
+        sf:SetPoint("BOTTOMRIGHT", -14, 14)
         sf:EnableMouseWheel(true)
         local eb = CreateFrame("EditBox", nil, sf)
         eb:SetMultiLine(true)
         eb:SetAutoFocus(false)
         eb:SetFontObject(ChatFontNormal or GameFontHighlightSmall)
-        eb:SetWidth(520)
+        eb:SetWidth(450)
         eb:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
         sf:SetScrollChild(eb)
         sf:SetScript("OnMouseWheel", function(s, d)
@@ -1328,11 +1520,11 @@ CUI:RegisterPage("Heal Advisor", function(page)
     W.Notes(page, 4, -240, width, "", {
         { "Preview", "shows the window with a made-up level 40 healer of the class you pick, so you can see the layout without playing that class. The numbers are samples." },
         { "Copy report", "builds a plain-text list of your ranks, spell IDs, mana costs and talents. Paste it with /bug in the cysui-feedback channel on Discord if a number looks wrong." },
-        { "/cuirank", "opens or closes the window; /cuirank scan takes a new scan." },
+        { "/cuirank", "opens or closes the window; /cuirank scan takes a new scan. Advice shows which rank for what (hover a row for why), Ranks shows every rank with a heal-per-mana bar, Talents shows what your healing talents do." },
         { "Scan", "saves your bonus healing, Intellect, Spirit, mana and healing talents. The advice keeps using that scan, so changing gear does not move it until you press Scan." },
         { "Talents", "each healing talent you have points in is read from its own tooltip in the talent tree. Healing-bonus talents change the numbers; cast times come straight from the game, so cast-time talents are already in them; mana-cost talents are already in the game's mana costs; crit and chance talents are listed but not counted." },
-        { "How it picks", "Heavy damage is your biggest heal that is still within 10% of your best heal per mana. General healing is the next size down that is also within 10%, which is faster and wastes less on normal tank damage. Small hits is the smallest rank within 20% of your best that still heals at least a fifth of your heavy heal. Emergency is the biggest rank of your fast heal (like Flash Heal or Lesser Healing Wave); before you learn one, it is the rank that heals the most per second of casting. It never needs a health number, and only spells you know are named." },
+        { "How it picks", "Heavy damage is your biggest heal that is still within 10% of your best heal per mana. General healing is the next size down that is also within 10%, which is faster and wastes less on normal tank damage. Topping off is the smallest rank within 20% of your best that still heals at least a fifth of your heavy heal. Emergency is the biggest rank of your fast heal (like Flash Heal or Lesser Healing Wave); before you learn one, it is the rank that heals the most per second of casting. It never needs a health number, and only spells you know are named." },
         { "Popup", "when you learn a spell or level up and the advice would be different, a small popup shows what changed." },
-        { "Classes", "Shaman, Priest, Druid and Paladin heals. Forever heals with a cooldown (Riptide, Holy Shock, Penance) and Binding Heal are listed with their numbers but never picked for a row. Priest, Druid and Paladin are still unchecked in game, so send a report if a number looks off." },
+        { "Classes", "Shaman, Priest, Druid and Paladin heals. Riptide, Holy Shock and Penance (cooldowns) and Binding Heal (heals your target and you) are listed with their numbers but never picked for a row. Priest, Druid and Paladin are still unchecked in game, so send a report if a number looks off." },
     })
 end)
