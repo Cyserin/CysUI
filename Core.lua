@@ -524,7 +524,9 @@ if CysChangelog then
             { version = "0.58.50", date = "2026-12-03",
               improved = {
                   "Character window: the item level of every piece you wear now shows beside its slot, in the item's quality color, with the enchant check right under it.",
-                  "Character window: your average item level now shows as a big gold number at the left of the level band. Hover it for equipped vs. the best gear in your bags.",
+                  "Character window: your average item level now shows as a big gold number at the right end of the level band. Hover it for equipped vs. the best gear in your bags.",
+                  "Character window: the empty gap between the stat tabs and your stats is gone. Stats, Equipment and Titles now start right under the tabs.",
+                  "Character window: stat headers now each have their own color with thin lines on both sides (General teal, Primary Attributes green, Weapons orange and so on), stat names are soft white and values white. Buffed and debuffed stats keep their green and red. Own switch on the Skins page.",
                   "Character window: the enchant text sits on one line now, so long enchant names no longer run into the next slot. Hover the item for the full name.",
                   "Character window: long enchant names are shortened to fit, for example +8 AP instead of Attack Power +8.",
                   "Character window: the three round icon tabs above your stats are now gold text tabs (Character, Equipment, Titles, and Pet for pet classes), with a gold line under the one you have open.",

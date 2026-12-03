@@ -479,6 +479,7 @@ local function ForeverFadeTree(f, depth)
                     line:SetPoint("BOTTOMLEFT", band, "BOTTOMLEFT")
                     line:SetPoint("BOTTOMRIGHT", band, "BOTTOMRIGHT")
                     line:SetHeight(1)
+                    band.cysLine = line
                     r.cysBand = band
                 end
             end
@@ -595,11 +596,78 @@ local function SkinForeverStatTabs()
             t:HookScript("OnLeave", function() t.cysHover = false; PaintStatTabs() end)
         end
     end
+    -- Stats, Equipment Manager and Titles all hang from the bottom of Blizzard's stone strip at the top of the
+    -- right side; with text tabs it only needs to clear the tab row, so the panes start right under the tabs
+    local stone = Get("CharacterFrameRightPaneHostStoneBg")
+    if stone and stone.SetHeight then stone:SetHeight(42) end
     if not statTabsHooked and hooksecurefunc and PaperDollFrame_UpdateSidebarTabLayout then
         statTabsHooked = true
         hooksecurefunc("PaperDollFrame_UpdateSidebarTabLayout", function() Safe(LayoutStatTabs) end)
     end
     LayoutStatTabs()
+end
+
+-- Colored stats (switch `statcolors`): each stat header gets its own calm color with thin lines of that color
+-- on both sides (no box), labels a soft white, values white (Blizzard's own green / red for buffs and debuffs
+-- stays, it comes as color codes in the text). The rows are recycled ScrollBox frames: styled after each update.
+local STAT_CAT_COLORS = {
+    { STAT_CATEGORY_GENERAL,            { 0.36, 0.78, 0.74 } }, -- teal
+    { STAT_CATEGORY_PRIMARY_ATTRIBUTES, { 0.48, 0.80, 0.42 } }, -- green
+    { STAT_CATEGORY_ATTRIBUTES,         { 0.48, 0.80, 0.42 } },
+    { STAT_CATEGORY_WEAPONS,            { 0.92, 0.50, 0.32 } }, -- orange-red
+    { STAT_CATEGORY_MELEE,              { 0.92, 0.50, 0.32 } },
+    { STAT_CATEGORY_RANGED,             { 0.85, 0.62, 0.36 } },
+    { STAT_CATEGORY_MODIFIERS,          { 0.66, 0.56, 0.94 } }, -- lavender
+    { STAT_CATEGORY_SPELL,              { 0.66, 0.56, 0.94 } },
+    { STAT_CATEGORY_DEFENSE,            { 0.45, 0.66, 0.95 } }, -- steel blue
+    { STAT_CATEGORY_COMBAT,             { 0.90, 0.46, 0.56 } }, -- rose
+    { STAT_CATEGORY_RESISTANCE,         { 0.56, 0.84, 0.92 } }, -- ice
+}
+local function StatCatColor(name)
+    for _, e in ipairs(STAT_CAT_COLORS) do
+        if e[1] and e[1] == name then return e[2] end
+    end
+    return T.glow
+end
+local function StyleStatRow(fr)
+    if not fr or fr.cysOwn then return end
+    if fr.Title and not fr.Value then
+        local bg = fr.Background
+        if bg then
+            bg:SetAlpha(0)
+            if bg.cysBand then bg.cysBand:Hide(); if bg.cysBand.cysLine then bg.cysBand.cysLine:Hide() end end
+        end
+        if not fr.cysCatL then
+            fr.cysCatL = Own(fr:CreateTexture(nil, "ARTWORK"))
+            fr.cysCatR = Own(fr:CreateTexture(nil, "ARTWORK"))
+            -- the rows scroll to half-pixel spots, where a snapped 1 px line rounds to nothing: no snapping here
+            for _, l in ipairs({ fr.cysCatL, fr.cysCatR }) do
+                l:SetHeight(1)
+                if l.SetSnapToPixelGrid then l:SetSnapToPixelGrid(false) end
+                if l.SetTexelSnappingBias then l:SetTexelSnappingBias(0) end
+            end
+            fr.cysCatL:SetPoint("LEFT", fr, "LEFT", 8, 0)
+            fr.cysCatL:SetPoint("RIGHT", fr.Title, "LEFT", -6, 0)
+            fr.cysCatR:SetPoint("LEFT", fr.Title, "RIGHT", 6, 0)
+            fr.cysCatR:SetPoint("RIGHT", fr, "RIGHT", -8, 0)
+        end
+        local okT, txt = pcall(fr.Title.GetText, fr.Title)
+        local c = StatCatColor(okT and txt or nil)
+        fr.Title:SetTextColor(c[1], c[2], c[3])
+        fr.cysCatL:SetColorTexture(c[1], c[2], c[3], 0.6)
+        fr.cysCatR:SetColorTexture(c[1], c[2], c[3], 0.6)
+    elseif fr.Value then
+        if fr.Label then fr.Label:SetTextColor(0.82, 0.82, 0.82) end
+        fr.Value:SetTextColor(1, 1, 1)
+    end
+end
+local function StyleStatRows(box)
+    if not box or not box.ForEachFrame then return end
+    local p = box:GetParent()
+    if not p or (p ~= Get("CharacterStatsPaneScrollBox") and p ~= Get("CharacterStatsPanePetScrollBox")) then return end
+    local db = CysUIDB and CysUIDB.skins
+    if db and db.statcolors == false then return end
+    box:ForEachFrame(function(fr) Safe(StyleStatRow, fr) end)
 end
 
 local function SkinCharacterForever()
@@ -658,13 +726,25 @@ local function SkinCharacterForever()
             if not c.cysOwn then
                 if c.GetScrollTarget and not hooked[c] then
                     hooked[c] = true
-                    local function Again() Safe(ForeverFadeTree, c, 0) end
+                    local function Again() Safe(ForeverFadeTree, c, 0); Safe(StyleStatRows, c) end
                     for _, m in ipairs({ "FullUpdate", "Update" }) do
                         if type(c[m]) == "function" then pcall(hooksecurefunc, c, m, Again) end
                     end
                     if c.RegisterCallback and ScrollBoxListMixin and ScrollBoxListMixin.Event
                         and ScrollBoxListMixin.Event.OnDataRangeChanged then
                         pcall(c.RegisterCallback, c, ScrollBoxListMixin.Event.OnDataRangeChanged, Again, panel)
+                    end
+                    -- recycled stat rows: recolor each one right after Blizzard fills it
+                    local okV, view = pcall(function() return c.GetView and c:GetView() end)
+                    if okV and view and view.RegisterCallback and ScrollBoxListViewMixin and ScrollBoxListViewMixin.Event
+                        and ScrollBoxListViewMixin.Event.OnInitializedFrame then
+                        pcall(view.RegisterCallback, view, ScrollBoxListViewMixin.Event.OnInitializedFrame,
+                            function(_, fr) if StyleStatRows ~= nil then Safe(function()
+                                local p = c:GetParent()
+                                local db = CysUIDB and CysUIDB.skins
+                                if (p == Get("CharacterStatsPaneScrollBox") or p == Get("CharacterStatsPanePetScrollBox"))
+                                    and not (db and db.statcolors == false) then StyleStatRow(fr) end
+                            end) end end, panel)
                     end
                 end
                 HookLists(c, depth + 1)
@@ -2416,7 +2496,7 @@ local function UpdateSlotInfo()
     end
 end
 
--- the average item level, big and gold at the left end of the "Level 60 Warrior" band (Forever's stats are a
+-- the average item level, big and gold at the right end of the "Level 60 Warrior" band (Forever's stats are a
 -- scrolling list with no item level row, so it gets its own spot). Hover: equipped vs. best in your bags.
 local avgText
 local function UpdateAvgItemLevel()
@@ -2433,20 +2513,22 @@ local function SkinAvgItemLevel()
     if avgText or not host then return end
     local f = Own(CreateFrame("Frame", nil, host))
     f:SetFrameLevel(host:GetFrameLevel() + 5)
-    f:SetPoint("LEFT", host, "LEFT", 14, -1)
+    -- just left of Blizzard's arrow button (hides the stats side), which sits at the right end of the band
+    local toggle = CharacterFrame and CharacterFrame.RightPaneToggleButton
+    if toggle then f:SetPoint("RIGHT", toggle, "LEFT", -4, 0) else f:SetPoint("RIGHT", host, "RIGHT", -40, -1) end
     f:SetSize(90, 26)
     local num = f:CreateFontString(nil, "OVERLAY")
     num:SetFont(CysUICompat.Font(), CysUICompat.FontSize(20), "OUTLINE")
-    num:SetPoint("LEFT", f, "LEFT", 0, 0)
+    num:SetPoint("RIGHT", f, "RIGHT", 0, 0)
     num:SetTextColor(T.glow[1], T.glow[2], T.glow[3])
     local lbl = f:CreateFontString(nil, "OVERLAY")
     lbl:SetFont(CysUICompat.Font(), CysUICompat.FontSize(10), "OUTLINE")
-    lbl:SetPoint("BOTTOMLEFT", num, "BOTTOMRIGHT", 4, 2)
+    lbl:SetPoint("BOTTOMRIGHT", num, "BOTTOMLEFT", -4, 2)
     lbl:SetTextColor(T.text[1], T.text[2], T.text[3])
     avgText = { frame = f, num = num, lbl = lbl }
     f:SetScript("OnEnter", function(self)
         if not avgText.equipped then return end
-        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
         GameTooltip:AddLine("Average item level", T.glow[1], T.glow[2], T.glow[3])
         GameTooltip:AddDoubleLine("Equipped", tostring(floor(avgText.equipped)), 1, 1, 1, 1, 1, 1)
         GameTooltip:AddDoubleLine("Best in your bags", tostring(floor(avgText.overall or 0)), 1, 1, 1, 1, 1, 1)
@@ -4232,6 +4314,7 @@ Skins.list = {
     { key = "chatconfig", label = "Chat settings window", apply = SkinChatConfig },
     { key = "slotilvl",  label = "Character + Inspect: item levels and big average item level", apply = SkinSlotItemLevels },
     { key = "enchants",  label = "Character + Inspect: enchant check on every enchantable slot", apply = SkinEnchants },
+    { key = "statcolors", label = "Character: colored stat headers, soft labels, white values", apply = function() end },
     { key = "smallwin",  label = "Small windows (stack split, ready check, color picker, breath bar)", apply = SkinSmallWindows },
     { key = "extras",    label = "Pet stable, tabard and charters", apply = SkinExtras },
     { key = "timemanager", label = "Clock and stopwatch", apply = SkinTimeManager, addon = "Blizzard_TimeManager" },

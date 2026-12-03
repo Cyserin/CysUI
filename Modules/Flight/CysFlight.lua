@@ -36,7 +36,7 @@ local PAD = 9
 -- The card
 --------------------------------------------------------------------------------
 local f = CreateFrame("Frame", "CysFlightBar", UIParent)
-f:SetSize(db.width, 52)
+f:SetSize(db.width, 62)
 f:SetPoint("TOP", UIParent, "TOP", 0, -150)
 f:SetFrameStrata("MEDIUM")
 f:SetAlpha(0)
@@ -101,13 +101,13 @@ Recolor()
 if W.OnBorderStyle then W.OnBorderStyle(Recolor) end
 
 local fromZone = W.Text(f, 10, T.dim)
-fromZone:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -4)
+fromZone:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", PAD, 8) -- bottom row sits on the card's bottom edge, same 8 px as the icon up top
 fromZone:SetWordWrap(false)
 local toZone = W.Text(f, 10, T.dim, "RIGHT")
-toZone:SetPoint("TOPRIGHT", bar, "BOTTOMRIGHT", 0, -4)
+toZone:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -PAD, 8)
 toZone:SetWordWrap(false)
 local status = W.Text(f, 10, T.desc, "CENTER")
-status:SetPoint("TOP", bar, "BOTTOM", 0, -4)
+status:SetPoint("BOTTOM", f, "BOTTOM", 0, 8)
 status:SetWordWrap(false)
 
 local function TextWidth(fs)
@@ -133,7 +133,7 @@ end
 
 local function Fit()
     f:SetWidth(db.width)
-    f:SetHeight(db.details and 52 or 42)
+    f:SetHeight(db.details and 62 or 46)
     fromZone:SetShown(db.details); toZone:SetShown(db.details); status:SetShown(db.details)
     local third = (db.width - PAD * 2) / 3
     fromZone:SetWidth(third - 4); toZone:SetWidth(third - 4); status:SetWidth(third + 8)
