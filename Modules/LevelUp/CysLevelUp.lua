@@ -769,7 +769,7 @@ CUI:RegisterModule({
     key = "levelup",
     name = "Level-Up Spells",
     addon = "CysUI",
-    desc = "When you level up or open your trainer, a small box lists the spells worth buying now (hover one for why; skipped ranks stay on the list). Guides for Shaman, Paladin, Druid, Hunter, Mage, Priest, Rogue and Warlock so far; more classes are coming.",
+    desc = "When you level up or open your trainer, a small box lists the spells worth buying now (hover one for why; skipped ranks stay on the list). Guides for every class: Druid, Hunter, Mage, Paladin, Priest, Rogue, Shaman, Warlock and Warrior.",
     onEnable = Enable,
     open = function() CUI:OpenConfig("Level-Up Spells") end,
 })
@@ -856,7 +856,7 @@ CUI:RegisterPage("Level-Up Spells", function(page)
         { "/cuiscan", "at your class trainer: saves the trainer's spells and checks the guide's levels (helps fix the guides)" },
         "Earth Warden is a community tank build; the other guides follow Wowhead's leveling guides for each spec. At level 10, and again when you get a second talent spec (or reach level 40 on a client that can't say), Spell Scout asks which guide to follow, once per character.",
         "Once you have visited your class trainer, the levels it showed are used over the guide's.",
-        "Other classes on WoW Forever get every spell their trainer teaches (no reasons yet) until their own guides are written.",
+        "Every class has its own guides now.",
     }
 
     -- Which spell to use sits first (it is what you look at most); the lists below it move down
