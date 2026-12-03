@@ -520,32 +520,53 @@ local function SkinForeverSideTab(tab)
     Paint()
 end
 
--- The small round tabs above the stats (stats / titles / equipment sets): square icons with a hairline edge
-local function SkinForeverStatTabs()
-    local tabs = {}
-    for i = 1, 6 do
-        local t = Get("PaperDollSidebarTab" .. i)
-        if t then tabs[#tabs + 1] = t end
+-- The tabs above the stats (Character / Equipment / Titles, plus Pet for pet classes): gold text tabs with an
+-- underline on the selected one. Blizzard's own buttons stay (their art is only faded); after Blizzard lays
+-- them out, they are sized to their text and set in one centered row.
+local STAT_TAB_NAMES = { "Character", "Equipment", "Titles", "Pet" }
+local statTabs, statTabsHooked = {}, false
+local function PaintStatTabs()
+    for _, t in ipairs(statTabs) do
+        local okC, on = pcall(t.GetChecked, t)
+        on = (okC and on) and true or false
+        local c = (on or t.cysHover) and T.glow or T.text
+        t.cysLabel:SetTextColor(c[1], c[2], c[3])
+        t.cysLine:SetShown(on)
     end
-    local function PaintAll()
-        for _, t in ipairs(tabs) do
-            if t.cysBox then
-                local okC, on = pcall(t.GetChecked, t)
-                W.SetBorder(t.cysBox.edges, (okC and on) and T.glow or T.line) -- quiet line; gold when selected
-            end
+end
+local function LayoutStatTabs()
+    local host = Get("PaperDollSidebarTabs")
+    if not host then return end
+    local shown, total, gap = {}, 0, 6
+    for _, t in ipairs(statTabs) do
+        if t:IsShown() then
+            local w = floor(t.cysLabel:GetStringWidth() + 0.5) + 14
+            t:SetSize(w, 22)
+            shown[#shown + 1] = t
+            total = total + w
         end
     end
-    for _, t in ipairs(tabs) do
-        if not t.cysBox then
-            local icon = t.Icon
-            Blank(t, function(r) return r == icon end)
-            -- the round ring art sits on unnamed child frames of the tab: fade their textures too
+    total = total + gap * max(#shown - 1, 0)
+    local x = -total / 2
+    for _, t in ipairs(shown) do
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT", host, "TOP", x, -15)
+        x = x + t:GetWidth() + gap
+    end
+    PaintStatTabs()
+end
+local function SkinForeverStatTabs()
+    for i = 1, #STAT_TAB_NAMES do
+        local t = Get("PaperDollSidebarTab" .. i)
+        if t and not t.cysLabel then
+            Blank(t) -- the icon and the round ring go; the text takes their place
+            -- the ring art also sits on unnamed child frames of the tab: fade their textures too
             local function FadeKids(fr, depth)
                 if depth > 3 then return end
                 for _, c in ipairs(Kids(fr)) do
                     if not c.cysOwn then
                         for _, r in ipairs({ c:GetRegions() }) do
-                            if r ~= icon and r.GetObjectType and r:GetObjectType() == "Texture" then r:SetAlpha(0) end
+                            if r.GetObjectType and r:GetObjectType() == "Texture" then r:SetAlpha(0) end
                         end
                         FadeKids(c, depth + 1)
                     end
@@ -556,26 +577,29 @@ local function SkinForeverStatTabs()
             if hl then hl:SetAlpha(0) end
             local ch = t.GetCheckedTexture and t:GetCheckedTexture()
             if ch then ch:SetAlpha(0) end
-            -- (the icons are cut from one shared sheet, so their crop is left alone)
-            -- dark backing under the icon, and the edge in its own frame ABOVE the tab (below it, the window's
-            -- background covered the plain edges and only the bright selected one showed)
-            local back = Own(CreateFrame("Frame", nil, t))
-            back:SetPoint("TOPLEFT", icon or t, "TOPLEFT", -2, 2)
-            back:SetPoint("BOTTOMRIGHT", icon or t, "BOTTOMRIGHT", 2, -2)
-            back:SetFrameLevel(max(t:GetFrameLevel() - 1, 0))
-            W.Texture(back, "BACKGROUND", T.field):SetAllPoints()
-            local box = Own(CreateFrame("Frame", nil, t))
-            box:SetAllPoints(back)
-            box:SetFrameLevel(t:GetFrameLevel() + 2)
-            box.edges = W.Border(box, 1, T.line, "OVERLAY")
-            t.cysBox = box
-            if t.SetChecked then hooksecurefunc(t, "SetChecked", PaintAll) end
-            t:HookScript("OnClick", PaintAll)
-            t:HookScript("OnEnter", function() W.SetBorder(box.edges, T.glow) end)
-            t:HookScript("OnLeave", PaintAll)
+            local lbl = Own(t:CreateFontString(nil, "OVERLAY"))
+            lbl:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "OUTLINE")
+            lbl:SetPoint("CENTER", t, "CENTER", 0, 1)
+            lbl:SetText(STAT_TAB_NAMES[i])
+            t.cysLabel = lbl
+            local line = Own(t:CreateTexture(nil, "OVERLAY"))
+            line:SetColorTexture(T.glow[1], T.glow[2], T.glow[3], 1)
+            line:SetHeight(2)
+            line:SetPoint("BOTTOMLEFT", t, "BOTTOMLEFT", 5, 0)
+            line:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", -5, 0)
+            t.cysLine = line
+            statTabs[#statTabs + 1] = t
+            if t.SetChecked then hooksecurefunc(t, "SetChecked", PaintStatTabs) end
+            t:HookScript("OnClick", PaintStatTabs)
+            t:HookScript("OnEnter", function() t.cysHover = true; PaintStatTabs() end)
+            t:HookScript("OnLeave", function() t.cysHover = false; PaintStatTabs() end)
         end
     end
-    PaintAll()
+    if not statTabsHooked and hooksecurefunc and PaperDollFrame_UpdateSidebarTabLayout then
+        statTabsHooked = true
+        hooksecurefunc("PaperDollFrame_UpdateSidebarTabLayout", function() Safe(LayoutStatTabs) end)
+    end
+    LayoutStatTabs()
 end
 
 local function SkinCharacterForever()
@@ -2207,7 +2231,7 @@ local function QuestColors()
     end
 end
 
--- Character window: item level beside every gear slot (in the item's quality color) with the enchant check
+-- Character and Inspect windows: item level beside every gear slot (in the item's quality color) with the enchant check
 -- under it, and a big average item level at the top of the stats. Two switches: `slotilvl` (item levels)
 -- and `enchants` (enchant check on head, neck, shoulders, back, chest, wrists, hands, legs, feet, main hand,
 -- and the off hand only when it holds a shield or a weapon). Enchanted: the enchant's name in green;
@@ -2237,9 +2261,9 @@ local function EquipLoc(link)
     local ok, _, _, _, loc = pcall(get, link)
     if ok then return loc end
 end
-local function EnchantName(slot)
+local function EnchantName(slot, unit)
     if not (C_TooltipInfo and C_TooltipInfo.GetInventoryItem and Enum and Enum.TooltipDataLineType) then return nil end
-    local ok, data = pcall(C_TooltipInfo.GetInventoryItem, "player", slot)
+    local ok, data = pcall(C_TooltipInfo.GetInventoryItem, unit or "player", slot)
     if not ok or not data or not data.lines then return nil end
     local want = Enum.TooltipDataLineType.ItemEnchantmentPermanent
     for _, line in ipairs(data.lines) do
@@ -2247,6 +2271,37 @@ local function EnchantName(slot)
             return (line.leftText:gsub("^Enchanted: ", ""))
         end
     end
+end
+-- long enchant names made short enough for one line: "Attack Power +8" -> "+8 AP", "+15 Agility" -> "+15 Agi",
+-- "Mana Regen 4 per 5 sec." -> "+4 MP5". Two-stat enchants keep both parts ("+10 Stam/+10 Def").
+local ENCH_SHORT = {
+    { "Healing and Spell Damage", "SP" }, { "Spell Damage and Healing", "SP" }, { "Damage and Healing Spells", "SP" },
+    { "Healing Spells", "Healing" }, { "Healing Power", "Healing" }, { "Spell Damage", "SP" }, { "Spell Power", "SP" },
+    { "Ranged Attack Power", "RAP" }, { "Attack Power", "AP" }, { "All Resistances", "All Res" }, { "Resistance", "Res" },
+    { "All Stats", "Stats" }, { "Agility", "Agi" }, { "Strength", "Str" }, { "Stamina", "Stam" },
+    { "Intellect", "Int" }, { "Spirit", "Spi" }, { "Defense Rating", "Def" }, { "Defense", "Def" },
+    { "Critical Strike Rating", "Crit" }, { "Critical Strike", "Crit" }, { "Hit Rating", "Hit" },
+    { "Weapon Damage", "Dmg" }, { "Damage", "Dmg" }, { "Health", "HP" }, { "Speed Increase", "Speed" },
+}
+local function ShortEnchant(text)
+    if type(text) ~= "string" or text == "" then return nil end
+    local parts = {}
+    for seg in text:gmatch("[^/,]+") do
+        seg = seg:gsub("^%s+", ""):gsub("%s+$", "")
+        local low = seg:lower()
+        if low:find("per 5") or low:find("every 5") then
+            local n = seg:match("(%d+)")
+            if n then seg = "+" .. n .. (low:find("health") and " HP5" or " MP5") end
+        else
+            local name, num = seg:match("^(.-)%s*%+(%d+%%?)$")
+            if name and name ~= "" then seg = "+" .. num .. " " .. name end
+            for _, r in ipairs(ENCH_SHORT) do
+                seg = seg:gsub(r[1]:gsub("%p", "%%%0"), r[2])
+            end
+        end
+        if seg ~= "" then parts[#parts + 1] = seg end
+    end
+    return #parts > 0 and table.concat(parts, "/") or text
 end
 local function SlotItemLevel(link)
     local get = (C_Item and C_Item.GetDetailedItemLevelInfo) or GetDetailedItemLevelInfo
@@ -2264,8 +2319,9 @@ end
 
 local slotInfo = { ilvl = false, ench = false } -- which switches are on
 local slotText = {} -- [slot name] = { il = FontString, en = FontString, mode = "..." }
-local function SlotStrings(s, btn)
-    local t = slotText[s[1]]
+local function SlotStrings(s, btn, store)
+    store = store or slotText
+    local t = store[s[1]]
     if t then return t end
     t = {}
     t.il = btn:CreateFontString(nil, "OVERLAY")
@@ -2273,14 +2329,14 @@ local function SlotStrings(s, btn)
     t.en = btn:CreateFontString(nil, "OVERLAY")
     t.en:SetFont(CysUICompat.Font(), CysUICompat.FontSize(10), "OUTLINE")
     t.en:SetWordWrap(false) -- one line; long names end in "..." (the full name is on the item's tooltip)
-    if s[3] == "DOWN" then
+    if s[3] == "DOWN" or s[3] == "UP" then
         t.en:SetWidth(110); t.en:SetJustifyH("CENTER"); t.il:SetJustifyH("CENTER")
     else
         t.en:SetWidth(112)
         local j = s[3] == "L" and "LEFT" or "RIGHT"
         t.il:SetJustifyH(j); t.en:SetJustifyH(j)
     end
-    slotText[s[1]] = t
+    store[s[1]] = t
     return t
 end
 -- stacked (item level on top, enchant under it) when both show; one alone sits level with the slot
@@ -2294,6 +2350,11 @@ local function PlaceSlot(s, btn, t, hasIl, hasEn)
         if hasIl then t.en:SetPoint("TOP", t.il, "BOTTOM", 0, -1) else t.en:SetPoint("TOP", btn, "BOTTOM", 0, -3) end
         return
     end
+    if s[3] == "UP" then -- item level right above the slot, the enchant above that
+        t.il:SetPoint("BOTTOM", btn, "TOP", 0, 3)
+        if hasIl then t.en:SetPoint("BOTTOM", t.il, "TOP", 0, 1) else t.en:SetPoint("BOTTOM", btn, "TOP", 0, 3) end
+        return
+    end
     local p, rp, x = "LEFT", "RIGHT", 6
     if s[3] == "R" then p, rp, x = "RIGHT", "LEFT", -6 end
     if hasIl and hasEn then
@@ -2304,20 +2365,22 @@ local function PlaceSlot(s, btn, t, hasIl, hasEn)
         t.en:SetPoint(p, btn, rp, x, 0)
     end
 end
-local slotRetry = false
-local function UpdateSlotInfo()
-    local missing = false
-    for _, s in ipairs(INFO_SLOTS) do
+-- fills the item level / enchant text of one set of slots; returns whether item data was still loading,
+-- plus the item level of each slot (for an average)
+local function FillSlots(unit, slots, store)
+    local missing, levels = false, {}
+    for _, s in ipairs(slots) do
         local btn = _G[s[1]]
         if btn then
-            local t = SlotStrings(s, btn)
-            local link = GetInventoryItemLink("player", s[2])
+            local t = SlotStrings(s, btn, store)
+            local link = GetInventoryItemLink(unit, s[2])
             local ilText, enText, enGood
             if link and slotInfo.ilvl then
                 local lvl = SlotItemLevel(link)
+                if lvl then levels[s[2]] = lvl end
                 if lvl and lvl > 1 then
                     ilText = tostring(floor(lvl + 0.5))
-                    local q = GetInventoryItemQuality and GetInventoryItemQuality("player", s[2])
+                    local q = GetInventoryItemQuality and GetInventoryItemQuality(unit, s[2])
                     local c = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
                     if c then t.il:SetTextColor(c.r, c.g, c.b) else t.il:SetTextColor(T.text[1], T.text[2], T.text[3]) end
                 elseif not lvl then
@@ -2326,7 +2389,7 @@ local function UpdateSlotInfo()
             end
             if link and slotInfo.ench and s.ench and not (s.offhand and not OFFHAND_TAKES[EquipLoc(link) or ""]) then
                 local enchant = tonumber(link:match("item:%d+:(%d*)") or "") or 0
-                if enchant > 0 then enText, enGood = EnchantName(s[2]) or "Enchanted", true else enText = "No enchant" end
+                if enchant > 0 then enText, enGood = ShortEnchant(EnchantName(s[2], unit)) or "Enchanted", true else enText = "No enchant" end
             end
             t.il:SetText(ilText or "")
             t.en:SetText(enText or "")
@@ -2336,6 +2399,11 @@ local function UpdateSlotInfo()
             PlaceSlot(s, btn, t, ilText ~= nil, enText ~= nil)
         end
     end
+    return missing, levels
+end
+local slotRetry = false
+local function UpdateSlotInfo()
+    local missing = FillSlots("player", INFO_SLOTS, slotText)
     if missing and not slotRetry and C_Timer and C_Timer.After then
         slotRetry = true
         C_Timer.After(0.5, function()
@@ -2393,6 +2461,90 @@ local function SkinAvgItemLevel()
     end
 end
 
+-- Inspect window: the same item levels, enchant check and average item level for the player you inspect.
+-- Off hand and ranged sit on the bottom row there, so their text goes above the slot instead of under it.
+local INSPECT_INFO_SLOTS = {}
+for _, s in ipairs(INFO_SLOTS) do
+    INSPECT_INFO_SLOTS[#INSPECT_INFO_SLOTS + 1] = { (s[1]:gsub("^Character", "Inspect")), s[2],
+        s[3] == "DOWN" and "UP" or s[3], ench = s.ench, offhand = s.offhand }
+end
+local inspectText, inspectAvg, inspectQueued, inspectRetry, inspectHooked = {}, nil, false, false, false
+-- their average: every gear slot but shirt and tabard, empty slots count as 0, a two-hander with an
+-- empty off hand counts twice
+local function InspectAverage(unit, levels)
+    local total = 0
+    for _, s in ipairs(INSPECT_INFO_SLOTS) do total = total + (levels[s[2]] or 0) end
+    local mh = GetInventoryItemLink(unit, 16)
+    if mh and not GetInventoryItemLink(unit, 17) and EquipLoc(mh) == "INVTYPE_2HWEAPON" then
+        total = total + (levels[16] or 0)
+    end
+    return total / #INSPECT_INFO_SLOTS
+end
+local function InspectAvgFrame()
+    if inspectAvg then return inspectAvg end
+    local pd, m = Get("InspectPaperDollFrame"), Get("InspectModelFrame")
+    if not (pd and m) then return nil end
+    local f = Own(CreateFrame("Frame", nil, pd))
+    f:SetFrameLevel(m:GetFrameLevel() + 10)
+    f:SetPoint("TOPLEFT", m, "TOPLEFT", 8, -6)
+    f:SetSize(90, 26)
+    local num = f:CreateFontString(nil, "OVERLAY")
+    num:SetFont(CysUICompat.Font(), CysUICompat.FontSize(20), "OUTLINE")
+    num:SetPoint("LEFT", f, "LEFT", 0, 0)
+    num:SetTextColor(T.glow[1], T.glow[2], T.glow[3])
+    local lbl = f:CreateFontString(nil, "OVERLAY")
+    lbl:SetFont(CysUICompat.Font(), CysUICompat.FontSize(10), "OUTLINE")
+    lbl:SetPoint("BOTTOMLEFT", num, "BOTTOMRIGHT", 4, 2)
+    lbl:SetTextColor(T.text[1], T.text[2], T.text[3])
+    f:SetScript("OnEnter", function(self)
+        if (num:GetText() or "") == "" then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+        GameTooltip:AddLine("Average item level", T.glow[1], T.glow[2], T.glow[3])
+        GameTooltip:AddLine("Worked out from the gear they have on.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    inspectAvg = { frame = f, num = num, lbl = lbl }
+    return inspectAvg
+end
+local function UpdateInspectInfo()
+    inspectQueued = false
+    local f = Get("InspectFrame")
+    if not (f and f:IsShown() and f.unit) then return end
+    local missing, levels = FillSlots(f.unit, INSPECT_INFO_SLOTS, inspectText)
+    local a = slotInfo.ilvl and InspectAvgFrame()
+    if a then
+        if next(levels) ~= nil and not missing then
+            a.num:SetText(tostring(floor(InspectAverage(f.unit, levels))))
+            a.lbl:SetText("item level")
+        else
+            a.num:SetText(""); a.lbl:SetText("")
+        end
+    end
+    if missing and not inspectRetry and C_Timer and C_Timer.After then
+        inspectRetry = true
+        C_Timer.After(0.5, function() inspectRetry = false; Safe(UpdateInspectInfo) end)
+    end
+end
+-- Blizzard updates the slots one by one: run ours once, right after the last one
+local function QueueInspectInfo()
+    if inspectQueued then return end
+    inspectQueued = true
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0, function() Safe(UpdateInspectInfo) end)
+    else
+        Safe(UpdateInspectInfo)
+    end
+end
+local function SetupInspectInfo()
+    if inspectHooked or not (hooksecurefunc and InspectPaperDollItemSlotButton_Update) then return end
+    inspectHooked = true
+    hooksecurefunc("InspectPaperDollItemSlotButton_Update", QueueInspectInfo)
+    local f = Get("InspectFrame")
+    if f then f:HookScript("OnShow", QueueInspectInfo) end
+    QueueInspectInfo()
+end
+
 local slotInfoSetup = false
 local function SetupSlotInfo()
     if not CharacterFrame then return end
@@ -2406,6 +2558,16 @@ local function SetupSlotInfo()
             Safe(UpdateSlotInfo)
             if slotInfo.ilvl then Safe(SkinAvgItemLevel); Safe(UpdateAvgItemLevel) end
         end)
+        -- the Inspect window loads on demand
+        if InspectPaperDollItemSlotButton_Update then
+            Safe(SetupInspectInfo)
+        else
+            local la = CreateFrame("Frame")
+            la:RegisterEvent("ADDON_LOADED")
+            la:SetScript("OnEvent", function(self, _, name)
+                if name == "Blizzard_InspectUI" then self:UnregisterAllEvents(); Safe(SetupInspectInfo) end
+            end)
+        end
     end
     if slotInfo.ilvl then Safe(SkinAvgItemLevel); Safe(UpdateAvgItemLevel) end
     Safe(UpdateSlotInfo)
@@ -4045,8 +4207,8 @@ Skins.list = {
     { key = "objtracker", label = "Quest tracker: soft dark background", apply = SkinObjectiveTracker },
     { key = "options",   label = "Game options and key bindings", apply = SkinOptions },
     { key = "chatconfig", label = "Chat settings window", apply = SkinChatConfig },
-    { key = "slotilvl",  label = "Character window: item levels and big average item level", apply = SkinSlotItemLevels },
-    { key = "enchants",  label = "Character window: enchant check on every enchantable slot", apply = SkinEnchants },
+    { key = "slotilvl",  label = "Character + Inspect: item levels and big average item level", apply = SkinSlotItemLevels },
+    { key = "enchants",  label = "Character + Inspect: enchant check on every enchantable slot", apply = SkinEnchants },
     { key = "smallwin",  label = "Small windows (stack split, ready check, color picker, breath bar)", apply = SkinSmallWindows },
     { key = "extras",    label = "Pet stable, tabard and charters", apply = SkinExtras },
     { key = "timemanager", label = "Clock and stopwatch", apply = SkinTimeManager, addon = "Blizzard_TimeManager" },
