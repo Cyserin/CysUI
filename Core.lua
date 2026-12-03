@@ -521,10 +521,12 @@ if CysChangelog then
         entries = {
             { version = "0.58.48", date = "2026-12-03",
               improved = {
+                  "Spell Scout: Paladin guides for Holy, Retribution and Protection, from Wowhead's WoW Forever leveling guides. Each one says which spells and ranks to buy at every level, what to skip and why, and has a quick reference on its settings page (rotation, seals, talents).",
                   "Spell Scout: the level-up box is much smaller. One line per spell with its tags on the right (optional, from level N); hover a spell for the reason, and hover the Skip line for what to skip and why. The level sits in the title bar; hover the title bar for the guide's name.",
                   "Spell Scout: new switch on its settings page, Write the reasons in the box, for the old look with the reasons under each spell.",
               },
               fixed = {
+                  "Spell Scout: ranks you skipped are listed again when you need them. The trainer only teaches a rank once you know the one before it, so the box now shows every missing lower rank, not just the newest one.",
                   "Raid frames: names no longer get cut short in the 20 and 40-player layouts. The name has the top line to itself; the role icon and missing health sit on the bottom line.",
               },
             },

@@ -155,17 +155,28 @@ local function Evaluate(guide, level)
             if EffLevel(e) <= level then buy[#buy + 1] = e else later[#later + 1] = e end
         end
     end
-    -- a lower rank is not needed to train a higher one, so only the top rank to buy is listed
-    -- (a guide entry with keep = true stays, e.g. a rank kept on purpose for downranking)
-    local top = {}
+    -- the trainer only teaches a rank once you know the one before it, so every rank you're missing below
+    -- one you should buy is listed too (a rank the guide skipped earlier comes back here when it's needed)
+    local inBuy = {}
     for _, e in ipairs(buy) do
-        if e.rank and (not top[e.spell] or e.rank > top[e.spell]) then top[e.spell] = e.rank end
+        if e.rank then inBuy[e.spell .. ":" .. e.rank] = true end
     end
-    local kept = {}
+    local extra = {}
     for _, e in ipairs(buy) do
-        if e.keep or not e.rank or e.rank == top[e.spell] then kept[#kept + 1] = e end
+        if e.rank then
+            for r = (known[e.spell] or 0) + 1, e.rank - 1 do
+                local k = e.spell .. ":" .. r
+                if not inBuy[k] then
+                    inBuy[k] = true
+                    local row = rows[k]
+                    local lv = type(row) == "table" and tonumber(row.l)
+                    extra[#extra + 1] = { level = (lv and lv > 0) and lv or EffLevel(e), spell = e.spell, rank = r,
+                                          note = "Needed first: the trainer only teaches Rank " .. (r + 1) .. " once you know Rank " .. r }
+                end
+            end
+        end
     end
-    buy = kept
+    for _, e in ipairs(extra) do buy[#buy + 1] = e end
     table.sort(buy, function(a, b)
         local la, lb = EffLevel(a), EffLevel(b)
         if la ~= lb then return la > lb end -- this level's spells first, older misses after
@@ -840,8 +851,8 @@ CUI:RegisterPage("Level-Up Spells", function(page)
     local cmdItems = {
         { "/cuilevel", "show the box now; /cuilevel 30 previews level 30; /cuilevel 24 restoration previews another guide (yours is not changed); /cuilevel list names the guides" },
         { "/cuiscan", "at your class trainer: saves the trainer's spells and checks the guide's levels (helps fix the guides)" },
-        "Earth Warden is a community tank build; Enhancement, Elemental and Restoration follow Wowhead's leveling guides. At level 10, and again when you get a second talent spec (or reach level 40 on a client that can't say), Spell Scout asks which guide to follow, once per character.",
-        "The Shaman guides are checked against WoW Forever's trainer levels. Once you have visited your class trainer, the levels it showed are used over the guide's.",
+        "Earth Warden is a community tank build; the other guides follow Wowhead's leveling guides for each spec. At level 10, and again when you get a second talent spec (or reach level 40 on a client that can't say), Spell Scout asks which guide to follow, once per character.",
+        "Once you have visited your class trainer, the levels it showed are used over the guide's.",
         "Other classes on WoW Forever get every spell their trainer teaches (no reasons yet) until their own guides are written.",
     }
 
