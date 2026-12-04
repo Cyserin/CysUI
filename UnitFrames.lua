@@ -1529,13 +1529,21 @@ function UF.KeepClear()
     if UF.AttachStance then UF.AttachStance() end -- defined just below
 end
 
--- the Cooldown Manager's stance icon pinned just left of the player frame, centered on it (follows the frame)
+-- the Cooldown Manager's stance icon pinned just left of the player frame, as tall as it (follows the frame)
 local function AttachStance()
     local m, f = CUI.movers and CUI.movers["cooldowns_stance"], UF.frames.player
     if not (m and f and DB().stanceAttach) then return end
     -- the stance icon is a plain frame, so it can be re-pinned in combat too; if it ever is a protected one,
     -- wait for the fight to end instead
     if InCombatLockdown() and m.frame and m.frame.IsProtected and m.frame:IsProtected() then clearPending = true return end
+    -- as tall as the player frame: scale the icon to the frame's height (layout mode's own scale returns when unpinned)
+    local frame = m.frame
+    local fh, sh = f:GetHeight() * f:GetEffectiveScale(), frame and frame:GetHeight()
+    if frame and fh and fh > 0 and sh and sh > 0 then
+        local s = fh / (sh * UIParent:GetEffectiveScale())
+        frame:SetScale(s)
+        m.mover:SetSize(frame:GetWidth() * s, frame:GetHeight() * s)
+    end
     m.mover:ClearAllPoints()
     m.mover:SetPoint("RIGHT", f, "LEFT", -4, 0)
     m.stanceAttached = true
@@ -1704,7 +1712,7 @@ CUI:RegisterPage("Unit Frames", function(page)
         function(on) db.keepClear = on and true or false; UF.KeepClear() end)
     clearCb:SetPoint("TOPLEFT", 4, y)
     y = y - 26
-    local stanceCb = W.Checkbox(page, "Pin the stance icon to the left of the player frame",
+    local stanceCb = W.Checkbox(page, "Pin the stance icon to the left of the player frame (same height)",
         function() return db.stanceAttach end,
         function(on) db.stanceAttach = on and true or false; UF.KeepClear() end)
     stanceCb:SetPoint("TOPLEFT", 4, y)

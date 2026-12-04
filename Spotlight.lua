@@ -18,7 +18,7 @@ local SPOTLIGHT = {
     items = {
         { title = "Scrolling Combat Text", page = "Scrolling Combat Text", module = "scrolltext",
           icon = "Interface\\Icons\\Ability_MeleeDamage",
-          text = "Hits on you rise above your player frame; your own hits on enemies rise over their nameplates with the spell's icon. Teammates' hits are filtered out in groups.",
+          text = "Hits on you rise above your player frame; your own hits rise above the target frame with the spell's icon. Teammates' hits are filtered out in groups.",
           where = "Combat Text tab: Scrolling Combat Text. Turn the module on there."},
     },
 }

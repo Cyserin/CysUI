@@ -30,8 +30,9 @@ CysUIDB.scrollText = CysUIDB.scrollText or {}
 local db = CysUIDB.scrollText
 local DEFAULTS = { size = 16, speed = "normal", icons = true, merge = true, heals = true, misses = true,
     hideBlizz = false, anchor = "player",
-    incoming = true, outgoing = true, outAnchor = "plate", outSize = 18, groupMode = "matched", hideGame = false }
+    incoming = true, outgoing = true, outAnchor = "target", outSize = 18, groupMode = "matched", hideGame = false }
 for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
+if not db.outAnchorV then db.outAnchor = "target"; db.outAnchorV = 2 end -- 0.58.51: above the target frame by default
 
 local MAX_LINES = 8
 local LIFE = { fast = 1.0, normal = 1.5, slow = 2.2 } -- seconds a line lives
@@ -68,19 +69,29 @@ free:SetSize(140, 160)
 free:SetPoint("CENTER", UIParent, "CENTER", -300, -40)
 CUI:RegisterMovable(free, "scrolltext", "Scrolling Combat Text", { point = "CENTER", x = -300, y = -40 })
 
-local col = CreateFrame("Frame", nil, UIParent)
-col:SetSize(140, 160)
-col:SetFrameStrata("MEDIUM")
-col:SetFrameLevel(40)
-
-local function PlayerFrame()
+local function UnitFrame(key)
     local UF = CUI.UnitFrames
-    return UF and UF.frames and UF.frames.player
+    return UF and UF.frames and UF.frames[key]
 end
+
+-- a column of lines rising from a spot: the newest at the bottom, older ones drift up and fade
+local function MakeColumn(sizeKey, iconRight)
+    local c = { live = {}, pool = {}, sizeKey = sizeKey, iconRight = iconRight }
+    c.frame = CreateFrame("Frame", nil, UIParent)
+    c.frame:SetSize(160, 160)
+    c.frame:SetFrameStrata("MEDIUM")
+    c.frame:SetFrameLevel(40)
+    c.driver = CreateFrame("Frame")
+    c.driver:Hide()
+    return c
+end
+local inCol = MakeColumn("size", false)   -- hits on you: icon left
+local outCol = MakeColumn("outSize", true) -- your hits: icon right
+local col = inCol.frame
 
 local function Place()
     col:ClearAllPoints()
-    local pf = db.anchor == "player" and PlayerFrame()
+    local pf = db.anchor == "player" and UnitFrame("player")
     if pf then
         col:SetPoint("BOTTOMLEFT", pf, "TOPLEFT", 0, 22) -- clear of the name / level line on top of the frame
     else
@@ -88,55 +99,54 @@ local function Place()
     end
 end
 
-local function LineHeight() return math.floor(db.size * 1.25 + 0.5) end
+local function Size(c) return db[c.sizeKey] or 16 end
+local function LineHeight(c) return math.floor(Size(c) * 1.25 + 0.5) end
 
--- pooled lines: one font string + one icon each, never more than MAX_LINES
-local pool, live = {}, {} -- live[1] = newest
-local function Font(fs, big)
-    fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(math.floor(db.size * (big and 1.3 or 1) + 0.5)), "OUTLINE")
+local function Font(c, fs, big)
+    fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(math.floor(Size(c) * (big and 1.3 or 1) + 0.5)), "OUTLINE")
 end
-local function NewLine()
-    local l = table.remove(pool)
+local function NewLine(c)
+    local l = table.remove(c.pool)
     if l then return l end
-    l = CreateFrame("Frame", nil, col)
-    l:SetSize(140, 20)
+    l = CreateFrame("Frame", nil, c.frame)
+    l:SetSize(160, 20)
     l.icon = l:CreateTexture(nil, "ARTWORK")
     l.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     l.text = l:CreateFontString(nil, "OVERLAY")
     l.text:SetJustifyH("LEFT")
     return l
 end
-local function Free(l)
+local function Free(c, l)
     l:Hide()
-    pool[#pool + 1] = l
+    c.pool[#c.pool + 1] = l
 end
 
-local function Layout(l)
-    local h = LineHeight()
-    l:SetHeight(h)
-    local s = math.floor(db.size * 0.95 + 0.5)
+local function Layout(c, l)
+    l:SetHeight(LineHeight(c))
+    local s = math.floor(Size(c) * 0.95 + 0.5)
     l.icon:SetSize(s, s)
     l.icon:ClearAllPoints()
-    l.icon:SetPoint("LEFT", l, "LEFT", 0, 0)
     l.text:ClearAllPoints()
-    if l.icon:IsShown() then
-        l.text:SetPoint("LEFT", l.icon, "RIGHT", 4, 0)
-    else
+    if c.iconRight then
         l.text:SetPoint("LEFT", l, "LEFT", 0, 0)
+        l.icon:SetPoint("LEFT", l.text, "RIGHT", 4, 0)
+    else
+        l.icon:SetPoint("LEFT", l, "LEFT", 0, 0)
+        if l.icon:IsShown() then l.text:SetPoint("LEFT", l.icon, "RIGHT", 4, 0)
+        else l.text:SetPoint("LEFT", l, "LEFT", 0, 0) end
     end
 end
 
-local driver = CreateFrame("Frame")
-driver:Hide()
-driver:SetScript("OnUpdate", function(_, elapsed)
+local function Step(c, elapsed)
     local life = LIFE[db.speed] or LIFE.normal
-    local h = LineHeight()
+    local h = LineHeight(c)
+    local live = c.live
     for i = #live, 1, -1 do
         local l = live[i]
         l.age = l.age + elapsed
         if l.age >= life then
             table.remove(live, i)
-            Free(l)
+            Free(c, l)
         end
     end
     for i, l in ipairs(live) do
@@ -145,14 +155,18 @@ driver:SetScript("OnUpdate", function(_, elapsed)
         l.y = l.y + (target - l.y) * math.min(1, elapsed * 14)
         local t = l.age / life
         l:ClearAllPoints()
-        l:SetPoint("BOTTOMLEFT", col, "BOTTOMLEFT", 0, l.y + t * DRIFT)
+        l:SetPoint("BOTTOMLEFT", c.frame, "BOTTOMLEFT", 0, l.y + t * DRIFT)
         l:SetAlpha(t < 0.6 and 1 or (1 - (t - 0.6) / 0.4))
     end
-    if #live == 0 then driver:Hide() end
-end)
+    if #live == 0 then c.driver:Hide() end
+end
+for _, c in ipairs({ inCol, outCol }) do
+    c.driver:SetScript("OnUpdate", function(_, elapsed) Step(c, elapsed) end)
+end
 
--- add one line; value goes straight into the text (locked or not)
-local function Add(r, g, b, big, icon, fmt, value, mergeKey, plain)
+-- add one line to a column; value goes straight into the text (locked or not)
+local function AddTo(c, r, g, b, big, icon, fmt, value, mergeKey, plain)
+    local live = c.live
     -- merge a fast repeat of the same kind of hit, only when both numbers are plain
     local newest = live[1]
     if db.merge and mergeKey and plain and newest and newest.mergeKey == mergeKey and newest.plain
@@ -163,23 +177,24 @@ local function Add(r, g, b, big, icon, fmt, value, mergeKey, plain)
         newest.age = 0
         return
     end
-    local l = NewLine()
-    Font(l.text, big)
+    local l = NewLine(c)
+    Font(c, l.text, big)
     l.text:SetTextColor(r, g, b)
     local ok
     if fmt then ok = pcall(l.text.SetFormattedText, l.text, fmt, value)
     else ok = pcall(l.text.SetText, l.text, value) end
-    if not ok then Free(l) return end
+    if not ok then Free(c, l) return end
     if icon and db.icons then l.icon:SetTexture(icon); l.icon:Show() else l.icon:Hide() end
-    Layout(l)
-    l.age, l.y = 0, -LineHeight() -- starts one line low and slides up into the bottom slot
+    Layout(c, l)
+    l.age, l.y = 0, -LineHeight(c) -- starts one line low and slides up into the bottom slot
     l.mergeKey, l.plain, l.count = mergeKey, plain, 1
     l:SetAlpha(1)
     l:Show()
     table.insert(live, 1, l)
-    while #live > MAX_LINES do Free(table.remove(live)) end
-    driver:Show()
+    while #live > MAX_LINES do Free(c, table.remove(live)) end
+    c.driver:Show()
 end
+local function Add(...) return AddTo(inCol, ...) end
 
 local function OnHit(unit, action, flag, amount, school)
     if unit ~= "player" or not db.incoming then return end
@@ -315,6 +330,17 @@ local function FreeOut(l)
     outPool[#outPool + 1] = l
 end
 
+-- the "your hits" column: above the target frame, or on its own spot
+local function PlaceOut()
+    outCol.frame:ClearAllPoints()
+    local tf = db.outAnchor == "target" and UnitFrame("target")
+    if tf then
+        outCol.frame:SetPoint("BOTTOMLEFT", tf, "TOPLEFT", 0, 22)
+    else
+        outCol.frame:SetPoint("BOTTOMLEFT", outFree, "BOTTOMLEFT", 0, 0)
+    end
+end
+
 local function PlateFor(unit)
     if db.outAnchor ~= "plate" or not unit:find("^nameplate") then return nil end
     local plate = C_NamePlate and C_NamePlate.GetNamePlateForUnit and C_NamePlate.GetNamePlateForUnit(unit)
@@ -358,6 +384,10 @@ outDriver:SetScript("OnUpdate", function(_, elapsed)
 end)
 
 local function ShowOut(unit, r, g, b, big, icon, fmt, value)
+    if db.outAnchor ~= "plate" then
+        AddTo(outCol, r, g, b, big, icon, fmt, value) -- one tidy column, like the hits on you
+        return
+    end
     local l = NewOut()
     l.text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(math.floor(db.outSize * (big and 1.35 or 1) + 0.5)), "OUTLINE")
     l.text:SetTextColor(r, g, b)
@@ -537,13 +567,14 @@ ev:SetScript("OnEvent", function(_, event, ...)
     elseif event == "GROUP_ROSTER_UPDATE" then
         pcall(KeepLog)
     elseif event == "PLAYER_ENTERING_WORLD" then
-        Place(); pcall(ApplyBlizz); pcall(ApplyGameNumbers); pcall(KeepLog)
+        Place(); PlaceOut(); pcall(ApplyBlizz); pcall(ApplyGameNumbers); pcall(KeepLog)
     elseif event == "PLAYER_REGEN_ENABLED" and blizzPending then
         blizzPending = false
         pcall(ApplyBlizz); pcall(ApplyGameNumbers)
     end
 end)
 Place()
+PlaceOut()
 -- the game turns the log feed off when its Combat Log tab hides, so check now and then
 C_Timer.NewTicker(2, function() pcall(KeepLog) end)
 
@@ -580,8 +611,9 @@ CUI:RegisterPage("Scrolling Combat Text", function(page)
     W.Header(page, "Your hits on enemies", width):SetPoint("TOPLEFT", 0, y); y = y - 26
     Check("Show your hits over the enemy", "outgoing", function() pcall(KeepLog) end)
     Label("Position")
-    W.Dropdown(page, 230, { { "plate", "over the enemy's nameplate" }, { "fixed", "its own spot (layout mode)" } },
-        function() return db.outAnchor end, function(v) db.outAnchor = v end):SetPoint("TOPLEFT", 120, y)
+    W.Dropdown(page, 230, { { "target", "above the target frame" }, { "plate", "over the enemy's nameplate" },
+        { "fixed", "its own spot (layout mode)" } },
+        function() return db.outAnchor end, function(v) db.outAnchor = v; PlaceOut() end):SetPoint("TOPLEFT", 120, y)
     y = y - 32
     Label("In a group")
     W.Dropdown(page, 230, { { "matched", "only hits worked out as yours" }, { "off", "don't show (use the game's numbers)" } },
@@ -618,7 +650,7 @@ CUI:RegisterPage("Scrolling Combat Text", function(page)
     y = y - 40
     W.Notes(page, 4, y, width, "", {
         { "What it shows", "damage (red) and heals (green) you take, rising from the player frame. Newest at the bottom; older lines drift up and fade. Crits are bigger." },
-        { "Your hits", "white = physical, yellow = spells, with your weapon's or spell's icon. Crits are bigger and pop. Shown over the enemy's nameplate (turn enemy nameplates on); without one they use their own spot." },
+        { "Your hits", "white = physical, yellow = spells, with your weapon's or spell's icon. Crits are bigger and pop. They rise above the target frame like the hits on you do; or pick over the enemy's nameplate (needs enemy nameplates on)." },
         { "Worked out", "WoW Forever doesn't tell addons who dealt a hit. Solo, every hit on your target or an enemy nameplate is yours (your pet's too). In a group, a hit only counts when your own combat log line comes with it, so teammates' hits stay hidden. A teammate's hit landing in the very same moment as yours can still slip through." },
         { "Combat log", "in a group this switches the game's combat log feed on in the background. Keep the Combat Log tab's filter on My actions (the game's default)." },
         { "Icons on you", "a school icon (physical, fire, frost...). The game doesn't say which spell hit you, so there are no spell icons there." },

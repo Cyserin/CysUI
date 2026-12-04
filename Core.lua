@@ -524,10 +524,10 @@ if CysChangelog then
             { version = "0.58.51", date = "2026-12-03",
               added = {
                   "Scrolling Combat Text (WoW Forever, off until switched on): damage and heals you take rise in a short column above your player frame (red damage, green heals, school icons).",
-                  "Scrolling Combat Text: your own hits on enemies rise over their nameplates with your weapon's or spell's icon; crits are bigger and pop. Solo every hit on your target counts; in a group only hits worked out as yours show, so teammates' hits stay hidden. Settings: /cui -> Combat Text -> Scrolling Combat Text. New file: restart the game once.",
+                  "Scrolling Combat Text: your own hits on enemies rise in a column above the target frame (or over their nameplates if you pick that) with your weapon's or spell's icon; crits are bigger. Solo every hit on your target counts; in a group only hits worked out as yours show, so teammates' hits stay hidden. Settings: /cui -> Combat Text -> Scrolling Combat Text. New file: restart the game once.",
               },
               improved = {
-                  "Unit Frames: the pinned stance icon now sits just left of the player frame, centered on it, instead of above its top-right corner.",
+                  "Unit Frames: the pinned stance icon now sits just left of the player frame, as tall as the frame, instead of above its top-right corner.",
               },
             },
             { version = "0.58.50", date = "2026-12-03",
