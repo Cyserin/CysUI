@@ -518,9 +518,26 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.51",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.52",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.52", date = "2026-12-04",
+              added = {
+                  "Roll Tracker: item rounds. Drop an item on the window (or type /crt start and shift-click it) to call a roll for it; the winner line names the item. In a raid, a leader, assistant or master looter linking an item in raid chat starts a round on its own (own switch).",
+                  "Roll Tracker: /crt history lists the last 10 winners, and the window shows the last winner while nobody is rolling.",
+              },
+              improved = {
+                  "Roll Tracker: only your first roll counts (re-rolls show but don't count), only 1-100 rolls count, and a tie re-rolls among the tied players only.",
+                  "Roll Tracker: offline group members no longer hold up the everyone-answered announcement.",
+                  "Roll Tracker: choose raid chat or raid warning for calling item rolls (dropdown on the Roll Tracker page).",
+                  "Scrolling Combat Text: your own hits now rise in a column above the target frame (over nameplates is still an option).",
+                  "Click-Casting: bindings are listed in order by mouse button (Left, Right, Middle, 4, 5), then plain, Shift, Ctrl, Alt.",
+              },
+              fixed = {
+                  "Roll Tracker: announcements no longer throw an error when the game locks chat mid-fight; they wait and go out when the fight ends.",
+                  "Click-Casting: you can now pick any rank you know for a spell (a Rank dropdown on each spell row), not just rank 1 or your highest. Older this-exact-rank bindings keep their rank.",
+              },
+            },
             { version = "0.58.51", date = "2026-12-03",
               added = {
                   "Scrolling Combat Text (WoW Forever, off until switched on): damage and heals you take rise in a short column above your player frame (red damage, green heals, school icons).",
@@ -528,10 +545,6 @@ if CysChangelog then
               },
               improved = {
                   "Unit Frames: the pinned stance icon now sits just left of the player frame, as tall as the frame, instead of above its top-right corner.",
-                  "Click-Casting: bindings are listed in order by mouse button (Left, Right, Middle, 4, 5), then plain, Shift, Ctrl, Alt.",
-              },
-              fixed = {
-                  "Click-Casting: you can now pick any rank you know for a spell (a Rank dropdown on each spell row), not just rank 1 or your highest. Older \"this exact rank\" bindings keep their rank.",
               },
             },
             { version = "0.58.50", date = "2026-12-03",

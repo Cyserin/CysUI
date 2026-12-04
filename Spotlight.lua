@@ -14,12 +14,12 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.51",
+    version = "0.58.52",
     items = {
-        { title = "Scrolling Combat Text", page = "Scrolling Combat Text", module = "scrolltext",
-          icon = "Interface\\Icons\\Ability_MeleeDamage",
-          text = "Hits on you rise above your player frame; your own hits rise above the target frame with the spell's icon. Teammates' hits are filtered out in groups.",
-          where = "Combat Text tab: Scrolling Combat Text. Turn the module on there."},
+        { title = "Roll Tracker item rounds", page = "Roll Tracker", module = "rolls",
+          icon = "Interface\\Icons\\INV_Misc_Dice_02",
+          text = "Drop an item on the Roll Tracker window to call a roll for it. First 1-100 roll counts, ties re-roll among the tied players, and the winner line names the item. Raid leaders linking an item start a round too.",
+          where = "Bags & Loot tab: Roll Tracker. /crt opens the window."},
     },
 }
 

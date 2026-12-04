@@ -9,7 +9,11 @@
 --                 or sooner if everyone answered. Everybody else can still open the
 --                 window with /crt to watch, but can't announce.
 --
--- Commands: /crt (toggle) | /crt clear | /crt announce | /crt status
+-- Item rounds: drop an item on the window or /crt start [item]; in a raid a leader, assistant or the
+-- master looter linking an item in raid chat starts a round too. First roll counts, only 1-100 counts,
+-- ties re-roll among the tied players only. Chat lines wait while the game locks addon chat (mid-fight).
+--
+-- Commands: /crt (toggle) | /crt start [item] | /crt clear | /crt announce | /crt history | /crt status
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
     key = "rolls", name = "Cys's Roll Tracker",
@@ -21,19 +25,19 @@ local ADDON_NAME = ...
 
 CysRollTracker = CysRollTracker or {}
 local RT = CysRollTracker
-RT.version = "1.2.0"
+RT.version = "1.3.0"
 
 local format, sort, ceil = string.format, table.sort, math.ceil
 local max, min = math.max, math.min
 
-local DEFAULTS = { raidAutoAnnounce = true, raidWindow = 20 }
+local DEFAULTS = { raidAutoAnnounce = true, raidWindow = 20, leaderLinks = true, startChannel = "RAID" }
 local DB = {} -- replaced by the saved table on ADDON_LOADED
 
 --------------------------------------------------------------------------------
 -- Style
 --------------------------------------------------------------------------------
 local C = {
-    bg     = CysUI.W.T.bg, -- shared panel colours: follow the Window style setting
+    bg     = CysUI.W.T.bg, -- shared panel colors: follow the Window style setting
     header = CysUI.W.T.header,
     gold   = CysUI.W.T.border, -- follows the Border color setting
     accent = { 1, 0.82, 0 },
@@ -121,25 +125,124 @@ local function CanAnnounce()
     return IsLeader() or IsAssistant() or IsMasterLooter()
 end
 
+-- Online members only, so someone who disconnected doesn't hold up "everyone answered".
+local function Connected(unit)
+    local c = UnitIsConnected(unit)
+    if CysUICompat and CysUICompat.Plain then c = CysUICompat.Plain(c) end
+    return c ~= false -- a locked value counts as online
+end
+
 local function GroupSize()
-    return max(GetNumGroupMembers and GetNumGroupMembers() or 0, 1)
+    local n = GetNumGroupMembers and GetNumGroupMembers() or 0
+    if n <= 1 then return 1 end
+    local online = 0
+    if IsInRaid() then
+        for i = 1, n do if Connected("raid" .. i) then online = online + 1 end end
+    else
+        online = 1 -- you
+        for i = 1, n - 1 do if Connected("party" .. i) then online = online + 1 end end
+    end
+    return max(online, 1)
+end
+
+-- Forever names are "First Last" (or "First-Last" in some events): match on the first name only
+local function ShortName(name) return type(name) == "string" and (name:match("^([^%- ]+)") or name) or nil end
+
+-- Raid rank of a sender (2 leader, 1 assistant, 0 member) and whether they are the master looter
+local function RaidRank(short)
+    if not (IsInRaid() and GetRaidRosterInfo) then return 0, false end
+    local mlRaid
+    if GetLootMethod then
+        local method, _, raidID = GetLootMethod()
+        if method == "master" then mlRaid = raidID end
+    end
+    for i = 1, GetNumGroupMembers() do
+        local name, rank = GetRaidRosterInfo(i)
+        if name and ShortName(name) == short then return rank or 0, mlRaid == i end
+    end
+    return 0, false
 end
 
 --------------------------------------------------------------------------------
 -- State
 --------------------------------------------------------------------------------
 local rolls, passes = {}, {} -- [shortName] = roll / true
+local rerolls, ignored = {}, {} -- [shortName] = later roll (not counted) / "54 (1-50)" (wrong range)
+local tieOnly                   -- set of names during a tie re-roll; nil otherwise
+local roundItem                 -- item link the current round is for, if any
 local announced = false
 local windowToken, windowEnd = 0, nil
 local manualOpen = false
-local frame, body, status, hint, btnAnnounce, btnRules
+local frame, body, status, hint, btnAnnounce, btnRules, itemRow
 
-local function ShortName(name) return type(name) == "string" and (name:match("^([^-]+)") or name) or nil end
 
 local function Count(t)
     local n = 0
     for _ in pairs(t) do n = n + 1 end
     return n
+end
+
+-- First item link in a chat line (works with the old |cffxxxxxx and the newer quality color codes)
+local function FindItemLink(msg)
+    if type(msg) ~= "string" then return nil end
+    return msg:match("(|c[^|]*|Hitem:.-|h.-|h|r)") or msg:match("(|Hitem:.-|h.-|h)")
+end
+
+local function ItemIcon(link)
+    local id = link and tonumber(link:match("item:(%d+)"))
+    if not id then return nil end
+    if C_Item and C_Item.GetItemIconByID then return C_Item.GetItemIconByID(id) end
+    return GetItemIcon and GetItemIcon(id)
+end
+
+--------------------------------------------------------------------------------
+-- Safe group chat: while the game locks addon chat (mid-fight in instances) a send would throw a protected
+-- error pcall can't catch, so lines wait and go out once chat is free again.
+--------------------------------------------------------------------------------
+local pendingChat, chatTicker = {}, nil
+
+local function ChatLocked()
+    local f = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
+    if not f then return false end
+    local ok, locked = pcall(function() return f() == true end)
+    return ok and locked
+end
+
+local function GroupChannel()
+    if not (IsInGroup and IsInGroup()) then return nil end
+    return IsInRaid() and "RAID" or "PARTY"
+end
+
+local function RawSend(msg, channel)
+    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    return pcall(send, msg, channel)
+end
+
+local function FlushChat()
+    if ChatLocked() then return end
+    while #pendingChat > 0 do
+        local p = table.remove(pendingChat, 1)
+        local ch = GroupChannel()
+        if ch then
+            if p.channel == "RAID_WARNING" and IsInRaid() then ch = "RAID_WARNING" end
+            RawSend(p.msg, ch)
+        end
+    end
+    if chatTicker then chatTicker:Cancel(); chatTicker = nil end
+end
+
+-- Sends to the group, or prints to you when solo. wantWarning = use raid warning when allowed.
+local function SendGroup(msg, wantWarning)
+    local ch = GroupChannel()
+    if not ch then Say(msg) return end
+    if wantWarning and ch == "RAID" and (IsLeader() or IsAssistant()) then ch = "RAID_WARNING" end
+    if ChatLocked() then
+        pendingChat[#pendingChat + 1] = { msg = msg, channel = ch }
+        Say("Chat is locked mid-fight; this goes out when it ends: " .. msg)
+        if not chatTicker and C_Timer.NewTicker then chatTicker = C_Timer.NewTicker(2, FlushChat) end
+        return
+    end
+    RawSend(msg, ch)
 end
 
 -- Parse "Name rolls 45 (1-100)" in whatever language the client uses
@@ -161,6 +264,9 @@ local function UpdateHint()
         hint:SetText(GOLD .. format("Announcing in %ds", left) .. "|r")
     elseif IsInRaid() and not CanAnnounce() then
         hint:SetText("|cFF777777Raid: the leader, assistants and master looter announce.|r")
+    elseif DB.history and DB.history[1] and not next(rolls) then
+        local h = DB.history[1]
+        hint:SetText(format("|cFF777777Last:|r %s |cFF777777(%d)|r%s", h.name, h.roll, h.item and (" " .. h.item) or ""))
     else
         hint:SetText("")
     end
@@ -178,12 +284,27 @@ local function Refresh()
         return a.name < b.name
     end)
 
-    local lines = { GOLD .. "ROLLS|r" }
+    local lines = {}
+    if tieOnly then
+        local t = {}
+        for n in pairs(tieOnly) do t[#t + 1] = n end
+        sort(t)
+        lines[#lines + 1] = GOLD .. "TIE RE-ROLL:|r " .. table.concat(t, ", ")
+        lines[#lines + 1] = ""
+    end
+    lines[#lines + 1] = GOLD .. "ROLLS|r"
     if #list == 0 then lines[#lines + 1] = "|cFF666666(no rolls yet)|r" end
     local top = list[1] and list[1].roll
     for _, e in ipairs(list) do
         local color = (e.roll == top) and "|cFFFFD100" or "|cFFE0E0E0"
-        lines[#lines + 1] = format("|cFF4FD66B%3d|r  %s%s|r", e.roll, color, e.name)
+        local extra = rerolls[e.name] and format("  |cFF666666(re-roll %d not counted)|r", rerolls[e.name]) or ""
+        lines[#lines + 1] = format("|cFF4FD66B%3d|r  %s%s|r%s", e.roll, color, e.name, extra)
+    end
+    if next(ignored) then
+        local ig = {}
+        for name, txt in pairs(ignored) do ig[#ig + 1] = name .. " " .. txt end
+        sort(ig)
+        lines[#lines + 1] = "|cFF666666Not 1-100, not counted: " .. table.concat(ig, ", ") .. "|r"
     end
 
     lines[#lines + 1] = ""
@@ -198,14 +319,15 @@ local function Refresh()
     frame.content:SetHeight(max(body:GetStringHeight(), 1))
 
     local responded = #list + #passed
-    status:SetText(format("|cFFB8860BResponded:|r |cFF4FD66B%d|r / %d", responded, GroupSize()))
+    local need = tieOnly and Count(tieOnly) or GroupSize()
+    status:SetText(format("|cFFB8860BResponded:|r |cFF4FD66B%d|r / %d", responded, need))
     local ok = CanAnnounce()
     btnAnnounce:SetAlpha(ok and 1 or 0.4)
     btnRules:SetAlpha(ok and 1 or 0.4)
     UpdateHint()
 
     -- everyone answered: no need to wait for the timer
-    if not announced and GroupSize() >= 2 and responded >= GroupSize() and ok
+    if not announced and need >= 2 and responded >= need and ok
         and (not IsInRaid() or DB.raidAutoAnnounce) then
         announced = true
         Announce(true)
@@ -249,10 +371,47 @@ local function StartWindow()
     end)
 end
 
-local function ResetData()
-    rolls, passes = {}, {}
+local function ShowItem()
+    if not itemRow then return end
+    if roundItem then
+        itemRow.icon:SetTexture(ItemIcon(roundItem) or "Interface\\Icons\\INV_Misc_QuestionMark")
+        itemRow.text:SetText(roundItem)
+        itemRow:Show()
+        frame.scroll:SetPoint("TOPLEFT", 12, -64)
+    else
+        itemRow:Hide()
+        frame.scroll:SetPoint("TOPLEFT", 12, -36)
+    end
+end
+
+-- keepItem: a tie re-roll is still for the same item
+local function ResetData(keepItem)
+    rolls, passes, rerolls, ignored = {}, {}, {}, {}
+    tieOnly = nil
+    if not keepItem then roundItem = nil end
     announced = false
     CancelWindow()
+    ShowItem()
+    RequestRefresh()
+end
+
+local function AddHistory(name, roll)
+    DB.history = DB.history or {}
+    table.insert(DB.history, 1, { name = name, roll = roll, item = roundItem, t = time() })
+    while #DB.history > 25 do table.remove(DB.history) end
+end
+
+-- New round for an item. announce = you started it by hand, so call it in group chat.
+local function StartRound(link, announce)
+    ResetData()
+    roundItem = link
+    ShowItem()
+    if frame and not frame:IsShown() then frame:Show() end
+    if announce and link and (IsInGroup and IsInGroup()) and CanAnnounce() then
+        local secs = IsInRaid() and DB.raidAutoAnnounce and format(" (%ds)", max(5, DB.raidWindow or 20)) or ""
+        SendGroup(format("[Cys's Roll Tracker] Roll for %s - /roll or type pass%s", link, secs),
+            DB.startChannel == "RAID_WARNING")
+    end
     RequestRefresh()
 end
 
@@ -277,20 +436,21 @@ Announce = function(isAuto)
     end
     sort(winners)
 
-    local channel = (IsInGroup and IsInGroup()) and (inRaid and "RAID" or "PARTY") or nil
     local prefix = isAuto and "[Cys's Roll Tracker - Auto]" or "[Cys's Roll Tracker]"
-    local function Send(msg)
-        if channel then SendChatMessage(msg, channel) else Say(msg) end
-    end
+    local what = roundItem and (" for " .. roundItem) or ""
 
     if #winners > 1 then
-        Send(format("%s TIE at %d between %s! Please re-roll!", prefix, highest, table.concat(winners, ", ")))
-        ResetData()
+        SendGroup(format("%s TIE at %d%s between %s! Only you re-roll!", prefix, highest, what, table.concat(winners, ", ")))
+        ResetData(true)
+        tieOnly = {}
+        for _, n in ipairs(winners) do tieOnly[n] = true end
+        RequestRefresh()
     elseif #winners == 1 then
-        Send(format("%s Winner: %s with a roll of %d!", prefix, winners[1], highest))
+        SendGroup(format("%s Winner%s: %s with a roll of %d!", prefix, roundItem and (" of " .. roundItem) or "", winners[1], highest))
+        AddHistory(winners[1], highest)
         ResetData()
     else
-        if not isAuto then Send(prefix .. " No rolls recorded.") end
+        if not isAuto then SendGroup(prefix .. " No rolls recorded.") end
         announced = false
         CancelWindow()
     end
@@ -305,8 +465,7 @@ local function AnnounceRules()
         Say("In a raid only the leader, an assistant or the master looter can announce.")
         return
     end
-    SendChatMessage("[Cys's Roll Tracker] Enabled! Type /roll or 'pass' in chat for chests and mining nodes.",
-        IsInRaid() and "RAID" or "PARTY")
+    SendGroup("[Cys's Roll Tracker] Enabled! Type /roll for loot, or pass in chat. First roll counts, 1-100 only.")
 end
 
 --------------------------------------------------------------------------------
@@ -338,17 +497,42 @@ end
 --------------------------------------------------------------------------------
 local function OnSystemMessage(msg)
     if type(msg) ~= "string" then return end
-    local name, roll = msg:match(ROLL_PATTERN)
+    local name, roll, lo, hi = msg:match(ROLL_PATTERN)
     if not name then return end
-    name = ShortName(name)
-    rolls[name] = tonumber(roll)
+    name, roll, lo, hi = ShortName(name), tonumber(roll), tonumber(lo), tonumber(hi)
+    if tieOnly and not tieOnly[name] then return end -- tie re-roll: only the tied players count
+    if lo ~= 1 or hi ~= 100 then
+        if not rolls[name] then ignored[name] = format("%d (%d-%d)", roll, lo or 0, hi or 0) end
+        RequestRefresh()
+        return
+    end
+    if rolls[name] then -- first roll counts
+        rerolls[name] = roll
+        RequestRefresh()
+        return
+    end
+    rolls[name] = roll
+    ignored[name] = nil
     passes[name] = nil -- rolling overrides an earlier pass
     OnActivity(true)
 end
 
-local function OnGroupChat(msg, sender)
+local function OnGroupChat(event, msg, sender)
     local name = ShortName(sender)
-    local clean = strtrim(msg or ""):lower()
+    if not name or type(msg) ~= "string" then return end
+    -- raid: a leader, assistant or the master looter linking an item starts a round (when none is running)
+    if DB.leaderLinks and IsInRaid() and event:find("RAID") then
+        local link = FindItemLink(msg)
+        if link and link ~= roundItem and not next(rolls) and not tieOnly then
+            local rank, isML = RaidRank(name)
+            if rank >= 1 or isML or event == "CHAT_MSG_RAID_WARNING" then
+                StartRound(link, false)
+                return
+            end
+        end
+    end
+    if tieOnly and not tieOnly[name] then return end
+    local clean = strtrim(msg):lower()
     if (clean == "pass" or clean == "p" or clean == "pass chest") and name and not rolls[name] then
         passes[name] = true
         OnActivity()
@@ -358,7 +542,7 @@ end
 local CHAT_EVENTS = { "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER",
                       "CHAT_MSG_RAID_WARNING", "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER" }
 local ROSTER_EVENTS = { "GROUP_ROSTER_UPDATE", "PARTY_LEADER_CHANGED", "PARTY_LOOT_METHOD_CHANGED",
-                        "PLAYER_ENTERING_WORLD" }
+                        "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED" }
 
 local function SafeRegister(f, event) pcall(f.RegisterEvent, f, event) end -- skip events this client doesn't have
 
@@ -401,7 +585,10 @@ local function ToggleGuide()
         text:SetSpacing(3)
         text:SetText(table.concat({
             GOLD .. "Overview|r",
-            "Tracks /roll results and 'pass' in group chat, highest roll first.",
+            "Tracks /roll results and 'pass' in group chat, highest roll first. Only 1-100 rolls count, and only your first roll: re-rolls are shown but not counted. A tie re-rolls among the tied players only.",
+            "",
+            GOLD .. "Item rounds|r",
+            "Drop an item on the window (or /crt start and shift-click the item) to call a roll for it. In a raid, a leader, assistant or master looter linking an item in raid chat starts a round on its own.",
             "",
             GOLD .. "Parties|r",
             "The window opens by itself and the winner is announced once everyone has rolled or passed.",
@@ -411,8 +598,10 @@ local function ToggleGuide()
             "",
             GOLD .. "Commands|r",
             "/crt - show or hide the window",
+            "/crt start [item] - call a roll for an item",
             "/crt clear - clear the list",
             "/crt announce - announce the winner now",
+            "/crt history - the last 10 winners",
             "/crt status - show why announcing is or isn't allowed",
         }, "\n"))
         g:SetHeight(46 + text:GetStringHeight() + 26)
@@ -429,7 +618,7 @@ end
 local function CreateFrames()
     local f = CreateFrame("Frame", "CysRollTrackerFrame", UIParent)
     frame = f
-    f:SetSize(260, 300)
+    f:SetSize(260, 320)
     f:SetFrameStrata("HIGH")
     f:SetClampedToScreen(true)
     f:SetMovable(true)
@@ -505,7 +694,32 @@ local function CreateFrames()
     gear:SetScript("OnClick", ToggleGuide)
 
     -- list (mouse-wheel scrolling with a thin thumb)
+    -- item the round is for (hidden when none)
+    itemRow = CreateFrame("Button", nil, f)
+    itemRow:SetPoint("TOPLEFT", 10, -32)
+    itemRow:SetPoint("TOPRIGHT", -10, -32)
+    itemRow:SetHeight(26)
+    Texture(itemRow, "BACKGROUND", C.dark, 0.8):SetAllPoints()
+    itemRow.edges = Border(itemRow, C.line)
+    itemRow.icon = itemRow:CreateTexture(nil, "ARTWORK")
+    itemRow.icon:SetSize(20, 20)
+    itemRow.icon:SetPoint("LEFT", 3, 0)
+    itemRow.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    itemRow.text = Text(itemRow, 11, C.text)
+    itemRow.text:SetPoint("LEFT", itemRow.icon, "RIGHT", 6, 0)
+    itemRow.text:SetPoint("RIGHT", -4, 0)
+    itemRow.text:SetWordWrap(false)
+    itemRow:SetScript("OnEnter", function(s)
+        if not roundItem then return end
+        GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+        GameTooltip:SetHyperlink(roundItem)
+        GameTooltip:Show()
+    end)
+    itemRow:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    itemRow:Hide()
+
     local scroll = CreateFrame("ScrollFrame", nil, f)
+    f.scroll = scroll
     scroll:SetPoint("TOPLEFT", 12, -36)
     scroll:SetPoint("BOTTOMRIGHT", -22, 74)
     scroll:EnableMouseWheel(true)
@@ -546,13 +760,23 @@ local function CreateFrames()
 
     local btnClear = FlatButton(f, 50, "Clear")
     btnClear:SetPoint("BOTTOMLEFT", 12, 12)
-    btnClear:SetScript("OnClick", ResetData)
+    btnClear:SetScript("OnClick", function() ResetData() end)
     btnRules = FlatButton(f, 50, "Rules")
     btnRules:SetPoint("LEFT", btnClear, "RIGHT", 5, 0)
     btnRules:SetScript("OnClick", AnnounceRules)
     btnAnnounce = FlatButton(f, 112, "Announce Winner")
     btnAnnounce:SetPoint("BOTTOMRIGHT", -12, 12)
     btnAnnounce:SetScript("OnClick", function() Announce(false) end)
+
+    -- drop an item from your bags on the window to call a roll for it
+    local function TakeCursorItem()
+        local kind, _, link = GetCursorInfo()
+        if kind ~= "item" or not link then return end
+        ClearCursor()
+        StartRound(link, true)
+    end
+    f:SetScript("OnReceiveDrag", TakeCursorItem)
+    f:SetScript("OnMouseUp", TakeCursorItem)
 
     for _, e in ipairs(CHAT_EVENTS) do SafeRegister(f, e) end
     SafeRegister(f, "CHAT_MSG_SYSTEM")
@@ -565,7 +789,9 @@ local function CreateFrames()
         if event == "CHAT_MSG_SYSTEM" then
             OnSystemMessage(msg)
         elseif event:find("^CHAT_MSG_") then
-            OnGroupChat(msg, sender)
+            OnGroupChat(event, msg, sender)
+        elseif event == "PLAYER_REGEN_ENABLED" then
+            if #pendingChat > 0 then C_Timer.After(0.5, FlushChat) end
         else
             CheckGroupStatus()
         end
@@ -598,10 +824,20 @@ if CysUI and CysUI.RegisterPage and CysUI.W then
         local step = W.Stepper(page, "Raid roll window", function() return DB.raidWindow end,
             function(v) DB.raidWindow = v end, 5, 60, 5, "s")
         step:SetPoint("TOPLEFT", 4, -68)
-    local note = W.Notes(page, 4, -108, 480, "", {
+        local cb2 = W.Checkbox(page, "Start a round when a raid leader links an item",
+            function() return DB.leaderLinks end, function(on) DB.leaderLinks = on end)
+        cb2:SetPoint("TOPLEFT", 4, -104)
+        local lbl = W.Text(page, 12, W.T.accent)
+        lbl:SetPoint("TOPLEFT", 24, -144)
+        lbl:SetText("Call item rolls in")
+        W.Dropdown(page, 230, { { "RAID", "raid chat" }, { "RAID_WARNING", "raid warning (lead / assist)" } },
+            function() return DB.startChannel end, function(v) DB.startChannel = v end):SetPoint("TOPLEFT", 160, -140)
+        W.Notes(page, 4, -180, 480, "", {
             "In a raid the winner is announced this many seconds after the first roll of a round (or sooner if everyone answered).",
             "Only the raid leader, assistants and master looter announce.",
-            "In a party nothing changes: it announces as soon as everyone has rolled or passed.",
+            "Drop an item on the window or type /crt start and shift-click the item to call a roll for it.",
+            "Only the first 1-100 roll counts. Ties re-roll among the tied players only.",
+            "If the game locks chat mid-fight, announcements wait until the fight ends.",
         })
     end)
 end
@@ -627,7 +863,21 @@ starter:GetScript("OnEvent")(starter, "ADDON_LOADED", ADDON_NAME)
 SLASH_CYSROLLTRACKER1 = "/crt"
 SLASH_CYSROLLTRACKER2 = "/cysrolltracker"
 SlashCmdList["CYSROLLTRACKER"] = function(msg)
-    msg = strtrim(msg or ""):lower()
+    msg = strtrim(msg or "")
+    local link = FindItemLink(msg)
+    local cmd = msg:lower():match("^(%S*)")
+    if cmd == "start" then
+        if link then StartRound(link, true) else Say("Type /crt start, then shift-click the item.") end
+        return
+    elseif cmd == "history" then
+        local h = DB.history or {}
+        if #h == 0 then Say("No winners yet.") return end
+        for i = 1, min(10, #h) do
+            Say(format("%s %s (%d)%s", date("%m/%d %H:%M", h[i].t or 0), h[i].name, h[i].roll, h[i].item and (" - " .. h[i].item) or ""))
+        end
+        return
+    end
+    msg = msg:lower()
     if msg == "clear" or msg == "reset" then
         ResetData()
         Say("Cleared.")
