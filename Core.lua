@@ -537,6 +537,7 @@ if CysChangelog then
               },
               fixed = {
                   "Roll Tracker: announcements no longer throw an error when the game locks chat mid-fight; they wait and go out when the fight ends.",
+                  "Warrior: the Overpower icon on nameplates now goes on the mob that actually dodged you. It used to jump to your target or to a mob that dodged a teammate, mostly with Cleave / Whirlwind or in groups.",
                   "Click-Casting: you can now pick any rank you know for a spell (a Rank dropdown on each spell row), not just rank 1 or your highest. Older this-exact-rank bindings keep their rank.",
               },
             },

@@ -299,7 +299,11 @@ ApplyMarkSize()
 
 local markUnit, markBase        -- nameplate token of the mob that dodged, and the plate it's on now
 local targetDodgeAt = -math.huge
-local plateDodgeUnit, plateDodgeAt = nil, -math.huge
+-- recent dodges by plate ({ unit, t }) and the moments YOU swung or cast. A mob dodging a teammate also reports
+-- a dodge, so only dodges right after one of your own swings / casts count (when the game reports your swings).
+local dodges, myHits, swingSeen = {}, {}, false
+local MY_HIT_WINDOW = 0.5  -- a dodge this soon after your swing / cast is yours
+local PAIR_WINDOW = 0.6    -- a dodge this close to the opening (before or after) is the one that opened it
 
 local function PlateFor(unit)
     if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return nil end
@@ -308,14 +312,35 @@ local function PlateFor(unit)
     return base.namePlateUnitToken or (base.UnitFrame and base.UnitFrame.unit), base
 end
 
--- your target if it just dodged (or nothing else did), else the other mob that just dodged (Cleave, Whirlwind)
-local function PickMark()
-    local now = GetTime()
-    if now - targetDodgeAt <= 1 or now - plateDodgeAt > 1 then
-        local u = PlateFor("target")
-        if u then return u end
+local function Push(list, e, cap)
+    list[#list + 1] = e
+    if #list > cap then table.remove(list, 1) end
+end
+
+local function IsMine(t)
+    if not swingSeen then return true end -- the game never reported a swing: can't tell, so count every dodge
+    for i = #myHits, 1, -1 do
+        local d = t - myHits[i]
+        if d >= -0.05 and d <= MY_HIT_WINDOW then return true end
     end
-    if now - plateDodgeAt <= 1 and plateDodgeUnit and PlateFor(plateDodgeUnit) then return plateDodgeUnit end
+    return false
+end
+
+-- the mob whose dodge (yours) landed closest to the moment the opening started; ties go to your target.
+-- No such dodge seen (yet): your target, as before.
+local function PickMark(at)
+    local targetUnit = PlateFor("target")
+    local best, bestGap
+    for i = #dodges, 1, -1 do
+        local d = dodges[i]
+        local gap = math.abs(d.t - at)
+        if gap <= PAIR_WINDOW and d.mine and PlateFor(d.unit) then
+            if not best or gap < bestGap - 0.02 or (math.abs(gap - bestGap) <= 0.02 and d.unit == targetUnit) then
+                best, bestGap = d.unit, gap
+            end
+        end
+    end
+    return best or targetUnit
 end
 
 -- put the icon on the mob's plate; false when that plate isn't on screen
@@ -347,8 +372,16 @@ local function OpenWindow()
     if now >= opUntil then opSounded = false end -- a fresh opening, not one being extended
     opStart, opUntil = now, now + OP_WINDOW
     icon.swipe:SetCooldown(opStart, OP_WINDOW)
-    markUnit = PickMark() or markUnit
+    markUnit = PickMark(now) or markUnit
     markBase = nil
+    -- the dodge report can arrive a moment after the opening itself (Cleave / Whirlwind hit several mobs):
+    -- look again shortly, so the mark moves to the mob that really dodged
+    local this = opStart
+    C_Timer.After(0.25, function()
+        if opStart ~= this or GetTime() >= opUntil then return end
+        local u = PickMark(this)
+        if u and u ~= markUnit then markUnit, markBase = u, nil; UpdateOp() end
+    end)
     mark.swipe:SetCooldown(opStart, OP_WINDOW)
     UpdateOp()
 end
@@ -439,6 +472,8 @@ pcall(opEv.RegisterUnitEvent, opEv, "UNIT_POWER_UPDATE", "player")
 pcall(opEv.RegisterUnitEvent, opEv, "UNIT_POWER_FREQUENT", "player")
 pcall(opEv.RegisterEvent, opEv, "UNIT_COMBAT") -- target and every nameplate: which mob dodged
 pcall(opEv.RegisterEvent, opEv, "NAME_PLATE_UNIT_REMOVED")
+pcall(opEv.RegisterEvent, opEv, "PLAYER_SWING")                       -- your own melee swings
+pcall(opEv.RegisterUnitEvent, opEv, "UNIT_SPELLCAST_SUCCEEDED", "player") -- your own casts (Cleave, Whirlwind...)
 opEv:SetScript("OnEvent", function(_, event, unit, arg2)
     if event == "UNIT_POWER_UPDATE" or event == "UNIT_POWER_FREQUENT" then
         local ptype = Plain(arg2)
@@ -446,15 +481,29 @@ opEv:SetScript("OnEvent", function(_, event, unit, arg2)
         return
     elseif event == "UNIT_COMBAT" then
         if Plain(arg2) ~= "DODGE" then return end
-        if unit == "target" then
-            OnTargetDodge()
-        elseif type(unit) == "string" and unit:find("^nameplate") then
-            plateDodgeUnit, plateDodgeAt = unit, GetTime()
+        local now = GetTime()
+        local plateUnit = (unit == "target") and PlateFor("target")
+            or (type(unit) == "string" and unit:find("^nameplate") and unit) or nil
+        local mine = IsMine(now)
+        if plateUnit then Push(dodges, { unit = plateUnit, t = now, mine = mine }, 12) end
+        if unit == "target" and mine then OnTargetDodge() end
+        -- an opening that started a moment ago: point the mark at this mob if it's the better match
+        if mine and plateUnit and now < opUntil and now - opStart <= PAIR_WINDOW then
+            local u = PickMark(opStart)
+            if u and u ~= markUnit then markUnit, markBase = u, nil end
         end
+        return
+    elseif event == "PLAYER_SWING" then
+        swingSeen = true
+        Push(myHits, GetTime(), 8)
+        return
+    elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+        if unit == "player" then Push(myHits, GetTime(), 8) end
         return
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
         -- off screen or dead: the game may hand that plate to another mob, so let go (the middle icon takes over)
         if unit == markUnit then markUnit, markBase = nil, nil; mark:Hide(); UpdateOp() end
+        for i = #dodges, 1, -1 do if dodges[i].unit == unit then table.remove(dodges, i) end end
         return
     elseif event == "SPELL_UPDATE_USABLE" or event == "ACTIONBAR_UPDATE_USABLE" or event == "UPDATE_SHAPESHIFT_FORM" then
         CheckUsable()
