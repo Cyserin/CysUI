@@ -749,6 +749,7 @@ end
 -- tooltip - in and out of combat. Same system EllesmereUI uses. We build the look (dark edge, cropped icon, small
 -- stack text); the game decides which aura goes where.
 --   spec = { groups = { { key = "debuffs", filter = "HARMFUL", max = 16 }, ... },
+--            (a group may add cand = candidate filters, sameLine = true to stay on the line before it)
 --            size = 20, gap = 2, lineWidth = 180, anchor = "TOPLEFT", growH = "RIGHT", growV = "DOWN",
 --            noClicks = true (nameplates: clicks go through to the plate) }
 -- Returns the container, or nil where the system isn't there.
@@ -874,10 +875,11 @@ function Compat.AuraContainer(parent, unit, spec)
     for i, g in ipairs(spec.groups or {}) do
         local okG, err = pcall(c.AddAuraGroup, c, g.key, g.filter, {
             maxFrameCount = g.max or 8,
+            candidateFilters = g.cand, -- e.g. { includeSpellIDs = { [id] = true } } (only true entries)
             sortMethod = g.sortMethod, sortDirection = g.sortDirection,
             initializeFrame = init,
             layout = { elementWidth = size, elementHeight = size, elementSpacing = gap, lineSpacing = spec.lineGap or gap,
-                       groupLineSpacing = (spec.lineGap or gap) + 2, forceNewLine = i > 1 },
+                       groupLineSpacing = (spec.lineGap or gap) + 2, forceNewLine = i > 1 and not g.sameLine },
         })
         if not okG then Compat.errors[#Compat.errors + 1] = "Aura container group " .. g.key .. ": " .. tostring(err) end
     end

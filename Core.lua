@@ -525,6 +525,7 @@ if CysChangelog then
               added = {
                   "Roll Tracker: item rounds. Drop an item on the window (or type /crt start and shift-click it) to call a roll for it; the winner line names the item. In a raid, a leader, assistant or master looter linking an item in raid chat starts a round on its own (own switch).",
                   "Roll Tracker: /crt history lists the last 10 winners, and the window shows the last winner while nobody is rolling.",
+                  "Nameplates: Sunder Armor, Thunder Clap and Demoralizing Shout from any Warrior show on their own line above your debuffs, so two Warriors don't overlap. Works in combat. On by default for Warriors (switch on the Nameplates page).",
               },
               improved = {
                   "Roll Tracker: new look. Each roll is its own row with a class-colored name and a bar for the roll, the winner is marked in gold, the item sits in a slot at the top (drop an item there), and a bar at the bottom fills as people answer and drains during the raid countdown.",

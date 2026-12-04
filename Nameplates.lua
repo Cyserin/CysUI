@@ -261,6 +261,20 @@ end
 --------------------------------------------------------------------------------
 local MAX_AURAS = 5
 
+-- Warrior debuffs from ANY caster (Sunder Armor, Thunder Clap, Demoralizing Shout), so two Warriors don't keep
+-- re-applying the same thing. One icon each, on their own line above your debuffs. The game fills these too, so
+-- they keep working in combat on Forever. Each rank has its own id. On by default for Warriors only.
+local WAR_DEBUFFS = {
+    { key = "war_sunder", ids = { 7386, 7405, 8380, 11596, 11597 } },              -- Sunder Armor
+    { key = "war_tclap",  ids = { 6343, 8198, 8204, 8205, 11580, 11581 } },        -- Thunder Clap
+    { key = "war_demo",   ids = { 1160, 6190, 11554, 11555, 11556 } },             -- Demoralizing Shout
+}
+local function WarDebuffsOn()
+    local db = DB()
+    if db.warDebuffs == nil then db.warDebuffs = (select(2, UnitClass("player")) == "WARRIOR") end
+    return db.warDebuffs
+end
+
 --------------------------------------------------------------------------------
 -- Cast bar
 --------------------------------------------------------------------------------
@@ -731,11 +745,26 @@ local function SilenceBlizzard(base)
     end
 end
 
+-- your debuffs first; with the Warrior row on, your own Sunder / Thunder Clap / Demo Shout move to that row
+function NP.AuraGroups()
+    local groups = { { key = "mine", filter = "HARMFUL|PLAYER", max = MAX_AURAS } }
+    if not WarDebuffsOn() then return groups end
+    local all = {}
+    for i, w in ipairs(WAR_DEBUFFS) do
+        local ids = {}
+        for _, id in ipairs(w.ids) do ids[id] = true; all[id] = true end
+        groups[#groups + 1] = { key = w.key, filter = "HARMFUL", max = 1, cand = { includeSpellIDs = ids },
+                                sameLine = i > 1 }
+    end
+    groups[1].cand = { excludeSpellIDs = all }
+    return groups
+end
+
 function NP.MakeAuraBox(p, unit)
     p.cysAuraBox = CysUICompat.AuraContainer(p, unit, {
         point = { "BOTTOMLEFT", p, "TOPLEFT", 0, 16 },
         anchor = "BOTTOMLEFT", growV = "UP", size = DB().debuffSize or 20, gap = 2, noClicks = true,
-        groups = { { key = "mine", filter = "HARMFUL|PLAYER", max = MAX_AURAS } },
+        groups = NP.AuraGroups(),
     }) or false
     p.cysAuraCap = nil
 end
@@ -1003,6 +1032,10 @@ CUI:RegisterPage("Nameplates", function(page)
     Check("Fade the other plates while you have a target", "fadeOthers")
     Check("Show the time left on casts", "castTime")
     Check("Show my debuffs on the mob", "myDebuffs")
+    WarDebuffsOn() -- sets the default (on for Warriors)
+    W.Checkbox(page, "Show Sunder Armor, Thunder Clap and Demo Shout from any Warrior", function() return db.warDebuffs end,
+        function(on) db.warDebuffs = on and true or false; NP.RebuildAuras() end):SetPoint("TOPLEFT", 4, y)
+    y = y - 26
     Check("Show a small cast bar", "castBar")
     if db.kickCast == nil then db.kickCast = true end
     Check("Color enemy casts by your interrupt (grey, green when ready)", "kickCast")
