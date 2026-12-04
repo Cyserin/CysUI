@@ -80,22 +80,6 @@ end
 
 local function Say(msg) print("|cFFFFD100[Cys's Roll Tracker]|r " .. msg) end
 
-local function FlatButton(parent, width, label)
-    local b = CreateFrame("Button", nil, parent)
-    b:SetSize(width, 22)
-    b.bg = Texture(b, "BACKGROUND", C.button)
-    b.bg:SetAllPoints()
-    b.edges = Border(b, C.line)
-    b.label = Text(b, 11, C.accent, "CENTER")
-    b.label:SetPoint("CENTER", 0, 0)
-    b.label:SetText(label)
-    b:SetScript("OnEnter", function(s) SetBorder(s.edges, C.accent) end)
-    b:SetScript("OnLeave", function(s) SetBorder(s.edges, C.line) end)
-    b:SetScript("OnMouseDown", function(s) s.label:SetPoint("CENTER", 0, -1) end)
-    b:SetScript("OnMouseUp", function(s) s.label:SetPoint("CENTER", 0, 0) end)
-    return b
-end
-
 --------------------------------------------------------------------------------
 -- Who may announce
 --------------------------------------------------------------------------------
@@ -258,24 +242,126 @@ end
 --------------------------------------------------------------------------------
 -- Display
 --------------------------------------------------------------------------------
+local ROW_W, ROW_H, BAR_W = 246, 22, 256
+local LIST_MIN, LIST_MAX = 44, 268 -- list area grows with the rolls, then scrolls
+local lastResp, lastNeed = 0, 1
+local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
+
+-- class color for a short name in your group (white when unknown or locked mid-fight)
+local classByName = {}
+local function ScanClasses()
+    wipe(classByName)
+    local Plain = (CysUICompat and CysUICompat.Plain) or function(v) return v end
+    local units = { "player" }
+    local n = GetNumGroupMembers and GetNumGroupMembers() or 0
+    if IsInRaid() then
+        for i = 1, n do units[#units + 1] = "raid" .. i end
+    else
+        for i = 1, max(n - 1, 0) do units[#units + 1] = "party" .. i end
+    end
+    for _, u in ipairs(units) do
+        local nm = Plain((UnitName(u)))
+        local _, cls = UnitClass(u)
+        cls = Plain(cls)
+        if type(nm) == "string" and type(cls) == "string" then classByName[ShortName(nm)] = cls end
+    end
+end
+
+local function ClassRGB(name)
+    local cls = classByName[name]
+    local c = cls and ((C_ClassColor and C_ClassColor.GetClassColor and C_ClassColor.GetClassColor(cls))
+        or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls]))
+    if c then return c.r, c.g, c.b end
+    return C.text[1], C.text[2], C.text[3]
+end
+
+-- quality color from an item link (old |cffRRGGBB or the newer quality codes)
+local function QualityRGB(link)
+    if type(link) == "string" then
+        local hex = link:match("|c[fF][fF](%x%x%x%x%x%x)")
+        if hex then
+            return tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255
+        end
+        local q = tonumber(link:match("|cnIQ(%d)"))
+        local c = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+        if c then return c.r, c.g, c.b end
+    end
+    return C.accent[1], C.accent[2], C.accent[3]
+end
+
+-- footer: responded bar, or the raid countdown draining in gold
 local function UpdateHint()
+    if not frame then return end
+    local bar = frame.progress
+    local w
     if windowEnd then
-        local left = max(0, ceil(windowEnd - GetTime()))
-        hint:SetText(GOLD .. format("Announcing in %ds", left) .. "|r")
-    elseif IsInRaid() and not CanAnnounce() then
+        local total = max(5, DB.raidWindow or 20)
+        local left = max(0, windowEnd - GetTime())
+        bar.fill:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.5)
+        w = (BAR_W - 2) * min(1, left / total)
+        bar.text:SetText(format("|cFFFFD100Announcing in %ds|r", ceil(left)))
+    else
+        bar.fill:SetColorTexture(0.31, 0.84, 0.42, 0.4)
+        w = (BAR_W - 2) * (lastNeed > 0 and min(1, lastResp / lastNeed) or 0)
+        bar.text:SetText(format("Responded  |cFFFFFFFF%d|r |cFF777777/|r %d", lastResp, lastNeed))
+    end
+    bar.fill:SetWidth(max(1, w))
+    bar.fill:SetShown(w >= 1)
+
+    if IsInRaid() and not CanAnnounce() then
         hint:SetText("|cFF777777Raid: the leader, assistants and master looter announce.|r")
     elseif DB.history and DB.history[1] and not next(rolls) then
         local h = DB.history[1]
-        hint:SetText(format("|cFF777777Last:|r %s |cFF777777(%d)|r%s", h.name, h.roll, h.item and (" " .. h.item) or ""))
+        hint:SetText(format("|cFF777777Last winner:|r %s |cFF777777(%d)|r%s", h.name, h.roll, h.item and ("  " .. h.item) or ""))
     else
         hint:SetText("")
     end
+end
+
+local function ShowItem()
+    if not itemRow then return end
+    if roundItem then
+        itemRow.icon:SetTexture(ItemIcon(roundItem) or QUESTION)
+        itemRow.icon:Show()
+        itemRow.plus:Hide()
+        SetBorder(itemRow.iconEdges, { QualityRGB(roundItem) })
+        itemRow.text:SetText(roundItem)
+        itemRow.sub:SetText(tieOnly and "|cFFFFD100Tie re-roll|r" or "Rolling now  -  /roll or type pass")
+    else
+        itemRow.icon:Hide()
+        itemRow.plus:Show()
+        SetBorder(itemRow.iconEdges, C.line)
+        itemRow.text:SetText("|cFF9A9A9ANo item|r")
+        itemRow.sub:SetText("Drop an item here to call a roll")
+    end
+end
+
+local function NewRow(i)
+    local r = CreateFrame("Frame", nil, frame.content)
+    r:SetSize(ROW_W, ROW_H)
+    local base = Texture(r, "BACKGROUND", C.dark, 0.55)
+    base:SetAllPoints()
+    r.bar = r:CreateTexture(nil, "BORDER")
+    r.bar:SetPoint("TOPLEFT"); r.bar:SetPoint("BOTTOMLEFT")
+    r.mark = Texture(r, "ARTWORK", C.accent)
+    r.mark:SetPoint("TOPLEFT"); r.mark:SetPoint("BOTTOMLEFT"); r.mark:SetWidth(2)
+    r.rank = Text(r, 11, C.dim, "CENTER")
+    r.rank:SetPoint("LEFT", 4, 0); r.rank:SetWidth(14)
+    r.name = Text(r, 12, C.text)
+    r.name:SetPoint("LEFT", 22, 0)
+    r.note = Text(r, 10, C.dim)
+    r.note:SetPoint("LEFT", r.name, "RIGHT", 6, 0)
+    r.roll = Text(r, 14, C.text, "RIGHT")
+    r.roll:SetPoint("RIGHT", -8, 0)
+    frame.rows[i] = r
+    return r
 end
 
 local Announce -- forward declaration
 
 local function Refresh()
     if not frame then return end
+    ScanClasses()
 
     local list = {}
     for name, roll in pairs(rolls) do list[#list + 1] = { name = name, roll = roll } end
@@ -284,46 +370,74 @@ local function Refresh()
         return a.name < b.name
     end)
 
-    local lines = {}
+    -- section title: count, or who is in a tie re-roll
     if tieOnly then
         local t = {}
         for n in pairs(tieOnly) do t[#t + 1] = n end
         sort(t)
-        lines[#lines + 1] = GOLD .. "TIE RE-ROLL:|r " .. table.concat(t, ", ")
-        lines[#lines + 1] = ""
+        frame.section:SetText(GOLD .. "TIE RE-ROLL|r  |cFFE0E0E0" .. table.concat(t, ", ") .. "|r")
+    else
+        frame.section:SetText(GOLD .. "ROLLS|r")
     end
-    lines[#lines + 1] = GOLD .. "ROLLS|r"
-    if #list == 0 then lines[#lines + 1] = "|cFF666666(no rolls yet)|r" end
+    frame.count:SetText(#list > 0 and tostring(#list) or "")
+
     local top = list[1] and list[1].roll
-    for _, e in ipairs(list) do
-        local color = (e.roll == top) and "|cFFFFD100" or "|cFFE0E0E0"
-        local extra = rerolls[e.name] and format("  |cFF666666(re-roll %d not counted)|r", rerolls[e.name]) or ""
-        lines[#lines + 1] = format("|cFF4FD66B%3d|r  %s%s|r%s", e.roll, color, e.name, extra)
+    local y = 0
+    for i, e in ipairs(list) do
+        local r = frame.rows[i] or NewRow(i)
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", 0, -y)
+        y = y + ROW_H + 2
+        local cr, cg, cb = ClassRGB(e.name)
+        local win = e.roll == top
+        r.bar:SetWidth(max(2, ROW_W * e.roll / 100))
+        if win then
+            r.bar:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.2)
+            r.mark:Show()
+            r.roll:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+        else
+            r.bar:SetColorTexture(cr, cg, cb, 0.13)
+            r.mark:Hide()
+            r.roll:SetTextColor(C.text[1], C.text[2], C.text[3])
+        end
+        r.rank:SetText(i)
+        r.name:SetText(e.name)
+        r.name:SetTextColor(cr, cg, cb)
+        r.note:SetText(rerolls[e.name] and format("re-roll %d", rerolls[e.name]) or "")
+        r.roll:SetText(e.roll)
+        r:Show()
     end
+    for i = #list + 1, #frame.rows do frame.rows[i]:Hide() end
+    frame.empty:SetShown(#list == 0)
+    if #list == 0 then y = 30 end
+
+    -- passes and wrong-range rolls under the list
+    local passed = {}
+    for name in pairs(passes) do passed[#passed + 1] = name end
+    sort(passed)
+    local extra = {}
+    if #passed > 0 then extra[#extra + 1] = "|cFF9A9A9APassed:|r |cFF777777" .. table.concat(passed, ", ") .. "|r" end
     if next(ignored) then
         local ig = {}
         for name, txt in pairs(ignored) do ig[#ig + 1] = name .. " " .. txt end
         sort(ig)
-        lines[#lines + 1] = "|cFF666666Not 1-100, not counted: " .. table.concat(ig, ", ") .. "|r"
+        extra[#extra + 1] = "|cFF9A9A9ANot 1-100 (not counted):|r |cFF777777" .. table.concat(ig, ", ") .. "|r"
     end
-
-    lines[#lines + 1] = ""
-    lines[#lines + 1] = GOLD .. "PASSED|r"
-    local passed = {}
-    for name in pairs(passes) do passed[#passed + 1] = name end
-    sort(passed)
-    if #passed == 0 then lines[#lines + 1] = "|cFF666666(no passes)|r" end
-    for _, name in ipairs(passed) do lines[#lines + 1] = "|cFF888888" .. name .. "|r" end
-
-    body:SetText(table.concat(lines, "\n"))
-    frame.content:SetHeight(max(body:GetStringHeight(), 1))
+    frame.extra:ClearAllPoints()
+    frame.extra:SetPoint("TOPLEFT", 2, -(y + 4))
+    frame.extra:SetText(table.concat(extra, "\n"))
+    local contentH = max(y + 8 + (#extra > 0 and frame.extra:GetStringHeight() or 0), 1)
+    frame.content:SetHeight(contentH)
+    -- window fits the list: short when empty, taller as rolls come in (scrolls past LIST_MAX)
+    frame:SetHeight(110 + min(LIST_MAX, max(LIST_MIN, contentH)) + 92)
 
     local responded = #list + #passed
     local need = tieOnly and Count(tieOnly) or GroupSize()
-    status:SetText(format("|cFFB8860BResponded:|r |cFF4FD66B%d|r / %d", responded, need))
+    lastResp, lastNeed = responded, need
     local ok = CanAnnounce()
-    btnAnnounce:SetAlpha(ok and 1 or 0.4)
-    btnRules:SetAlpha(ok and 1 or 0.4)
+    btnAnnounce:SetActive(ok)
+    btnRules:SetActive(ok)
+    ShowItem()
     UpdateHint()
 
     -- everyone answered: no need to wait for the timer
@@ -369,19 +483,6 @@ local function StartWindow()
             Announce(true)
         end
     end)
-end
-
-local function ShowItem()
-    if not itemRow then return end
-    if roundItem then
-        itemRow.icon:SetTexture(ItemIcon(roundItem) or "Interface\\Icons\\INV_Misc_QuestionMark")
-        itemRow.text:SetText(roundItem)
-        itemRow:Show()
-        frame.scroll:SetPoint("TOPLEFT", 12, -64)
-    else
-        itemRow:Hide()
-        frame.scroll:SetPoint("TOPLEFT", 12, -36)
-    end
 end
 
 -- keepItem: a tie re-roll is still for the same item
@@ -616,9 +717,11 @@ end
 -- Window
 --------------------------------------------------------------------------------
 local function CreateFrames()
+    local W = CysUI.W
     local f = CreateFrame("Frame", "CysRollTrackerFrame", UIParent)
     frame = f
-    f:SetSize(260, 320)
+    f.rows = {}
+    f:SetSize(280, 250)
     f:SetFrameStrata("HIGH")
     f:SetClampedToScreen(true)
     f:SetMovable(true)
@@ -636,10 +739,11 @@ local function CreateFrames()
     Texture(f, "BACKGROUND", C.bg, 0.96):SetAllPoints()
     Border(f, C.gold)
 
+    -- header: dice, title, guide, close
     local header = CreateFrame("Frame", nil, f)
     header:SetPoint("TOPLEFT", 1, -1)
     header:SetPoint("TOPRIGHT", -1, -1)
-    header:SetHeight(26)
+    header:SetHeight(28)
     Texture(header, "BACKGROUND", C.header):SetAllPoints()
     local hline = Texture(header, "BORDER", C.gold)
     hline:SetPoint("BOTTOMLEFT"); hline:SetPoint("BOTTOMRIGHT"); hline:SetHeight(1)
@@ -661,70 +765,94 @@ local function CreateFrames()
         if point then DB.pos = { point, relPoint, x, y } end
     end)
 
-    local title = Text(header, 12, C.accent)
-    title:SetPoint("LEFT", 10, 0)
+    local dice = header:CreateTexture(nil, "ARTWORK")
+    dice:SetSize(16, 16)
+    dice:SetPoint("LEFT", 9, 0)
+    dice:SetTexture("Interface\\Icons\\INV_Misc_Dice_02")
+    dice:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local title = Text(header, 13, C.accent)
+    title:SetPoint("LEFT", dice, "RIGHT", 7, 0)
     title:SetText("Cys's Roll Tracker")
 
     local close = CreateFrame("Button", nil, header)
     close:SetSize(22, 22)
     close:SetPoint("RIGHT", -4, 0)
-    close.text = CysUI.W.CloseGlyph(close, { 1, 1, 1 })
+    close.text = W.CloseGlyph(close, { 1, 1, 1 })
     close:SetScript("OnEnter", function(s) s.text:SetTextColor(1, 0.3, 0.3) end)
     close:SetScript("OnLeave", function(s) s.text:SetTextColor(1, 1, 1) end)
     close:SetScript("OnClick", function() manualOpen = false; f:Hide() end)
 
-    local gear = CreateFrame("Button", nil, header)
-    gear:SetSize(16, 16)
-    gear:SetPoint("RIGHT", close, "LEFT", -4, 0)
-    local gearTex = gear:CreateTexture(nil, "ARTWORK")
-    gearTex:SetAllPoints()
-    gearTex:SetTexture("Interface\\Icons\\Trade_Engineering")
-    gearTex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    gearTex:SetVertexColor(0.8, 0.8, 0.8)
-    gear:SetScript("OnEnter", function(s)
-        gearTex:SetVertexColor(1, 1, 1)
+    local guideBtn = CreateFrame("Button", nil, header)
+    guideBtn:SetSize(20, 20)
+    guideBtn:SetPoint("RIGHT", close, "LEFT", -2, 0)
+    guideBtn.text = Text(guideBtn, 13, C.dim, "CENTER")
+    guideBtn.text:SetPoint("CENTER", 0, 0)
+    guideBtn.text:SetText("?")
+    guideBtn:SetScript("OnEnter", function(s)
+        s.text:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
         GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
         GameTooltip:SetText("Guide & Commands")
         GameTooltip:Show()
     end)
-    gear:SetScript("OnLeave", function()
-        gearTex:SetVertexColor(0.8, 0.8, 0.8)
+    guideBtn:SetScript("OnLeave", function(s)
+        s.text:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
         GameTooltip:Hide()
     end)
-    gear:SetScript("OnClick", ToggleGuide)
+    guideBtn:SetScript("OnClick", ToggleGuide)
 
-    -- list (mouse-wheel scrolling with a thin thumb)
-    -- item the round is for (hidden when none)
+    -- item slot: the item being rolled for, or a drop target
     itemRow = CreateFrame("Button", nil, f)
-    itemRow:SetPoint("TOPLEFT", 10, -32)
-    itemRow:SetPoint("TOPRIGHT", -10, -32)
-    itemRow:SetHeight(26)
-    Texture(itemRow, "BACKGROUND", C.dark, 0.8):SetAllPoints()
+    itemRow:SetPoint("TOPLEFT", 10, -38)
+    itemRow:SetPoint("TOPRIGHT", -10, -38)
+    itemRow:SetHeight(42)
+    Texture(itemRow, "BACKGROUND", C.dark, 0.85):SetAllPoints()
     itemRow.edges = Border(itemRow, C.line)
-    itemRow.icon = itemRow:CreateTexture(nil, "ARTWORK")
-    itemRow.icon:SetSize(20, 20)
-    itemRow.icon:SetPoint("LEFT", 3, 0)
+    local iconBox = CreateFrame("Frame", nil, itemRow)
+    iconBox:SetSize(32, 32)
+    iconBox:SetPoint("LEFT", 5, 0)
+    Texture(iconBox, "BACKGROUND", C.bg):SetAllPoints()
+    itemRow.iconEdges = Border(iconBox, C.line)
+    itemRow.icon = iconBox:CreateTexture(nil, "ARTWORK")
+    itemRow.icon:SetPoint("TOPLEFT", 1, -1); itemRow.icon:SetPoint("BOTTOMRIGHT", -1, 1)
     itemRow.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    itemRow.text = Text(itemRow, 11, C.text)
-    itemRow.text:SetPoint("LEFT", itemRow.icon, "RIGHT", 6, 0)
-    itemRow.text:SetPoint("RIGHT", -4, 0)
+    itemRow.plus = Text(iconBox, 18, C.dim, "CENTER")
+    itemRow.plus:SetPoint("CENTER", 0, 1)
+    itemRow.plus:SetText("+")
+    itemRow.text = Text(itemRow, 13, C.text)
+    itemRow.text:SetPoint("TOPLEFT", iconBox, "TOPRIGHT", 8, -2)
+    itemRow.text:SetPoint("RIGHT", -6, 0)
     itemRow.text:SetWordWrap(false)
+    itemRow.sub = Text(itemRow, 11, C.dim)
+    itemRow.sub:SetPoint("BOTTOMLEFT", iconBox, "BOTTOMRIGHT", 8, 2)
+    itemRow.sub:SetPoint("RIGHT", -6, 0)
+    itemRow.sub:SetWordWrap(false)
     itemRow:SetScript("OnEnter", function(s)
+        SetBorder(s.edges, C.accent)
         if not roundItem then return end
         GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
         GameTooltip:SetHyperlink(roundItem)
         GameTooltip:Show()
     end)
-    itemRow:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    itemRow:Hide()
+    itemRow:SetScript("OnLeave", function(s) SetBorder(s.edges, C.line); GameTooltip:Hide() end)
 
+    -- section title + rule
+    f.section = Text(f, 11, C.accent)
+    f.section:SetPoint("TOPLEFT", 12, -90)
+    f.section:SetPoint("RIGHT", -40, 0)
+    f.section:SetWordWrap(false)
+    f.count = Text(f, 11, C.dim, "RIGHT")
+    f.count:SetPoint("TOPRIGHT", -14, -90)
+    local rule = Texture(f, "BORDER", C.line)
+    rule:SetPoint("TOPLEFT", 12, -104); rule:SetPoint("TOPRIGHT", -12, -104); rule:SetHeight(1)
+
+    -- list (mouse-wheel scrolling with a thin thumb)
     local scroll = CreateFrame("ScrollFrame", nil, f)
     f.scroll = scroll
-    scroll:SetPoint("TOPLEFT", 12, -36)
-    scroll:SetPoint("BOTTOMRIGHT", -22, 74)
+    scroll:SetPoint("TOPLEFT", 12, -110)
+    scroll:SetPoint("BOTTOMRIGHT", -22, 92)
     scroll:EnableMouseWheel(true)
     f.content = CreateFrame("Frame", nil, scroll)
-    f.content:SetSize(226, 1)
+    f.content:SetSize(ROW_W, 1)
     scroll:SetScrollChild(f.content)
 
     local thumb = Texture(f, "ARTWORK", C.gold, 0.5)
@@ -746,29 +874,46 @@ local function CreateFrames()
     scroll:SetScript("OnVerticalScroll", UpdateThumb)
     scroll:SetScript("OnScrollRangeChanged", UpdateThumb)
 
-    body = Text(f.content, 11, C.text)
-    body:SetPoint("TOPLEFT", 0, 0)
-    body:SetWidth(226)
-    body:SetJustifyV("TOP")
-    body:SetSpacing(2)
+    f.empty = Text(f.content, 12, C.dim, "CENTER")
+    f.empty:SetPoint("TOP", 0, -8)
+    f.empty:SetWidth(ROW_W)
+    f.empty:SetText("No rolls yet  -  type /roll or pass")
+    f.extra = Text(f.content, 11, C.text)
+    f.extra:SetWidth(ROW_W - 4)
+    f.extra:SetJustifyV("TOP")
+    f.extra:SetSpacing(2)
+    body = f.extra -- kept for older code paths
 
-    status = Text(f, 11, C.text)
-    status:SetPoint("BOTTOMLEFT", 12, 54)
-    hint = Text(f, 10, C.dim)
-    hint:SetPoint("BOTTOMLEFT", 12, 40)
-    hint:SetWidth(236)
+    -- footer: responded / countdown bar, last winner, buttons
+    local bar = CreateFrame("Frame", nil, f)
+    f.progress = bar
+    bar:SetSize(BAR_W, 18)
+    bar:SetPoint("BOTTOMLEFT", 12, 64)
+    Texture(bar, "BACKGROUND", C.dark, 0.9):SetAllPoints()
+    Border(bar, C.line)
+    bar.fill = bar:CreateTexture(nil, "BORDER")
+    bar.fill:SetPoint("TOPLEFT", 1, -1); bar.fill:SetPoint("BOTTOMLEFT", 1, 1)
+    bar.fill:SetWidth(1)
+    bar.text = Text(bar, 11, C.text, "CENTER")
+    bar.text:SetPoint("CENTER", 0, 0)
+    status = bar.text
 
-    local btnClear = FlatButton(f, 50, "Clear")
+    hint = Text(f, 11, C.dim)
+    hint:SetPoint("BOTTOMLEFT", 12, 46)
+    hint:SetWidth(256)
+    hint:SetWordWrap(false)
+
+    local btnClear = W.Button(f, 62, 24, "Clear")
     btnClear:SetPoint("BOTTOMLEFT", 12, 12)
     btnClear:SetScript("OnClick", function() ResetData() end)
-    btnRules = FlatButton(f, 50, "Rules")
+    btnRules = W.Button(f, 62, 24, "Rules")
     btnRules:SetPoint("LEFT", btnClear, "RIGHT", 5, 0)
     btnRules:SetScript("OnClick", AnnounceRules)
-    btnAnnounce = FlatButton(f, 112, "Announce Winner")
+    btnAnnounce = W.Button(f, 122, 24, "Announce Winner", true)
     btnAnnounce:SetPoint("BOTTOMRIGHT", -12, 12)
     btnAnnounce:SetScript("OnClick", function() Announce(false) end)
 
-    -- drop an item from your bags on the window to call a roll for it
+    -- drop an item from your bags on the window or the slot to call a roll for it
     local function TakeCursorItem()
         local kind, _, link = GetCursorInfo()
         if kind ~= "item" or not link then return end
@@ -777,6 +922,9 @@ local function CreateFrames()
     end
     f:SetScript("OnReceiveDrag", TakeCursorItem)
     f:SetScript("OnMouseUp", TakeCursorItem)
+    itemRow:SetScript("OnReceiveDrag", TakeCursorItem)
+    itemRow:SetScript("OnClick", TakeCursorItem)
+    ShowItem()
 
     for _, e in ipairs(CHAT_EVENTS) do SafeRegister(f, e) end
     SafeRegister(f, "CHAT_MSG_SYSTEM")

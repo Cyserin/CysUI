@@ -527,6 +527,7 @@ if CysChangelog then
                   "Roll Tracker: /crt history lists the last 10 winners, and the window shows the last winner while nobody is rolling.",
               },
               improved = {
+                  "Roll Tracker: new look. Each roll is its own row with a class-colored name and a bar for the roll, the winner is marked in gold, the item sits in a slot at the top (drop an item there), and a bar at the bottom fills as people answer and drains during the raid countdown.",
                   "Roll Tracker: only your first roll counts (re-rolls show but don't count), only 1-100 rolls count, and a tie re-rolls among the tied players only.",
                   "Roll Tracker: offline group members no longer hold up the everyone-answered announcement.",
                   "Roll Tracker: choose raid chat or raid warning for calling item rolls (dropdown on the Roll Tracker page).",
