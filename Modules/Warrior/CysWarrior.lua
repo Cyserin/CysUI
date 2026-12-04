@@ -367,20 +367,39 @@ local lastHiddenCombo, lastTargetDodge = -math.huge, -math.huge
 local wasUsable = false
 local UpdateOp
 
-local function OpenWindow()
+local lastOpen -- what the last opening saw, for /cui overpower
+local function MobLabel(u)
+    if not u then return "none" end
+    local ok, n = pcall(UnitName, u)
+    local name = ok and type(n) == "string" and not (CysUICompat.Secret and CysUICompat.Secret(n)) and n or "name locked"
+    local okT, isT = pcall(UnitIsUnit, u, "target")
+    local tgt = okT and isT == true
+    return name .. (tgt and " (your target)" or " (not your target)")
+end
+local function NoteMark(why)
+    if lastOpen then lastOpen.mark = MobLabel(markUnit); lastOpen.moved = why or lastOpen.moved end
+end
+
+local function OpenWindow(src)
     local now = GetTime()
     if now >= opUntil then opSounded = false end -- a fresh opening, not one being extended
     opStart, opUntil = now, now + OP_WINDOW
     icon.swipe:SetCooldown(opStart, OP_WINDOW)
     markUnit = PickMark(now) or markUnit
     markBase = nil
+    local mine, others = 0, 0
+    for _, d in ipairs(dodges) do
+        if math.abs(d.t - now) <= PAIR_WINDOW then if d.mine then mine = mine + 1 else others = others + 1 end end
+    end
+    lastOpen = { t = now, src = src or "combo point", mine = mine, others = others }
+    NoteMark()
     -- the dodge report can arrive a moment after the opening itself (Cleave / Whirlwind hit several mobs):
     -- look again shortly, so the mark moves to the mob that really dodged
     local this = opStart
     C_Timer.After(0.25, function()
         if opStart ~= this or GetTime() >= opUntil then return end
         local u = PickMark(this)
-        if u and u ~= markUnit then markUnit, markBase = u, nil; UpdateOp() end
+        if u and u ~= markUnit then markUnit, markBase = u, nil; NoteMark("moved on the second look"); UpdateOp() end
     end)
     mark.swipe:SetCooldown(opStart, OP_WINDOW)
     UpdateOp()
@@ -403,19 +422,19 @@ local function OnCombo()
     -- hidden number: pair the change with a dodge reported around the same moment
     combo = 0
     lastHiddenCombo = GetTime()
-    if GetTime() - lastTargetDodge <= 1 then OpenWindow() end
+    if GetTime() - lastTargetDodge <= 1 then OpenWindow("hidden point + target dodge") end
 end
 
 local function OnTargetDodge()
     lastTargetDodge = GetTime()
     targetDodgeAt = lastTargetDodge
-    if ReadCombo() == nil and GetTime() - lastHiddenCombo <= 1 then OpenWindow() end
+    if ReadCombo() == nil and GetTime() - lastHiddenCombo <= 1 then OpenWindow("target dodge + hidden point") end
 end
 
 -- backup: Overpower turned usable in Battle Stance while we didn't know of an opening
 local function CheckUsable()
     local usable = Stance() == "battle" and OpUsable(KnownAny(OP_RANKS))
-    if usable and not wasUsable and GetTime() >= opUntil and ReadCombo() ~= 0 then OpenWindow() end
+    if usable and not wasUsable and GetTime() >= opUntil and ReadCombo() ~= 0 then OpenWindow("Overpower turned usable") end
     wasUsable = usable
 end
 
@@ -490,7 +509,7 @@ opEv:SetScript("OnEvent", function(_, event, unit, arg2)
         -- an opening that started a moment ago: point the mark at this mob if it's the better match
         if mine and plateUnit and now < opUntil and now - opStart <= PAIR_WINDOW then
             local u = PickMark(opStart)
-            if u and u ~= markUnit then markUnit, markBase = u, nil end
+            if u and u ~= markUnit then markUnit, markBase = u, nil; NoteMark("moved when the dodge came in") end
         end
         return
     elseif event == "PLAYER_SWING" then
@@ -514,7 +533,7 @@ opEv:SetScript("OnEvent", function(_, event, unit, arg2)
 end)
 
 CUI.OverpowerRefresh = function() ApplyOpSize(); ApplyMarkSize(); UpdateOp() end
-CUI.OverpowerTest = function() OpenWindow() end
+CUI.OverpowerTest = function() OpenWindow("test") end
 
 -- /cui overpower: what the alert can see right now
 CUI.OverpowerProbe = function()
@@ -526,6 +545,13 @@ CUI.OverpowerProbe = function()
         .. ", usable: " .. YN(OpUsable(id)) .. ", on cooldown: " .. YN(OpOnCooldown(id))
         .. ", opening: " .. (GetTime() < opUntil and string.format("%.1fs left", opUntil - GetTime()) or "none")
         .. ", alert showing: " .. YN(op:IsShown()))
+    if not lastOpen then
+        CUI:Print("Last opening: none since login or /reload.")
+        return
+    end
+    CUI:Print(string.format("Last opening: %.0fs ago, started by: %s, marked: %s%s. Dodges at that moment - yours: %d, other players': %d. Your swings reported by the game: %s.",
+        GetTime() - lastOpen.t, lastOpen.src, lastOpen.mark or "none",
+        lastOpen.moved and (" (" .. lastOpen.moved .. ")") or "", lastOpen.mine, lastOpen.others, YN(swingSeen)))
 end
 
     end,

@@ -40,8 +40,14 @@ local W = CUI.W
 
 CysUIDB.gameText = CysUIDB.gameText or {}
 local db = CysUIDB.gameText
-local DEFAULTS = { font = true, scale = 80, spreadPct = 0, damage = true, misses = true, pets = true, dots = true, heals = true }
+local DEFAULTS = { font = true, scale = 80, spreadPct = 0, damage = false, misses = false, pets = false, dots = false, heals = false }
 for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
+-- 4 Dec: numbers live on the player and target frames only (Frame Combat Text), so the game's floating numbers
+-- over mobs / nameplates start off. Done once; ticking them back on below still works.
+if not db.worldOffV then
+    db.damage, db.misses, db.pets, db.dots, db.heals = false, false, false, false, false
+    db.worldOffV = 1
+end
 db.spread = nil -- old on/off switch: full spread threw crits all around the mob, so everyone starts back at 0
 db.backup = db.backup or {} -- the game's own values, from before we changed anything
 

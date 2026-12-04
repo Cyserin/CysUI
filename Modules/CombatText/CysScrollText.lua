@@ -33,6 +33,7 @@ local DEFAULTS = { size = 16, speed = "normal", icons = true, merge = true, heal
     incoming = true, outgoing = true, outAnchor = "target", outSize = 18, groupMode = "matched", hideGame = false }
 for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
 if not db.outAnchorV then db.outAnchor = "target"; db.outAnchorV = 2 end -- 0.58.51: above the target frame by default
+if db.outAnchor == "plate" then db.outAnchor = "target" end -- 4 Dec: no numbers on nameplates
 
 local MAX_LINES = 8
 local LIFE = { fast = 1.0, normal = 1.5, slow = 2.2 } -- seconds a line lives
@@ -611,8 +612,7 @@ CUI:RegisterPage("Scrolling Combat Text", function(page)
     W.Header(page, "Your hits on enemies", width):SetPoint("TOPLEFT", 0, y); y = y - 26
     Check("Show your hits over the enemy", "outgoing", function() pcall(KeepLog) end)
     Label("Position")
-    W.Dropdown(page, 230, { { "target", "above the target frame" }, { "plate", "over the enemy's nameplate" },
-        { "fixed", "its own spot (layout mode)" } },
+    W.Dropdown(page, 230, { { "target", "above the target frame" }, { "fixed", "its own spot (layout mode)" } },
         function() return db.outAnchor end, function(v) db.outAnchor = v; PlaceOut() end):SetPoint("TOPLEFT", 120, y)
     y = y - 32
     Label("In a group")
