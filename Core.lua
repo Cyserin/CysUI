@@ -528,6 +528,10 @@ if CysChangelog then
               },
               improved = {
                   "Unit Frames: the pinned stance icon now sits just left of the player frame, as tall as the frame, instead of above its top-right corner.",
+                  "Click-Casting: bindings are listed in order by mouse button (Left, Right, Middle, 4, 5), then plain, Shift, Ctrl, Alt.",
+              },
+              fixed = {
+                  "Click-Casting: you can now pick any rank you know for a spell (a Rank dropdown on each spell row), not just rank 1 or your highest. Older \"this exact rank\" bindings keep their rank.",
               },
             },
             { version = "0.58.50", date = "2026-12-03",

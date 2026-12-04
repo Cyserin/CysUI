@@ -27,6 +27,15 @@ local function DB()
         CysUICharDB.clickcast = db
     end
     db.binds = db.binds or {}
+    -- older saves: "this exact rank" (max = false) becomes the rank number it stood for
+    for _, b in ipairs(db.binds) do
+        if b.kind == "spell" and b.max == false and b.rank == nil and b.id then
+            local s = C_Spell and C_Spell.GetSpellSubtext and C_Spell.GetSpellSubtext(b.id)
+            if (not s or s == "") and GetSpellSubtext then s = GetSpellSubtext(b.id) end
+            b.rank = tonumber((s or ""):match("(%d+)"))
+        end
+        b.max = nil
+    end
     -- the game's two built-in clicks, as fixed rows at the top: give them another click to free left / right
     if not db.defaults then
         db.defaults = true
@@ -76,6 +85,40 @@ local function SpellIcon(id)
     return (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)) or (GetSpellTexture and GetSpellTexture(id))
 end
 
+-- "Rank %d" in the game's own language
+local RANK_FMT = (type(_G.RANK) == "string" and _G.RANK ~= "" and _G.RANK or "Rank") .. " %d"
+
+-- the highest rank of a spell you know (0 = the spell has no ranks), read from the spellbook
+local function TopRank(b)
+    local name = b.name or SpellName(b.id)
+    local top = 0
+    if name and C_SpellBook and C_SpellBook.GetNumSpellBookSkillLines and Enum and Enum.SpellBookSpellBank then
+        local bank = Enum.SpellBookSpellBank.Player
+        local SPELL = Enum.SpellBookItemType and Enum.SpellBookItemType.Spell
+        for s = 1, C_SpellBook.GetNumSpellBookSkillLines() do
+            local line = C_SpellBook.GetSpellBookSkillLineInfo(s)
+            if line then
+                for i = line.itemIndexOffset + 1, line.itemIndexOffset + line.numSpellBookItems do
+                    local ok, info = pcall(C_SpellBook.GetSpellBookItemInfo, i, bank)
+                    if ok and info and info.name == name and (not SPELL or info.itemType == SPELL) then
+                        local r = tonumber((info.subName or ""):match("(%d+)")) or 0
+                        if r > top then top = r end
+                    end
+                end
+            end
+        end
+    end
+    if top == 0 and b.id then top = tonumber((SpellRank(b.id) or ""):match("(%d+)")) or 0 end
+    return top
+end
+
+-- what the game is told to cast: "Healing Wave" (highest rank) or "Healing Wave(Rank 3)"
+local function CastName(b)
+    local spell = b.name or SpellName(b.id)
+    if spell and b.rank then spell = spell .. "(" .. RANK_FMT:format(b.rank) .. ")" end
+    return spell
+end
+
 --------------------------------------------------------------------------------
 -- Writing the bindings into the frames
 --------------------------------------------------------------------------------
@@ -112,16 +155,12 @@ local function AttrsFor(b, out)
     if resLines then
         -- a left-click heal with Click to Res on: a dead friend gets your res instead (a heal can't land on
         -- them anyway), anyone alive gets the heal. The game checks "dead" at the moment you click.
-        local spell = b.name or SpellName(b.id)
-        if b.max == false then
-            local rank = SpellRank(b.id)
-            if rank then spell = spell .. "(" .. rank .. ")" end
-        end
         out[b.mods .. "type" .. key] = "macro"
-        out[b.mods .. "macrotext" .. key] = resLines .. "/cast [@mouseover] " .. spell
+        out[b.mods .. "macrotext" .. key] = resLines .. "/cast [@mouseover] " .. (CastName(b) or "")
     elseif b.kind == "spell" and b.id then
+        -- by name, never by spell ID: an ID can point at rank 1 whatever rank you picked
         out[b.mods .. "type" .. key] = "spell"
-        out[b.mods .. "spell" .. key] = (b.max ~= false and b.name) or b.id
+        out[b.mods .. "spell" .. key] = CastName(b) or b.id
     elseif b.kind == "macro" and b.macro then
         out[b.mods .. "type" .. key] = "macro"
         out[b.mods .. "macro" .. key] = b.macro
@@ -195,7 +234,7 @@ function CC.Enable()
         if event == "PLAYER_REGEN_ENABLED" then
             if pending then CC.Apply() end
         elseif event == "SPELLS_CHANGED" then
-            -- names stay the same across ranks, so only a fresh look at "highest rank" spells is needed
+            -- a new rank learned: the rank lists and "highest rank" casts pick it up
             if not InCombatLockdown() then CC.Apply() else pending = true end
         else
             CC.Apply()
@@ -221,7 +260,7 @@ local ROW_H = 34
 
 local function NewBind(kind)
     local db = DB()
-    local b = { kind = kind, mods = "", max = true }
+    local b = { kind = kind, mods = "" }
     db.binds[#db.binds + 1] = b
     return b
 end
@@ -303,16 +342,33 @@ local function BuildEditor(page, width, compact)
         r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         r.name = W.Text(r, 11, T.text)
         r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 8, -1)
-        r.name:SetWidth(140)
+        r.name:SetWidth(120)
         r.name:SetWordWrap(false)
         r.sub = W.Text(r, 9, T.dim)
         r.sub:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 8, 1)
-        r.sub:SetWidth(140)
+        r.sub:SetWidth(120)
         r.sub:SetWordWrap(false)
 
+        -- spells: which rank to cast (Highest, or any rank you know)
+        r.rankDD = W.Dropdown(r, 110, function()
+            local b = r.bind
+            local opts = { { 0, "Highest rank" } }
+            if b and b.kind == "spell" then
+                local top = math.max(TopRank(b), b.rank or 0)
+                for n = 1, top do opts[#opts + 1] = { n, RANK_FMT:format(n) } end
+            end
+            return opts
+        end, function() return r.bind and r.bind.rank or 0 end, function(v)
+            local b = r.bind
+            if not b then return end
+            b.rank = (v and v > 0) and v or nil
+            Rebuild(); CC.Apply()
+        end)
+        r.rankDD:SetPoint("LEFT", 164, 0)
+
         -- the binding: click this button with the mouse button and keys you want
-        r.combo = W.Button(r, 200, 24, "", true)
-        r.combo:SetPoint("LEFT", 186, 0)
+        r.combo = W.Button(r, 170, 24, "", true)
+        r.combo:SetPoint("LEFT", 280, 0)
         r.combo:RegisterForClicks("AnyUp")
         r.combo:SetScript("OnClick", function(self, mouse)
             local b = self:GetParent().bind
@@ -337,23 +393,18 @@ local function BuildEditor(page, width, compact)
             Rebuild(); CC.Apply()
         end)
 
-        -- spells: click the name area to switch between highest rank and the rank you dropped
-        r.rank = CreateFrame("Button", nil, r)
+        -- hovering the icon / name explains the row
+        r.rank = CreateFrame("Frame", nil, r)
         r.rank:SetPoint("TOPLEFT", r.icon, "TOPLEFT")
         r.rank:SetPoint("BOTTOMRIGHT", r.sub, "BOTTOMRIGHT")
-        r.rank:SetScript("OnClick", function(self)
-            local b = self:GetParent().bind
-            if b.kind ~= "spell" then return end
-            b.max = (b.max == false)
-            Rebuild(); CC.Apply()
-        end)
+        r.rank:EnableMouse(true)
         r.rank:SetScript("OnEnter", function(self)
             local b = self:GetParent().bind
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             if b.kind == "spell" and b.id then
                 GameTooltip:SetSpellByID(b.id)
                 GameTooltip:AddLine(" ")
-                GameTooltip:AddLine("Click to switch between your highest rank and this exact rank.", 0.6, 0.6, 0.6, true)
+                GameTooltip:AddLine("Pick the rank to cast in the box beside the name.", 0.6, 0.6, 0.6, true)
             elseif b.kind == "macro" then
                 GameTooltip:AddLine("Macro: " .. tostring(b.macro), 1, 1, 1)
                 GameTooltip:AddLine("Use [@mouseover] in it to aim at the frame you click.", 0.6, 0.6, 0.6, true)
@@ -374,8 +425,24 @@ local function BuildEditor(page, width, compact)
     local empty = W.Text(page, 11, T.desc)
     empty:SetText("No bindings yet. Drop a spell above to make one.")
 
+    -- list order: by mouse button (Left, Right, Middle, 4, 5), then plain > Shift > Ctrl > Alt > combos;
+    -- rows with no click yet go last, in the order they were added
+    local MOD_ORDER = { [""] = 0, ["shift-"] = 1, ["ctrl-"] = 2, ["alt-"] = 3, ["ctrl-shift-"] = 4,
+        ["alt-shift-"] = 5, ["alt-ctrl-"] = 6, ["alt-ctrl-shift-"] = 7 }
+    local function SortBinds()
+        local pos = {}
+        for i, b in ipairs(db.binds) do pos[b] = i end
+        table.sort(db.binds, function(a, c)
+            local ka = a.btn and (a.btn * 10 + (MOD_ORDER[a.mods] or 9)) or 1000
+            local kc = c.btn and (c.btn * 10 + (MOD_ORDER[c.mods] or 9)) or 1000
+            if ka ~= kc then return ka < kc end
+            return pos[a] < pos[c]
+        end)
+    end
+
     local notes
     function Rebuild()
+        SortBinds()
         local seen, dup = {}, {}
         for _, b in ipairs(db.binds) do
             if b.btn then
@@ -393,8 +460,12 @@ local function BuildEditor(page, width, compact)
             if b.kind == "spell" then
                 r.icon:SetTexture(SpellIcon(b.id) or 134400)
                 r.name:SetText(b.name or SpellName(b.id) or ("Spell " .. tostring(b.id)))
-                local rk = SpellRank(b.id)
-                r.sub:SetText(b.max ~= false and "Highest rank" or (rk or "This rank"))
+                local top = TopRank(b)
+                if b.rank and top > 0 and b.rank > top then
+                    r.sub:SetText("|cFFFF6650Rank " .. b.rank .. " not known|r")
+                else
+                    r.sub:SetText(top > 0 and ("Known up to " .. RANK_FMT:format(top)) or "Spell")
+                end
             elseif b.kind == "macro" then
                 local _, icon = GetMacroInfo(b.macro or "")
                 r.icon:SetTexture(icon or 134400)
@@ -410,6 +481,10 @@ local function BuildEditor(page, width, compact)
                 r.sub:SetText(b.fixed and "Default" or "Target the unit")
             end
             r.del:SetShown(not b.fixed) -- the two defaults stay; only their click changes
+            -- rank box only for spells that have ranks
+            local ranked = b.kind == "spell" and (b.rank or TopRank(b) > 0)
+            r.rankDD:SetShown(ranked and true or false)
+            if ranked then r.rankDD:Refresh() end
             if b.btn then
                 local k = b.mods .. b.btn
                 r.combo:SetLabel(dup[k] and ("|cFFFF6650" .. ComboText(b) .. "|r") or ComboText(b))
@@ -444,7 +519,7 @@ local function BuildEditor(page, width, compact)
         { "Add", "drop a spell or macro on the box, then click the gold button on its row with the mouse button you want (hold Shift, Ctrl or Alt for those)." },
         { "Defaults", "Target Unit Frame and Open Context Menu are the game's left and right click. Give them another click (for example Shift + left) to use plain left or right for a heal." },
         { "Where", "works on Cys's player, target, focus, pet, party and raid frames." },
-        { "Ranks", "spells cast your highest rank. Click a spell's name to cast exactly the rank you dropped instead." },
+        { "Ranks", "spells cast your highest rank. Pick any rank you know in the box beside a spell to cast that one instead (handy for cheap downranked heals)." },
         { "Friendly only", "spells and macros work on frames of units you can help. On an enemy (your target frame) plain left and right still target and open the menu." },
         { "Game bindings", "spells bound in the game's own Click Casting window win over these on the same click." },
         { "Combat", "you can edit any time; changes made in a fight apply when it ends." },
