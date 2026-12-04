@@ -63,6 +63,7 @@ Every item below has its own switch in `/cui`. Anything marked *(layout)* can be
 - **Damage Meter** (WoW Forever): our own meter window in the Cys look, fed by the game's built-in damage meter (damage, healing, damage taken, absorbs, interrupts, dispels; current, overall or an earlier fight; spell list on hover out of combat). Hide per instance type, show / hide and reset keys, grey bars out of combat, a combat timer and spell tooltips in the breakdown. No combat log reading.
 - **Details! skin**: a Cys skin for Details! (flat bars with gold edges), if you prefer Details to our meter.
 - **Frame Combat Text** (WoW Forever): the last hit as one still number in the middle of the player and target health bars (damage, heals, Miss / Dodge / Parry / Block), with an up / down setting.
+- **Scrolling Combat Text** (WoW Forever, off until switched on): damage and heals you take rise in a short column above the player frame (or a spot of your own in layout mode), with school icons, bigger crits, merged fast repeats and a speed setting. Your own hits on enemies rise over their nameplates with your weapon's or spell's icon; in a group teammates' hits are filtered out (worked out from your swings, casts and combat log timing). Can hide the game's own numbers. *(layout)*
 - **Class modules** (shown only for that class): **Totems** for Shaman (a totem bar with timers, Drop All, loadouts, expiry alerts, action-bar macros and a weapon-imbue button) and **Warrior** (Battle Shout missing alert).
 
 ## Skins

@@ -563,8 +563,7 @@ function ShowBreakdown(row)
         bd.title:SetPoint("RIGHT", bd.total, "LEFT", -6, 0)
         bd.title:SetWordWrap(false)
         bd.sub = W.Text(bd, 10, { 0.7, 0.7, 0.7 })
-        bd.sub:SetPoint("TOPLEFT", 46, -26)
-        bd.sub:SetPoint("RIGHT", bd.rate, "LEFT", -6, 0)
+        bd.sub:SetPoint("TOPLEFT", 46, -26) -- no right anchor: tied to the (locked) rate text its width would come back locked
         bd.sub:SetWordWrap(false)
         bd.specIcon = bd:CreateTexture(nil, "ARTWORK")
         bd.specIcon:SetSize(12, 12)
@@ -618,14 +617,14 @@ function ShowBreakdown(row)
     -- where we can know it: always for yourself, for others only if the icon comes unlocked
     bd.sub:SetText("#" .. (row.rank or "?"))
     bd.specIcon:ClearAllPoints()
-    bd.specIcon:SetPoint("LEFT", bd.sub, "LEFT", (bd.sub:GetStringWidth() or 12) + 6, 0)
+    bd.specIcon:SetPoint("LEFT", bd.sub, "RIGHT", 6, 0) -- anchor, don't measure: the width can be locked in combat
     local hasIcon = type(src.specIconID) == "number" and pcall(bd.specIcon.SetTexture, bd.specIcon, src.specIconID)
     bd.specIcon:SetShown(hasIcon and true or false)
     local spec = (src.isLocalPlayer == true and MySpec()) or SpecName(src.specIconID)
     bd.spec:SetText(spec or "")
     if not hasIcon then
         bd.spec:ClearAllPoints()
-        bd.spec:SetPoint("LEFT", bd.sub, "LEFT", (bd.sub:GetStringWidth() or 12) + 6, 0)
+        bd.spec:SetPoint("LEFT", bd.sub, "RIGHT", 6, 0)
         bd.spec:SetPoint("RIGHT", bd.rate, "LEFT", -6, 0)
     else
         bd.spec:ClearAllPoints()

@@ -1529,7 +1529,7 @@ function UF.KeepClear()
     if UF.AttachStance then UF.AttachStance() end -- defined just below
 end
 
--- the Cooldown Manager's stance icon pinned above the player frame's top-right corner (follows the frame)
+-- the Cooldown Manager's stance icon pinned just left of the player frame, centered on it (follows the frame)
 local function AttachStance()
     local m, f = CUI.movers and CUI.movers["cooldowns_stance"], UF.frames.player
     if not (m and f and DB().stanceAttach) then return end
@@ -1537,7 +1537,7 @@ local function AttachStance()
     -- wait for the fight to end instead
     if InCombatLockdown() and m.frame and m.frame.IsProtected and m.frame:IsProtected() then clearPending = true return end
     m.mover:ClearAllPoints()
-    m.mover:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, 3)
+    m.mover:SetPoint("RIGHT", f, "LEFT", -4, 0)
     m.stanceAttached = true
 end
 UF.AttachStance = AttachStance
@@ -1704,7 +1704,7 @@ CUI:RegisterPage("Unit Frames", function(page)
         function(on) db.keepClear = on and true or false; UF.KeepClear() end)
     clearCb:SetPoint("TOPLEFT", 4, y)
     y = y - 26
-    local stanceCb = W.Checkbox(page, "Pin the stance icon above the player frame",
+    local stanceCb = W.Checkbox(page, "Pin the stance icon to the left of the player frame",
         function() return db.stanceAttach end,
         function(on) db.stanceAttach = on and true or false; UF.KeepClear() end)
     stanceCb:SetPoint("TOPLEFT", 4, y)
