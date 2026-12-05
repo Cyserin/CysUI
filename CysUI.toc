@@ -5,7 +5,7 @@
 ## Version: 0.58.54
 ## SavedVariables: CysUIDB, CysBagsDB, CysTotemsDB, CysRollTrackerDB
 ## SavedVariablesPerCharacter: CysUICharDB
-## OptionalDeps: Postal, ElvUI, Plater, Platynator, Bagnon
+## OptionalDeps: Postal, ElvUI, Plater, Platynator, Bagnon, ForeverLevelingBiS
 ## IconTexture: Interface\AddOns\CysUI\Media\CysLogoSquare
 ## X-Curse-Project-ID: 1775372
 ## X-Wago-ID: x61xeQN1

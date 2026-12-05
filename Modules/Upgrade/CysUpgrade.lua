@@ -326,6 +326,7 @@ local EQUIP_LINES = {
     { "^increases attack power by (%d+)", "ITEM_MOD_ATTACK_POWER" },
     { "^increases damage and healing done by magical spells and effects by up to (%d+)", "ITEM_MOD_SPELL_POWER" },
     { "^increases healing done by spells and effects by up to (%d+)", "ITEM_MOD_SPELL_HEALING_DONE" },
+    { "^increases damage done by magical spells and effects by up to (%d+)", "ITEM_MOD_SPELL_DAMAGE_DONE" },
     { "^restores (%d+) mana per 5 sec", "ITEM_MOD_POWER_REGEN0" },
     { "^restores (%d+) health per 5 sec", "ITEM_MOD_HEALTH_REGEN" },
     { "^improves your chance to get a critical strike with spells by (%d+)", "ITEM_MOD_SPELL_CRIT_RATING" },
@@ -483,7 +484,9 @@ local function GetDetailedItemStats(itemLink)
         -- the game's own damage-per-second entry duplicates the weapon DPS read above
         -- the game lists an Equip: block value bonus as plain Block Value; the tooltip reading already has it as Bonus
         local dupBlock = key == "ITEM_MOD_BLOCK_VALUE" and stats["ITEM_MOD_BLOCK_VALUE_BONUS"] ~= nil
-        if stats[key] == nil and key ~= "ITEM_MOD_DAMAGE_PER_SECOND" and not dupBlock then stats[key] = v end
+        -- a "damage and healing" line is Spell Power already; don't let the game count it again as damage or healing
+        local dupSpell = (key == "ITEM_MOD_SPELL_DAMAGE_DONE" or key == "ITEM_MOD_SPELL_HEALING_DONE") and stats["ITEM_MOD_SPELL_POWER"] ~= nil
+        if stats[key] == nil and key ~= "ITEM_MOD_DAMAGE_PER_SECOND" and not dupBlock and not dupSpell then stats[key] = v end
     end
 
     -- only keep it once the game has really loaded the item (an empty first read would stick otherwise)
@@ -525,7 +528,151 @@ local function BlockBonusFallback(w)
     return w
 end
 
+-- ===== Forever Leveling BiS weights =====
+-- With Forever Leveling BiS installed, CysUpgrade scores with that addon's stat weights, read live through its
+-- public API (ForeverLevelingBiS_API, which other addons are free to call). None of its numbers are copied
+-- into CysUI: they come from the addon each time, so they follow its level brackets (1-9, 10-14, 15-19 ...),
+-- the spec you picked there and any weight profile you made there. Your own CysUpgrade profiles are paused
+-- while this is on and come back when you turn it off.
+local FLB_MAP = {
+    str = { "ITEM_MOD_STRENGTH" }, agi = { "ITEM_MOD_AGILITY" }, sta = { "ITEM_MOD_STAMINA" },
+    int = { "ITEM_MOD_INTELLECT" }, spi = { "ITEM_MOD_SPIRIT" },
+    atkpwr = { "ITEM_MOD_ATTACK_POWER" }, rgdatkpwr = { "ITEM_MOD_RANGED_ATTACK_POWER" },
+    feratkpwr = { "ITEM_MOD_FERAL_ATTACK_POWER" },
+    spldmg = { "ITEM_MOD_SPELL_DAMAGE_DONE" }, splheal = { "ITEM_MOD_SPELL_HEALING_DONE" },
+    arcsplpwr = { "ITEM_MOD_SPELL_ARCANE_DAMAGE" }, firsplpwr = { "ITEM_MOD_SPELL_FIRE_DAMAGE" },
+    frosplpwr = { "ITEM_MOD_SPELL_FROST_DAMAGE" }, holsplpwr = { "ITEM_MOD_SPELL_HOLY_DAMAGE" },
+    natsplpwr = { "ITEM_MOD_SPELL_NATURE_DAMAGE" }, shasplpwr = { "ITEM_MOD_SPELL_SHADOW_DAMAGE" },
+    splpen = { "ITEM_MOD_SPELL_PENETRATION" }, defrtng = { "ITEM_MOD_DEFENSE_SKILL_RATING" },
+    block = { "ITEM_MOD_BLOCK_VALUE", "ITEM_MOD_BLOCK_VALUE_BONUS" }, armor = { "RESISTANCE0_NAME" },
+    manargn = { "ITEM_MOD_POWER_REGEN0" }, healthrgn = { "ITEM_MOD_HEALTH_REGEN" },
+    dps = { "ITEM_MOD_WEAPON_DPS" }, rangedDps = { "ITEM_MOD_RANGED_DPS" },
+    hastertng = { "ITEM_MOD_HASTE_RATING" },
+    -- Forever gear has "+1%" hit, crit, expertise, dodge, parry and block; CysUpgrade reads the % number
+    hitPct = { "ITEM_MOD_HIT_RATING", "ITEM_MOD_SPELL_HIT_RATING" },
+    critPct = { "ITEM_MOD_CRIT_RATING", "ITEM_MOD_SPELL_CRIT_RATING" },
+    expPct = { "ITEM_MOD_EXPERTISE_RATING" }, dodgePct = { "ITEM_MOD_DODGE_RATING" },
+    parryPct = { "ITEM_MOD_PARRY_RATING" }, blockPct = { "ITEM_MOD_BLOCK_RATING" },
+}
+local FLB_TANK = { protection = true, bear = true }
+local FLB_META = setmetatable({}, { __mode = "k" }) -- weights table -> weapon speed rules and label
+local flbCache, flbPendingLevel
+local flbAt = {} -- other levels / specs asked for by other addons (Cys's Paladin Leveling), cleared with flbCache
+
+local function FLBApi()
+    local a = _G.ForeverLevelingBiS_API
+    if type(a) == "table" and (a.version or 1) >= 2 and a.GetWeights then return a end
+end
+local function FLBCharDB()
+    local key = (UnitName("player") or "Unknown") .. " - " .. (GetRealmName() or "Unknown")
+    return CysUIDB and CysUIDB.upgrade and CysUIDB.upgrade.charProfiles and CysUIDB.upgrade.charProfiles[key]
+end
+function CysUpgrade.FLBAvailable() return FLBApi() ~= nil end
+-- on by default whenever Forever Leveling BiS is installed
+function CysUpgrade.UsingFLB()
+    if not FLBApi() then return false end
+    local cd = FLBCharDB()
+    return not (cd and cd.flbOff)
+end
+function CysUpgrade.SetUsingFLB(on)
+    local cd = FLBCharDB()
+    if cd then cd.flbOff = (not on) or nil end
+    flbCache = nil
+end
+function CysUpgrade.InvalidateFLB() flbCache = nil; flbAt = {} end
+
+local function BuildFLBWeights(atLevel, atSpec, atSetup)
+    local api = FLBApi()
+    if not api then return nil end
+    local level = atLevel or UnitLevel("player") or 1
+    if not atLevel and flbPendingLevel and flbPendingLevel > level then level = flbPendingLevel end
+    local ok, raw, info = pcall(api.GetWeights, nil, atSpec, level, atSetup)
+    if not ok or type(raw) ~= "table" then return nil end
+    info = type(info) == "table" and info or {}
+    local w = {}
+    for k, keys in pairs(FLB_MAP) do
+        local v = tonumber(raw[k])
+        if v and v ~= 0 then for _, key in ipairs(keys) do w[key] = v end end
+    end
+    -- "damage and healing" spell power: its own weight, else spell damage + healing together
+    local sp = tonumber(raw.splpwr) or ((tonumber(raw.spldmg) or 0) + (tonumber(raw.splheal) or 0))
+    if sp ~= 0 then w.ITEM_MOD_SPELL_POWER = sp end
+    -- speed weights are per 0.1 s; CysUpgrade's speed rows are per 1 s
+    local speed, rSpeed = tonumber(raw.speed) or 0, tonumber(raw.rangedSpeed) or 0
+    if speed ~= 0 then w.ITEM_MOD_ATTACK_SPEED = speed * 10 end
+    if rSpeed ~= 0 then w.ITEM_MOD_RANGED_ATTACK_SPEED = rSpeed * 10 end
+    local spec = atSpec
+    if not spec and api.GetSpec then local okS, s1 = pcall(api.GetSpec); if okS then spec = s1 end end
+    local specName = spec and (string.gsub(spec, "^%l", string.upper)) or "Spec"
+    local range = (info.fromLevel and info.toLevel)
+        and (info.fromLevel == info.toLevel and tostring(info.fromLevel) or (info.fromLevel .. "-" .. info.toLevel)) or ""
+    local label = info.profile and ("FLB " .. tostring(info.source)) or ("FLB " .. specName .. (range ~= "" and (" " .. range) or ""))
+    FLB_META[w] = {
+        dps = tonumber(raw.dps) or 0, ohDps = tonumber(raw.ohDps), rangedDps = tonumber(raw.rangedDps) or 0,
+        speed = speed, ohSpeed = tonumber(raw.ohSpeed) or 0, rangedSpeed = rSpeed,
+        speedRef = tonumber(raw.speedRef), ohSpeedRef = tonumber(raw.ohSpeedRef), rangedSpeedRef = tonumber(raw.rangedSpeedRef),
+        label = label, spec = spec, range = range, profile = info.profile and tostring(info.source) or nil,
+        tank = spec and FLB_TANK[spec] or false, level = level,
+    }
+    return w
+end
+-- the weights in use when Forever Leveling BiS is on (nil when it's off or not installed)
+function CysUpgrade.FLBWeights()
+    if not CysUpgrade.UsingFLB() then return nil end
+    if not flbCache then flbCache = BuildFLBWeights() end
+    return flbCache, flbCache and FLB_META[flbCache]
+end
+-- Forever Leveling BiS weights for any level (and spec / weapon setup), in CysUpgrade's keys, for
+-- CysUpgrade:GetItemEP(link, weights). Returns weights, info { label, spec, range, tank }; nil without the addon.
+-- Works even while "Use Forever Leveling BiS stat weights" is off, so a guide can still rank its own gear.
+function CysUpgrade.FLBWeightsAt(level, spec, setup)
+    if not FLBApi() then return nil end
+    local key = tostring(level) .. ":" .. tostring(spec) .. ":" .. tostring(setup)
+    if not flbAt[key] then flbAt[key] = BuildFLBWeights(tonumber(level) or UnitLevel("player") or 1, spec, setup) or false end
+    local w = flbAt[key]
+    if not w then return nil end
+    return w, FLB_META[w]
+end
+-- the name tooltips show for the weights in use
+function CysUpgrade.ActiveLabel()
+    local _, meta = CysUpgrade.FLBWeights()
+    if meta then return meta.label end
+    return CysUpgrade.activeProfileName ~= "" and CysUpgrade.activeProfileName or "Default"
+end
+local function ActiveIsTank()
+    local _, meta = CysUpgrade.FLBWeights()
+    if meta then return meta.tank end
+    local p = string.lower(CysUpgrade.activeProfileName or "")
+    return string.find(p, "tank") ~= nil or string.find(p, "mitigation") ~= nil
+end
+CysUpgrade.ActiveIsTank = ActiveIsTank
+
+-- Forever Leveling BiS scores a weapon's DPS and speed together, speed counted from a reference speed
+-- (two-handers 3.3, ranged 2.8, others 2.4 unless the weights name their own), and never below 0.
+local function FLBWeaponScore(meta, stats, equipLoc)
+    local total = 0
+    local d, sp = stats["ITEM_MOD_WEAPON_DPS"], stats["ITEM_MOD_ATTACK_SPEED"]
+    if d and d > 0 then
+        local off = equipLoc == "INVTYPE_WEAPONOFFHAND"
+        local dw = off and (meta.ohDps or meta.dps / 2) or meta.dps
+        local sw = off and meta.ohSpeed or meta.speed
+        local ref = (off and meta.ohSpeedRef) or (not off and meta.speedRef) or (equipLoc == "INVTYPE_2HWEAPON" and 3.3 or 2.4)
+        local part = d * dw
+        if sp and sp > 0 then part = part + (sp - ref) * 10 * sw end
+        total = total + math.max(0, part)
+    end
+    local rd, rsp = stats["ITEM_MOD_RANGED_DPS"], stats["ITEM_MOD_RANGED_ATTACK_SPEED"]
+    if rd and rd > 0 then
+        local part = rd * meta.rangedDps
+        if rsp and rsp > 0 then part = part + (rsp - (meta.rangedSpeedRef or 2.8)) * 10 * meta.rangedSpeed end
+        total = total + math.max(0, part)
+    end
+    return total
+end
+
 UpdateWeightsFromRows = function()
+    local flbW = CysUpgrade.FLBWeights()
+    if flbW then CysUpgrade.weights = flbW; return end
     CysUpgrade.weights = {}
     if CysUpgrade.statRows then
         for _, row in ipairs(CysUpgrade.statRows) do
@@ -588,11 +735,27 @@ function CysUpgrade:GetItemEP(itemLink, customWeights)
     local stats = GetBaseStats(itemLink)
     UpdateWeightsFromRows()
     local rawWeights = (type(customWeights) == "table") and customWeights or CysUpgrade.weights
+    local flbMeta = FLB_META[rawWeights]
     local weights = {}
     for k, v in pairs(rawWeights) do weights[NormalizeStatKey(k)] = v end
     BlockBonusFallback(weights)
 
     local totalScore = 0
+    if flbMeta then
+        -- Forever Leveling BiS weights: weapon DPS and speed are scored together, the rest as usual
+        totalScore = FLBWeaponScore(flbMeta, stats, select(9, GetItemInfo(itemLink)))
+        for statKey, statValue in pairs(stats) do
+            if statKey ~= "ITEM_MOD_ATTACK_SPEED" and statKey ~= "ITEM_MOD_RANGED_ATTACK_SPEED"
+                and statKey ~= "ITEM_MOD_WEAPON_DPS" and statKey ~= "ITEM_MOD_RANGED_DPS" then
+                local weight = weights[statKey] or 0
+                if weight ~= 0 then totalScore = totalScore + statValue * weight end
+            end
+        end
+        if totalScore == 0 then
+            for _, v in pairs(stats) do if v > 0 then totalScore = 1; break end end
+        end
+        return totalScore
+    end
     
     for statKey, statValue in pairs(stats) do
         if statKey ~= "ITEM_MOD_ATTACK_SPEED" and statKey ~= "ITEM_MOD_RANGED_ATTACK_SPEED" then
@@ -671,7 +834,7 @@ GetTargetSlotAndEquipped = function(itemLink, profileWeights)
     local mainEquipLoc = mainLink and select(9, GetItemInfo(mainLink)) or nil
     local hasTwoHanderEquipped = (mainEquipLoc == "INVTYPE_2HWEAPON")
 
-    local isTankProfile = string.find(activeProf, "tank") ~= nil or string.find(activeProf, "mitigation") ~= nil
+    local isTankProfile = ActiveIsTank()
     if isTankProfile then
         if itemEquipLoc == "INVTYPE_2HWEAPON" then return nil, nil, nil end
     else
@@ -767,7 +930,7 @@ end
 local function GetBaseline(itemLink, weights)
     local prof = CysUpgrade.activeProfileName or ""
     local activeProf = string.lower(prof)
-    local isTank = string.find(activeProf, "tank") ~= nil or string.find(activeProf, "mitigation") ~= nil
+    local isTank = ActiveIsTank()
     local equipLoc = select(9, GetItemInfo(itemLink))
 
     local setName   -- always nil now (was the linked Era Armory set); kept so callers stay unchanged
@@ -909,7 +1072,7 @@ local FRIENDLY = {
     ITEM_MOD_STRENGTH = "Strength", ITEM_MOD_AGILITY = "Agility", ITEM_MOD_STAMINA = "Stamina",
     ITEM_MOD_INTELLECT = "Intellect", ITEM_MOD_SPIRIT = "Spirit", ITEM_MOD_MANA = "Mana", ITEM_MOD_HEALTH = "Health",
     ITEM_MOD_HEALTH_REGEN = "Health per 5 Sec.", ITEM_MOD_SPELL_POWER = "Spell Power",
-    ITEM_MOD_SPELL_HEALING_DONE = "Healing", ITEM_MOD_SPELL_HIT_RATING = "Spell Hit",
+    ITEM_MOD_SPELL_HEALING_DONE = "Healing", ITEM_MOD_SPELL_DAMAGE_DONE = "Spell Damage", ITEM_MOD_SPELL_HIT_RATING = "Spell Hit",
     ITEM_MOD_SPELL_CRIT_RATING = "Spell Crit", ITEM_MOD_SPELL_PENETRATION = "Spell Penetration",
     ITEM_MOD_POWER_REGEN0 = "Mana per 5 Sec.", ITEM_MOD_ATTACK_POWER = "Attack Power",
     ITEM_MOD_RANGED_ATTACK_POWER = "Ranged Attack Power", ITEM_MOD_FERAL_ATTACK_POWER = "Feral Attack Power",
@@ -1030,7 +1193,7 @@ local function OnTooltipItem(tooltip)
 
     UpdateWeightsFromRows()
     local weights = CysUpgrade.weights
-    local profName = CysUpgrade.activeProfileName ~= "" and CysUpgrade.activeProfileName or "Default"
+    local profName = CysUpgrade.ActiveLabel()
     local itemScore = CysUpgrade:GetItemEP(itemLink, weights)
     if itemScore <= 0 then return end
 
@@ -1233,6 +1396,23 @@ if CysUpgrade.activeProfileName ~= "" and charDB.profiles[CysUpgrade.activeProfi
 CysUpgrade.statRows = charDB.profiles[CysUpgrade.activeProfileName].statRows
 end
 end
+-- Forever Leveling BiS tells us when its weights may have changed (level bracket, spec, its profiles)
+local flb = FLBApi()
+if flb and flb.OnChanged and not CysUpgrade.flbHooked then
+CysUpgrade.flbHooked = true
+pcall(flb.OnChanged, function()
+flbCache = nil; flbAt = {}
+if CysUpgrade.flbRefreshQueued then return end
+CysUpgrade.flbRefreshQueued = true
+C_Timer.After(0.3, function()
+CysUpgrade.flbRefreshQueued = nil
+UpdateWeightsFromRows()
+if CysUpgrade.OnProfileAutoSwitched then pcall(CysUpgrade.OnProfileAutoSwitched) end
+if _G.UpdateCysBagsUpgradeOverlays then pcall(_G.UpdateCysBagsUpgradeOverlays) end
+end)
+end)
+end
+flbCache = nil
 UpdateWeightsFromRows()
 CheckAutoProfileSwitch(event)
 -- newer clients feed item tooltips through TooltipDataProcessor and drop the OnTooltipSetItem script
@@ -1253,6 +1433,9 @@ elseif event == "CHARACTER_POINTS_CHANGED" or event == "PLAYER_TALENT_UPDATE" th
 CheckAutoProfileSwitch(event)
 if CysUpgrade.OnProfileAutoSwitched then pcall(CysUpgrade.OnProfileAutoSwitched) end
 elseif event == "PLAYER_LEVEL_UP" then
+-- the new level isn't in UnitLevel yet when this fires
+flbPendingLevel = tonumber(arg1); flbCache = nil; flbAt = {}
+C_Timer.After(1, function() flbPendingLevel = nil; flbCache = nil end)
 CheckAutoProfileSwitch(event, arg1)
 if CysUpgrade.OnProfileAutoSwitched then pcall(CysUpgrade.OnProfileAutoSwitched) end
 elseif event == "PLAYER_LOGOUT" then
@@ -1852,7 +2035,41 @@ local function BuildUpgradeSettingsPage(page)
     intro:SetWidth(width - 90)
     intro:SetJustifyV("TOP")
     intro:SetSpacing(3)
-    intro:SetText("An item's score is each stat times its weight, added up. Bag items that outscore what you wear get an upgrade arrow, and tooltips list exactly what you gain and lose. Ready-made weights for your class are on SixtyUpgrades: paste them with Import / Export.")
+    intro:SetText("Each stat times its weight, added up. Better bag items get an upgrade arrow; tooltips list what you gain and lose.")
+
+    -- Forever Leveling BiS: score with its level-bracket weights (shown only when that addon is installed)
+    if CysUpgrade.FLBAvailable() then
+        local flbStatus = W.Text(page, 10, T.desc)
+        flbStatus:SetPoint("TOPLEFT", 28, -96)
+        flbStatus:SetWidth(width - 40)
+        flbStatus:SetJustifyH("LEFT")
+        local function RefreshFLBStatus()
+            local _, meta = CysUpgrade.FLBWeights()
+            if meta then
+                flbStatus:SetText(string.format("Using |cFFFFD200%s|r; switches by level. Profiles below paused.", meta.label))
+            else
+                flbStatus:SetText("Off: scoring with your own profiles below.")
+            end
+        end
+        local flbBox = W.Checkbox(page, "Use Forever Leveling BiS stat weights",
+            function() return CysUpgrade.UsingFLB() end,
+            function(on)
+                CysUpgrade.SetUsingFLB(on)
+                UpdateWeightsFromRows()
+                RefreshFLBStatus()
+                RefreshOverlays()
+            end)
+        flbBox:SetPoint("TOPLEFT", 4, -72)
+        flbBox:HookScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine("Forever Leveling BiS weights", T.accent[1], T.accent[2], T.accent[3])
+            GameTooltip:AddLine("Scores gear with the weights Forever Leveling BiS uses for your spec and level, read live from that addon. They change by themselves as you level, and follow the spec and weight profile you pick there.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        flbBox:HookScript("OnLeave", function() GameTooltip:Hide() end)
+        page.cysRefreshFLB = RefreshFLBStatus
+        RefreshFLBStatus()
+    end
     local guideBtn = W.Button(page, 76, 22, "Guide")
     guideBtn:SetPoint("TOPLEFT", width - 76, -32)
     guideBtn:SetScript("OnClick", function()
@@ -2111,6 +2328,7 @@ local function BuildUpgradeSettingsPage(page)
     -- the page follows a profile switched by level
     CysUpgrade.OnProfileAutoSwitched = function()
         if not page:IsVisible() then return end
+        if page.cysRefreshFLB then page.cysRefreshFLB() end
         nameBox:SetText(CysUpgrade.activeProfileName or "")
         RefreshRows()
         RefreshOverlays()
@@ -2215,6 +2433,7 @@ local function BuildUpgradeSettingsPage(page)
 
     RefreshRows()
     page.onShow = function()
+        if page.cysRefreshFLB then page.cysRefreshFLB() end
         nameBox:SetText(CysUpgrade.activeProfileName or "")
         RefreshRows()
     end

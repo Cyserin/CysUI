@@ -67,13 +67,39 @@ local function Texture(parent, layer, color, alpha)
     return t
 end
 
-local function Border(parent, color)
+-- Edges are sized to one real screen pixel (PixelUtil), so they don't blur or vanish at odd UI / layout scales.
+local edgeList = setmetatable({}, { __mode = "k" }) -- [texture] = true for top/bottom, false for the sides
+local function Px(t, horiz)
+    if PixelUtil and PixelUtil.SetHeight then
+        if horiz then PixelUtil.SetHeight(t, 1, 1) else PixelUtil.SetWidth(t, 1, 1) end
+    elseif horiz then t:SetHeight(1) else t:SetWidth(1) end
+end
+local function RepixelEdges() for t, horiz in pairs(edgeList) do Px(t, horiz) end end
+
+local function Border(parent, color, alpha)
     local e = {}
-    for i = 1, 4 do e[i] = Texture(parent, "BORDER", color) end
-    e[1]:SetPoint("TOPLEFT");     e[1]:SetPoint("TOPRIGHT");     e[1]:SetHeight(1)
-    e[2]:SetPoint("BOTTOMLEFT");  e[2]:SetPoint("BOTTOMRIGHT");  e[2]:SetHeight(1)
-    e[3]:SetPoint("TOPLEFT");     e[3]:SetPoint("BOTTOMLEFT");   e[3]:SetWidth(1)
-    e[4]:SetPoint("TOPRIGHT");    e[4]:SetPoint("BOTTOMRIGHT");  e[4]:SetWidth(1)
+    for i = 1, 4 do e[i] = Texture(parent, "BORDER", color, alpha) end
+    e[1]:SetPoint("TOPLEFT");     e[1]:SetPoint("TOPRIGHT")
+    e[2]:SetPoint("BOTTOMLEFT");  e[2]:SetPoint("BOTTOMRIGHT")
+    e[3]:SetPoint("TOPLEFT");     e[3]:SetPoint("BOTTOMLEFT")
+    e[4]:SetPoint("TOPRIGHT");    e[4]:SetPoint("BOTTOMRIGHT")
+    for i = 1, 4 do edgeList[e[i]] = i <= 2; Px(e[i], i <= 2) end
+    return e
+end
+
+-- Window frame: the colored edge sits on a child frame above everything inside the window (so the header
+-- and rows can't cover it), with a thin black outline outside it so the window stands off the game world.
+local function Outline(f, color)
+    local over = CreateFrame("Frame", nil, f)
+    over:SetAllPoints()
+    over:SetFrameLevel(f:GetFrameLevel() + 20)
+    local e = Border(over, color or C.gold)
+    local shade = CreateFrame("Frame", nil, f)
+    shade:SetPoint("TOPLEFT", -1, 1)
+    shade:SetPoint("BOTTOMRIGHT", 1, -1)
+    shade:SetFrameLevel(max(0, f:GetFrameLevel() - 1))
+    Border(shade, { 0, 0, 0 }, 0.8)
+    f:HookScript("OnShow", RepixelEdges)
     return e
 end
 
@@ -360,8 +386,11 @@ end
 --------------------------------------------------------------------------------
 -- Display
 --------------------------------------------------------------------------------
-local ROW_W, ROW_H, BAR_W = 246, 22, 256
-local LIST_MIN, LIST_MAX = 44, 268 -- list area grows with the rolls, then scrolls
+local WIN_W = 340
+local ROW_W, ROW_H, BAR_W = WIN_W - 34, 24, WIN_W - 24
+local LIST_MIN, LIST_MAX = 52, 286 -- list area grows with the rolls, then scrolls
+local LIST_TOP, FOOT_H = 164, 64     -- where the list starts / footer height (hint + buttons)
+local KIND_RGB = { MS = { 0.31, 0.84, 0.42 }, OS = { 0.56, 0.72, 1 }, SR = { 0.75, 0.55, 1 } }
 local lastResp, lastNeed = 0, 1
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 
@@ -528,6 +557,12 @@ local function NewRow(i)
     r.note:SetPoint("LEFT", r.name, "RIGHT", 6, 0)
     r.roll = Text(r, 14, C.text, "RIGHT")
     r.roll:SetPoint("RIGHT", -8, 0)
+    -- roll type tag (MS / OS / SR)
+    r.pill = r:CreateTexture(nil, "ARTWORK")
+    r.pill:SetSize(26, 15)
+    r.pill:SetPoint("RIGHT", -48, 0)
+    r.kind = Text(r, 10, C.text, "CENTER")
+    r.kind:SetPoint("CENTER", r.pill, "CENTER", 0, 0)
     frame.rows[i] = r
     return r
 end
@@ -581,8 +616,14 @@ local function Refresh()
         r.rank:SetText(i)
         r.name:SetText(e.name)
         r.name:SetTextColor(cr, cg, cb)
+        local k = srOnly and "SR" or e.kind
+        local kc, showKind = KIND_RGB[k] or KIND_RGB.MS, (DB.msOs or srOnly) and true or false
+        r.pill:SetColorTexture(kc[1], kc[2], kc[3], 0.18)
+        r.kind:SetText(k)
+        r.kind:SetTextColor(kc[1], kc[2], kc[3])
+        r.pill:SetShown(showKind)
+        r.kind:SetShown(showKind)
         local notes = {}
-        if e.kind == "OS" then notes[#notes + 1] = "|cFF8FB8FFOS|r" end
         if rerolls[e.name] then notes[#notes + 1] = format("re-roll %d", rerolls[e.name]) end
         r.note:SetText(table.concat(notes, "  "))
         r.roll:SetText(e.roll)
@@ -590,6 +631,7 @@ local function Refresh()
     end
     for i = #list + 1, #frame.rows do frame.rows[i]:Hide() end
     frame.empty:SetShown(#list == 0)
+    frame.colType:SetShown((DB.msOs or srOnly) and true or false)
     if #list == 0 then y = 30 end
 
     -- passes and wrong-range rolls under the list
@@ -610,7 +652,7 @@ local function Refresh()
     local contentH = max(y + 8 + (#extra > 0 and frame.extra:GetStringHeight() or 0), 1)
     frame.content:SetHeight(contentH)
     -- window fits the list: short when empty, taller as rolls come in (scrolls past LIST_MAX)
-    frame:SetHeight(110 + min(LIST_MAX, max(LIST_MIN, contentH)) + 92)
+    frame:SetHeight(LIST_TOP + min(LIST_MAX, max(LIST_MIN, contentH)) + FOOT_H)
 
     local responded = #list + #passed
     local need = tieOnly and Count(tieOnly) or (srOnly and Count(srOnly)) or GroupSize()
@@ -913,7 +955,7 @@ local function SafeRegister(f, event) pcall(f.RegisterEvent, f, event) end -- sk
 --------------------------------------------------------------------------------
 local lootPanel, lootOpen = nil, false
 local lootWinners, giving = {}, {} -- [loot slot] = { link, name } / winner name while GiveMasterLoot runs
-local LOOT_ROW_H, LOOT_W = 28, 252
+local LOOT_ROW_H, LOOT_W = 30, 290
 
 -- GiveMasterLoot isn't in Forever's API list: the Give button only works when the client has it
 local function MLGiveAvailable()
@@ -1086,14 +1128,14 @@ local function CreateLootPanel()
     p:EnableMouse(true)
     p:Hide()
     Texture(p, "BACKGROUND", C.bg, 0.96):SetAllPoints()
-    Border(p, C.gold)
+    Outline(p)
     local title = Text(p, 11, C.accent)
     title:SetPoint("TOPLEFT", 10, -10)
     title:SetText(GOLD .. "LOOT|r")
     p.count = Text(p, 11, C.dim, "RIGHT")
     p.count:SetPoint("TOPRIGHT", -10, -10)
     local rule = Texture(p, "BORDER", C.line)
-    rule:SetPoint("TOPLEFT", 8, -28); rule:SetPoint("TOPRIGHT", -8, -28); rule:SetHeight(1)
+    rule:SetPoint("TOPLEFT", 8, -28); rule:SetPoint("TOPRIGHT", -8, -28); edgeList[rule] = true; Px(rule, true)
 end
 
 -- beside the roll window, on whichever side has room
@@ -1307,7 +1349,7 @@ local function ShowSoftResImport()
         g:SetScript("OnDragStop", g.StopMovingOrSizing)
         g:Hide()
         Texture(g, "BACKGROUND", C.bg):SetAllPoints()
-        Border(g, C.gold)
+        Outline(g)
         local title = Text(g, 14, C.accent)
         title:SetPoint("TOPLEFT", 14, -12)
         title:SetText("Import Soft Res")
@@ -1409,7 +1451,7 @@ local function ToggleGuide()
         g:SetScript("OnDragStop", g.StopMovingOrSizing)
         g:Hide()
         Texture(g, "BACKGROUND", C.bg):SetAllPoints()
-        Border(g, C.gold)
+        Outline(g)
 
         local title = Text(g, 14, C.accent, "CENTER")
         title:SetPoint("TOP", 0, -14)
@@ -1477,7 +1519,7 @@ local function CreateFrames()
     local f = CreateFrame("Frame", "CysRollTrackerFrame", UIParent)
     frame = f
     f.rows = {}
-    f:SetSize(280, 250)
+    f:SetSize(WIN_W, 300)
     f:SetFrameStrata("HIGH")
     f:SetClampedToScreen(true)
     f:SetMovable(true)
@@ -1493,16 +1535,17 @@ local function CreateFrames()
         CysUI:RegisterMovable(f, "rolls", "Roll Tracker", { point = "CENTER", x = 0, y = 0, freeMove = true })
     end
     Texture(f, "BACKGROUND", C.bg, 0.96):SetAllPoints()
-    Border(f, C.gold)
+    Outline(f)
+    hooksecurefunc(f, "SetScale", function() C_Timer.After(0, RepixelEdges) end) -- layout mode scale
 
     -- header: dice, title, guide, close
     local header = CreateFrame("Frame", nil, f)
     header:SetPoint("TOPLEFT", 1, -1)
     header:SetPoint("TOPRIGHT", -1, -1)
-    header:SetHeight(28)
+    header:SetHeight(30)
     Texture(header, "BACKGROUND", C.header):SetAllPoints()
     local hline = Texture(header, "BORDER", C.gold)
-    hline:SetPoint("BOTTOMLEFT"); hline:SetPoint("BOTTOMRIGHT"); hline:SetHeight(1)
+    hline:SetPoint("BOTTOMLEFT"); hline:SetPoint("BOTTOMRIGHT"); edgeList[hline] = true; Px(hline, true)
     header:EnableMouse(true)
     header:RegisterForDrag("LeftButton")
     local function LayoutControlled() return CysUI and CysUI.movers and CysUI.movers.rolls end
@@ -1522,12 +1565,12 @@ local function CreateFrames()
     end)
 
     local dice = header:CreateTexture(nil, "ARTWORK")
-    dice:SetSize(16, 16)
-    dice:SetPoint("LEFT", 9, 0)
+    dice:SetSize(18, 18)
+    dice:SetPoint("LEFT", 10, 0)
     dice:SetTexture("Interface\\Icons\\INV_Misc_Dice_02")
     dice:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    local title = Text(header, 13, C.accent)
-    title:SetPoint("LEFT", dice, "RIGHT", 7, 0)
+    local title = Text(header, 14, C.accent)
+    title:SetPoint("LEFT", dice, "RIGHT", 8, 0)
     title:SetText("Cys's Roll Tracker")
 
     local close = CreateFrame("Button", nil, header)
@@ -1577,28 +1620,28 @@ local function CreateFrames()
 
     -- item slot: the item being rolled for, or a drop target
     itemRow = CreateFrame("Button", nil, f)
-    itemRow:SetPoint("TOPLEFT", 10, -38)
-    itemRow:SetPoint("TOPRIGHT", -10, -38)
-    itemRow:SetHeight(42)
+    itemRow:SetPoint("TOPLEFT", 12, -42)
+    itemRow:SetPoint("TOPRIGHT", -12, -42)
+    itemRow:SetHeight(50)
     Texture(itemRow, "BACKGROUND", C.dark, 0.85):SetAllPoints()
     itemRow.edges = Border(itemRow, C.line)
     local iconBox = CreateFrame("Frame", nil, itemRow)
-    iconBox:SetSize(32, 32)
+    iconBox:SetSize(40, 40)
     iconBox:SetPoint("LEFT", 5, 0)
     Texture(iconBox, "BACKGROUND", C.bg):SetAllPoints()
     itemRow.iconEdges = Border(iconBox, C.line)
     itemRow.icon = iconBox:CreateTexture(nil, "ARTWORK")
     itemRow.icon:SetPoint("TOPLEFT", 1, -1); itemRow.icon:SetPoint("BOTTOMRIGHT", -1, 1)
     itemRow.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    itemRow.plus = Text(iconBox, 18, C.dim, "CENTER")
+    itemRow.plus = Text(iconBox, 20, C.dim, "CENTER")
     itemRow.plus:SetPoint("CENTER", 0, 1)
     itemRow.plus:SetText("+")
-    itemRow.text = Text(itemRow, 13, C.text)
-    itemRow.text:SetPoint("TOPLEFT", iconBox, "TOPRIGHT", 8, -2)
+    itemRow.text = Text(itemRow, 14, C.text)
+    itemRow.text:SetPoint("TOPLEFT", iconBox, "TOPRIGHT", 10, -4)
     itemRow.text:SetPoint("RIGHT", -6, 0)
     itemRow.text:SetWordWrap(false)
     itemRow.sub = Text(itemRow, 11, C.dim)
-    itemRow.sub:SetPoint("BOTTOMLEFT", iconBox, "BOTTOMRIGHT", 8, 2)
+    itemRow.sub:SetPoint("BOTTOMLEFT", iconBox, "BOTTOMRIGHT", 10, 4)
     itemRow.sub:SetPoint("RIGHT", -6, 0)
     itemRow.sub:SetWordWrap(false)
     itemRow:SetScript("OnEnter", function(s)
@@ -1611,20 +1654,30 @@ local function CreateFrames()
     itemRow:SetScript("OnLeave", function(s) SetBorder(s.edges, C.line); GameTooltip:Hide() end)
 
     -- section title + rule
-    f.section = Text(f, 11, C.accent)
-    f.section:SetPoint("TOPLEFT", 12, -90)
+    f.section = Text(f, 12, C.accent)
+    f.section:SetPoint("TOPLEFT", 12, -126)
     f.section:SetPoint("RIGHT", -40, 0)
     f.section:SetWordWrap(false)
     f.count = Text(f, 11, C.dim, "RIGHT")
-    f.count:SetPoint("TOPRIGHT", -14, -90)
+    f.count:SetPoint("TOPRIGHT", -14, -126)
+    -- column labels, lined up with the rows below
+    local colP = Text(f, 10, C.dim)
+    colP:SetPoint("TOPLEFT", 34, -144)
+    colP:SetText("PLAYER")
+    f.colType = Text(f, 10, C.dim, "CENTER")
+    f.colType:SetPoint("TOP", f, "TOPLEFT", 12 + ROW_W - 61, -144)
+    f.colType:SetText("TYPE")
+    local colR = Text(f, 10, C.dim, "RIGHT")
+    colR:SetPoint("TOPRIGHT", f, "TOPLEFT", 12 + ROW_W - 8, -144)
+    colR:SetText("ROLL")
     local rule = Texture(f, "BORDER", C.line)
-    rule:SetPoint("TOPLEFT", 12, -104); rule:SetPoint("TOPRIGHT", -12, -104); rule:SetHeight(1)
+    rule:SetPoint("TOPLEFT", 12, -158); rule:SetPoint("TOPRIGHT", -12, -158); edgeList[rule] = true; Px(rule, true)
 
     -- list (mouse-wheel scrolling with a thin thumb)
     local scroll = CreateFrame("ScrollFrame", nil, f)
     f.scroll = scroll
-    scroll:SetPoint("TOPLEFT", 12, -110)
-    scroll:SetPoint("BOTTOMRIGHT", -22, 92)
+    scroll:SetPoint("TOPLEFT", 12, -LIST_TOP)
+    scroll:SetPoint("BOTTOMRIGHT", -22, FOOT_H)
     scroll:EnableMouseWheel(true)
     f.content = CreateFrame("Frame", nil, scroll)
     f.content:SetSize(ROW_W, 1)
@@ -1663,7 +1716,7 @@ local function CreateFrames()
     local bar = CreateFrame("Frame", nil, f)
     f.progress = bar
     bar:SetSize(BAR_W, 18)
-    bar:SetPoint("BOTTOMLEFT", 12, 64)
+    bar:SetPoint("TOPLEFT", 12, -100) -- right under the item: responded count / raid countdown
     Texture(bar, "BACKGROUND", C.dark, 0.9):SetAllPoints()
     Border(bar, C.line)
     bar.fill = bar:CreateTexture(nil, "BORDER")
@@ -1675,16 +1728,16 @@ local function CreateFrames()
 
     hint = Text(f, 11, C.dim)
     hint:SetPoint("BOTTOMLEFT", 12, 46)
-    hint:SetWidth(256)
+    hint:SetWidth(BAR_W)
     hint:SetWordWrap(false)
 
-    local btnClear = W.Button(f, 62, 24, "Clear")
+    local btnClear = W.Button(f, 74, 26, "Clear")
     btnClear:SetPoint("BOTTOMLEFT", 12, 12)
     btnClear:SetScript("OnClick", function() ResetData() end)
-    btnRules = W.Button(f, 62, 24, "Rules")
-    btnRules:SetPoint("LEFT", btnClear, "RIGHT", 5, 0)
+    btnRules = W.Button(f, 74, 26, "Rules")
+    btnRules:SetPoint("LEFT", btnClear, "RIGHT", 6, 0)
     btnRules:SetScript("OnClick", AnnounceRules)
-    btnAnnounce = W.Button(f, 122, 24, "Announce Winner", true)
+    btnAnnounce = W.Button(f, BAR_W - 74 - 74 - 12, 26, "Announce Winner", true)
     btnAnnounce:SetPoint("BOTTOMRIGHT", -12, 12)
     btnAnnounce:SetScript("OnClick", function() Announce(false) end)
 
@@ -1708,7 +1761,7 @@ local function CreateFrames()
     elseif RegisterAddonMessagePrefix then pcall(RegisterAddonMessagePrefix, PREFIX) end
     for _, e in ipairs(ROSTER_EVENTS) do SafeRegister(f, e) end
     for _, e in ipairs({ "LOOT_OPENED", "LOOT_CLOSED", "LOOT_SLOT_CLEARED", "TRADE_SHOW", "TRADE_PLAYER_ITEM_CHANGED",
-                         "TRADE_ACCEPT_UPDATE", "UI_INFO_MESSAGE" }) do SafeRegister(f, e) end
+                         "TRADE_ACCEPT_UPDATE", "UI_INFO_MESSAGE", "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED" }) do SafeRegister(f, e) end
     f:SetScript("OnEvent", function(_, event, msg, sender, a3, a4)
         if event == "CHAT_MSG_ADDON" then OnAddonMessage(msg, sender, a4) return end
         -- WoW Forever hides chat text and names from addons while in combat ("secret" values); those
@@ -1731,6 +1784,8 @@ local function CreateFrames()
             CaptureTrade()
         elseif event:find("^CHAT_MSG_") then
             OnGroupChat(event, msg, sender)
+        elseif event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then
+            C_Timer.After(0, RepixelEdges)
         elseif event == "PLAYER_REGEN_ENABLED" then
             if #pendingChat > 0 then C_Timer.After(0.5, FlushChat) end
         else

@@ -534,6 +534,7 @@ if CysChangelog then
                   "Interrupts: party kick tracker. A small list of whose interrupt is ready in your group, with a countdown. Players running Cys's UI share their interrupts with each other, also mid-fight. Move it in /cui layout, switch on the Interrupts page.",
                   "Interrupts: missed interrupts. When your interrupt goes off but the enemy keeps casting (immune or too late), you see Kick missed on <target>. Show it only to you, in the same place as interrupts, or not at all.",
                   "Interrupts: a count per dungeon or raid at the end of the line (#4), and an option to announce only inside dungeons and raids.",
+                  "Upgrade: with the Forever Leveling BiS addon installed, gear is scored with its stat weights for your spec and level (they change by themselves at 10, 15, 20 and so on). Turn it off on the Upgrade page to go back to your own profiles.",
               },
               fixed = {
                   "Roll Tracker: the master looter is now recognized on WoW Forever, so a master looter who isn't leader or assistant can announce in raids.",
@@ -542,6 +543,7 @@ if CysChangelog then
               improved = {
                   "Interrupts: the line names the enemy and the spell you stopped more often. Names are remembered from when the cast started, before the game hides them mid-fight. When the game blocks chat, the full line still shows in your own chat.",
                   "Cooldowns: another Warrior's Battle Shout now lights up your Battle Shout icon too.",
+                  "Roll Tracker: a bigger, cleaner window. A larger item slot with the responded count / countdown right under it, PLAYER / TYPE / ROLL columns with colored MS, OS and SR tags, and a sharp border that no longer loses its top or right edge at some UI scales.",
               },
             },
             { version = "0.58.53", date = "2026-12-04",
