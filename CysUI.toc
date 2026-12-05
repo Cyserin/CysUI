@@ -2,7 +2,7 @@
 ## Title: Cys's UI
 ## Notes: A light, flat gold-and-dark UI for WoW Forever: frames, bars, bags, nameplates, damage meter and more, every piece with its own switch. /cui
 ## Author: Cyserin
-## Version: 0.58.53
+## Version: 0.58.54
 ## SavedVariables: CysUIDB, CysBagsDB, CysTotemsDB, CysRollTrackerDB
 ## SavedVariablesPerCharacter: CysUICharDB
 ## OptionalDeps: Postal, ElvUI, Plater, Platynator, Bagnon
@@ -85,6 +85,8 @@ Modules\CombatText\CysGameText.lua
 Modules\CombatText\CysScrollText.lua
 Modules\Threat\CysThreat.lua
 Modules\Consumables\CysConsumables.lua
+Modules\Consumables\CysConsumeBarData.lua
+Modules\Consumables\CysConsumeBar.lua
 Modules\Cooldowns\CysCooldowns.lua
 Modules\Resource\CysResource.lua
 Modules\Swing\CysSwing.lua

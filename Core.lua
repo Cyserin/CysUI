@@ -518,9 +518,17 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.53",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.54",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.54", date = "2026-12-04",
+              added = {
+                  "Consumable Bar: one button per buff - food, main / off-hand stone or oil, flask, each elixir type, stamina drink, special and Blasted Lands buffs - plus a second row for potions, runes, healthstones and explosives. Each button uses the best item you carry and shows how many you have; a gold edge means the buff is missing, dimmed with a timer means it's up. Right-click a button to choose the item. Settings on the Consumables page, move it in /cui layout.",
+              },
+              improved = {
+                  "Cooldowns: another Warrior's Battle Shout now lights up your Battle Shout icon too.",
+              },
+            },
             { version = "0.58.53", date = "2026-12-04",
               added = {
                   "Quest Tracker: a line at the bottom adds up the XP of every quest you're tracking and says whether doing them all levels you (\"levels you to 23 (+1,200 over)\") or how much of a level it is. Track just a dungeon's quests to see what the run is worth. Switch on the Quest Tracker page; the XP bar tooltip shows it too.",

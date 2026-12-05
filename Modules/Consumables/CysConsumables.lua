@@ -517,13 +517,14 @@ local function Enable()
             Refresh()
         end
     end)
+    if CUI.ConsumeBar then CUI.ConsumeBar.Enable() end
 end
 
 CUI:RegisterModule({
     key = "consumables",
     name = "Consumables",
     addon = "CysUI",
-    desc = "Macros that always use your best food, drink, potions, bandage and healthstone (conjured first), and a restock list that buys what you're short at vendors.",
+    desc = "Macros that always use your best food, drink, potions, bandage and healthstone (conjured first), a consumable bar for flasks, elixirs, weapon buffs and potions, and a restock list that buys what you're short at vendors.",
     onEnable = Enable,
     open = function() CUI:OpenConfig("Consumables") end,
 })
@@ -606,6 +607,9 @@ CUI:RegisterPage("Consumables", function(page)
     foodNote:SetJustifyH("LEFT")
     foodNote:SetText("0 stacks = off. Bought when you open a vendor that sells food or water of your level's step (1, 5, 15, 25, 35, 45) - never anything lower. Plain food you already carry that is as good or better counts, whatever it is called (with the switch above, food from the step below counts too, so 2 stacks of it and 4 to keep buys 2); Well Fed and conjured food do not.")
     y = y - 54
+
+    ---------------------------------------------------------------- consumable bar (CysConsumeBar.lua)
+    if CUI.ConsumeBar then y = CUI.ConsumeBar.Settings(page, y, width) end
 
     ---------------------------------------------------------------- restock list
     W.Header(page, "Restock list (this character)", width):SetPoint("TOPLEFT", 0, y); y = y - 28
