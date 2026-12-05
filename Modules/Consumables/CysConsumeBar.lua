@@ -27,7 +27,9 @@ local DEFAULTS = {
     empty = "hide",      -- hide / show: buttons for things you don't carry
     combatRow = "below", -- below / right / off
     size = 32,
+    perRow = 20,         -- buttons per row before wrapping (each row group wraps on its own)
     timers = true,       -- time left on active buffs
+    labels = "under",    -- under / on / off: short name (Str, Agi, MH...) per button
     pins = {},           -- [name - realm] = { [category key] = item name }
     learned = {},        -- [item name] = { n = buff name, id = spell ID } read from the item's own spell
 }
@@ -496,6 +498,9 @@ local function MakeButton(cat)
     b.timer:SetFont(CysUICompat.Font(), CysUICompat.FontSize(11), "OUTLINE")
     b.timer:SetPoint("CENTER", 0, 1)
     b.timer:SetTextColor(1, 1, 1)
+    b.label = top:CreateFontString(nil, "OVERLAY")
+    b.label:SetFont(CysUICompat.Font(), CysUICompat.FontSize(9), "OUTLINE")
+    b.label:SetText(cat.short or "")
     b.edges = W.Border(b, 1, T.line, "OVERLAY")
     b:SetScript("OnEnter", function(self)
         self.hot = true
@@ -537,22 +542,42 @@ local function Layout()
     for _, b in ipairs(shown) do
         if b.cat.row == "combat" then combat[#combat + 1] = b else buffs[#buffs + 1] = b end
     end
-    for _, b in ipairs(shown) do b:SetSize(S, S); b:ClearAllPoints() end
+    local LH = (db.labels == "under") and 11 or 0 -- room for the label under each row
+    for _, b in ipairs(shown) do
+        b:SetSize(S, S)
+        b:ClearAllPoints()
+        b.label:ClearAllPoints()
+        if db.labels == "under" then
+            b.label:SetPoint("TOP", b, "BOTTOM", 0, -1)
+            b.label:SetTextColor(T.dim[1], T.dim[2], T.dim[3])
+        else
+            b.label:SetPoint("TOP", b, "TOP", 0, -2)
+            b.label:SetTextColor(1, 1, 1)
+        end
+        b.label:SetShown(db.labels ~= "off")
+    end
+    local per = max(1, db.perRow or 20)
+    -- lay a group out as a grid of `per` columns starting at (x0, y0); returns its width and height
+    local function Grid(list, x0, y0)
+        if #list == 0 then return 0, 0 end
+        for i, b in ipairs(list) do
+            local col, row = (i - 1) % per, floor((i - 1) / per)
+            b:SetPoint("TOPLEFT", x0 + col * (S + GAP), y0 - row * (S + GAP + LH))
+        end
+        local cols, rows = min(#list, per), math.ceil(#list / per)
+        return cols * S + (cols - 1) * GAP, rows * (S + LH) + (rows - 1) * GAP
+    end
     local w, h
     if db.combatRow == "right" then
-        local x = PAD
-        for i, b in ipairs(buffs) do b:SetPoint("TOPLEFT", x, -PAD); x = x + S + GAP end
-        if #buffs > 0 and #combat > 0 then x = x + GAP * 3 end
-        for _, b in ipairs(combat) do b:SetPoint("TOPLEFT", x, -PAD); x = x + S + GAP end
-        w, h = max(S, x - GAP - PAD) + PAD * 2, S + PAD * 2
+        local bw, bh = Grid(buffs, PAD, -PAD)
+        local cx = PAD + bw + ((bw > 0 and #combat > 0) and GAP * 4 or 0)
+        local cw, ch = Grid(combat, cx, -PAD)
+        w, h = max(S, cx - PAD + cw) + PAD * 2, max(S, bh, ch) + PAD * 2
     else
-        for i, b in ipairs(buffs) do b:SetPoint("TOPLEFT", PAD + (i - 1) * (S + GAP), -PAD) end
-        local y2 = (#buffs > 0) and -(PAD + S + GAP) or -PAD
-        for i, b in ipairs(combat) do b:SetPoint("TOPLEFT", PAD + (i - 1) * (S + GAP), y2) end
-        local n = max(#buffs, #combat, 1)
-        local rows = ((#buffs > 0) and 1 or 0) + ((#combat > 0) and 1 or 0)
-        w = PAD * 2 + n * S + (n - 1) * GAP
-        h = PAD * 2 + max(rows, 1) * S + (max(rows, 1) - 1) * GAP
+        local bw, bh = Grid(buffs, PAD, -PAD)
+        local cy = -PAD - bh - ((bh > 0 and #combat > 0) and GAP * 3 or 0)
+        local cw, ch = Grid(combat, PAD, cy)
+        w, h = max(S, bw, cw) + PAD * 2, max(S, -cy - PAD + ch) + PAD * 2
     end
     bar:SetSize(w, h)
     if CUI.movers and CUI.movers.consumebar then CUI:ApplyLayout("consumebar") end
@@ -684,15 +709,22 @@ function CB.Settings(page, y, width)
         { "below", "Combat row: Below the buffs" },
         { "right", "Combat row: Beside the buffs" },
         { "off", "Combat row: Off" },
-    }, function() return db.combatRow end, function(v) db.combatRow = v; CB.Rebuild() end):SetPoint("TOPLEFT", 4, y); y = y - 36
+    }, function() return db.combatRow end, function(v) db.combatRow = v; CB.Rebuild() end):SetPoint("TOPLEFT", 4, y); y = y - 32
+    W.Dropdown(page, 300, {
+        { "under", "Short labels: Under the buttons" },
+        { "on", "Short labels: On the buttons" },
+        { "off", "Short labels: Off" },
+    }, function() return db.labels end, function(v) db.labels = v; CB.Rebuild() end):SetPoint("TOPLEFT", 4, y); y = y - 36
     W.Stepper(page, "Button size", function() return db.size end, function(v) db.size = v; CB.Rebuild() end, 24, 44, 2)
+        :SetPoint("TOPLEFT", 4, y); y = y - 32
+    W.Stepper(page, "Buttons per row", function() return db.perRow end, function(v) db.perRow = v; CB.Rebuild() end, 2, 20, 1)
         :SetPoint("TOPLEFT", 4, y); y = y - 32
     W.Checkbox(page, "Show time left on buffs that are up", function() return db.timers end, function(on)
         db.timers = on
         Paint()
     end):SetPoint("TOPLEFT", 4, y); y = y - 32
     local notes = W.Notes(page, 4, y, width - 8, "", {
-        { "Top row", "food, weapon stone / oil (main and off hand), flask, one button per elixir type, special and Blasted Lands buffs. A gold edge means you carry it but the buff is missing; dimmed with a timer means it's up." },
+        { "Top row", "food, weapon stone / oil (main and off hand), flask, one button per stat (a second elixir for the same stat replaces the first on WoW Forever, so one is all you need), and special buffs. A gold edge means you carry it but the buff is missing; dimmed with a timer means it's up." },
         { "Second row", "healing and mana potions, runes, rage potions, healthstone / tea / Whipper Root, utility potions and explosives, with their cooldowns." },
         { "Right-click", "a button to choose which item it uses (saved for this character). Auto goes back to the best one you carry." },
         "Clicks work in combat; a button only switches to a different item out of combat. Move the bar in /cui layout.",

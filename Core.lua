@@ -523,7 +523,7 @@ if CysChangelog then
         entries = {
             { version = "0.58.54", date = "2026-12-04",
               added = {
-                  "Consumable Bar: one button per buff - food, main / off-hand stone or oil, flask, each elixir type, stamina drink, special and Blasted Lands buffs - plus a second row for potions, runes, healthstones and explosives. Each button uses the best item you carry and shows how many you have; a gold edge means the buff is missing, dimmed with a timer means it's up. Right-click a button to choose the item. Settings on the Consumables page, move it in /cui layout.",
+                  "Consumable Bar: one button per buff - food, main / off-hand stone or oil, flask, one per elixir stat (WoW Forever's new elixirs included; Blasted Lands buffs sit with their stat), stamina and special buffs - plus a second row for potions, runes, healthstones and explosives. Each button uses the best item you carry and shows how many you have; a gold edge means the buff is missing, dimmed with a timer means it's up. Right-click a button to choose the item. Pick how many buttons go on each row, and short labels (Str, Agi, MH...) under or on the buttons. Settings on the Consumables page, move it in /cui layout.",
               },
               improved = {
                   "Cooldowns: another Warrior's Battle Shout now lights up your Battle Shout icon too.",
