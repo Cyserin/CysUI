@@ -529,12 +529,15 @@ if CysChangelog then
                   "Roll Tracker: alt-click an item in the loot window, your bags or a chat link to call a roll for it. In a raid the timer now starts when you call the roll, with a 5, 3, 2, 1 countdown in chat.",
                   "Roll Tracker: items you won for someone else go in the trade window by themselves when you trade that player.",
                   "Roll Tracker: award history with MS / OS and whether the item was given or traded. Click the note button in the window header (or /crt export) to copy it.",
+                  "Roll Tracker: Soft Res. Type /crt sr (or use the button on the Roll Tracker page) and paste the CSV export from softres.it. A reserved item rolls only among the players who reserved it, and with one reserver it's simply theirs. Reserved items are marked SR in the loot list.",
+                  "Roll Tracker: disenchanter. Set one with /crt de <name> (or target them and click Use my target on the Roll Tracker page). An item you called that nobody rolls on goes to them, and right-click Roll in the loot list sends an item straight to them.",
                   "Interrupts: party kick tracker. A small list of whose interrupt is ready in your group, with a countdown. Players running Cys's UI share their interrupts with each other, also mid-fight. Move it in /cui layout, switch on the Interrupts page.",
                   "Interrupts: missed interrupts. When your interrupt goes off but the enemy keeps casting (immune or too late), you see Kick missed on <target>. Show it only to you, in the same place as interrupts, or not at all.",
                   "Interrupts: a count per dungeon or raid at the end of the line (#4), and an option to announce only inside dungeons and raids.",
               },
               fixed = {
                   "Roll Tracker: the master looter is now recognized on WoW Forever, so a master looter who isn't leader or assistant can announce in raids.",
+                  "Roll Tracker: when several people in the group run Cys's UI, the winner is announced only once (by whoever called the roll) instead of by everyone.",
               },
               improved = {
                   "Interrupts: the line names the enemy and the spell you stopped more often. Names are remembered from when the cast started, before the game hides them mid-fight. When the game blocks chat, the full line still shows in your own chat.",

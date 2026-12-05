@@ -17,7 +17,12 @@
 -- Master looter: a loot list sits next to the window with Roll / Give buttons. Winners you hold get put
 -- in the trade window when you trade them.
 --
+-- Soft Res: paste a softres.it CSV (/crt sr); reserved items roll only among their reservers, one reserver gets it.
+-- Disenchanter (/crt de <name>): items nobody rolls on go to them; right-click Roll in the loot list sends one there.
+-- Several group members running Cys's UI: only one copy auto-announces (addon messages, prefix CysRT).
+--
 -- Commands: /crt (toggle) | /crt start [item] | /crt clear | /crt announce | /crt history | /crt export | /crt status
+--           /crt sr [clear] | /crt de [name | clear]
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
     key = "rolls", name = "Cys's Roll Tracker",
@@ -29,14 +34,14 @@ local ADDON_NAME = ...
 
 CysRollTracker = CysRollTracker or {}
 local RT = CysRollTracker
-RT.version = "1.4.0"
+RT.version = "1.5.0"
 
 local format, sort, ceil = string.format, table.sort, math.ceil
 local max, min = math.max, math.min
 
 local DEFAULTS = { raidAutoAnnounce = true, raidWindow = 20, leaderLinks = true, startChannel = "RAID",
                    msOs = true, osMax = 99, countdown = true, altClick = true, lootPanel = true, lootQuality = 2,
-                   autoTrade = true }
+                   autoTrade = true, srOn = true }
 local DB = {} -- replaced by the saved table on ADDON_LOADED
 
 --------------------------------------------------------------------------------
@@ -147,6 +152,13 @@ end
 -- Forever names are "First Last" (or "First-Last" in some events): match on the first name only
 local function ShortName(name) return type(name) == "string" and (name:match("^([^%- ]+)") or name) or nil end
 
+local function PlainV(v)
+    if CysUICompat and CysUICompat.Plain then return CysUICompat.Plain(v) end
+    return v
+end
+
+local function MyName() return ShortName(PlainV((UnitName("player")))) end
+
 -- Raid rank of a sender (2 leader, 1 assistant, 0 member) and whether they are the master looter
 local function RaidRank(short)
     if not (IsInRaid() and GetRaidRosterInfo) then return 0, false end
@@ -167,6 +179,7 @@ local rolls, passes = {}, {} -- [shortName] = roll / true
 local rerolls, ignored = {}, {} -- [shortName] = later roll (not counted) / "54 (1-50)" (wrong range)
 local rollType = {}             -- [shortName] = "MS" / "OS"
 local tieOnly                   -- set of names during a tie re-roll; nil otherwise
+local srOnly                    -- soft reserved item: [lower name] = name of each reserver; nil otherwise
 local roundItem                 -- item link the current round is for, if any
 local roundMine, roundLoot      -- you called this round / it came from the open loot window
 local announced = false
@@ -200,6 +213,82 @@ local function SameItem(a, b)
 end
 
 local function OsMax() return DB.osMax or 99 end
+
+--------------------------------------------------------------------------------
+-- Soft Res: a softres.it CSV export pasted in game. DB.softres = { items = { [itemID] = { names } }, n, t }
+--------------------------------------------------------------------------------
+local function Reservers(link)
+    if not (DB.srOn and DB.softres and DB.softres.items) then return nil end
+    local id = ItemID(link)
+    local list = id and DB.softres.items[id]
+    return (list and #list > 0) and list or nil
+end
+
+-- one CSV line into fields ("quoted, values" and "" inside quotes handled)
+local function SplitCSV(line)
+    local out, pos, n = {}, 1, #line
+    while pos <= n + 1 do
+        if line:sub(pos, pos) == '"' then
+            local val, i = {}, pos + 1
+            while i <= n do
+                local ch = line:sub(i, i)
+                if ch == '"' then
+                    if line:sub(i + 1, i + 1) == '"' then val[#val + 1] = '"'; i = i + 2
+                    else i = i + 1 break end
+                else val[#val + 1] = ch; i = i + 1 end
+            end
+            out[#out + 1] = table.concat(val)
+            local comma = line:find(",", i, true)
+            pos = comma and comma + 1 or n + 2
+        else
+            local comma = line:find(",", pos, true)
+            out[#out + 1] = line:sub(pos, (comma or n + 1) - 1)
+            pos = comma and comma + 1 or n + 2
+        end
+    end
+    return out
+end
+
+-- Uses the header's ItemId and Name columns. Without a header: first number = item, first one-word field = player.
+local function ParseSoftRes(text)
+    local items, rows = {}, 0
+    local function add(id, name)
+        id, name = tonumber(id), ShortName(name)
+        if not id or id <= 0 or not name or name == "" then return end
+        items[id] = items[id] or {}
+        for _, n in ipairs(items[id]) do if n:lower() == name:lower() then return end end
+        items[id][#items[id] + 1] = name
+        rows = rows + 1
+    end
+    local colID, colName
+    for line in (text or ""):gmatch("[^\r\n]+") do
+        local f = SplitCSV(line)
+        for i = 1, #f do f[i] = strtrim(f[i]) end
+        local isHeader = false
+        if not colID then
+            local cI, cN
+            for i, v in ipairs(f) do
+                local k = v:lower():gsub("[%s_]", "")
+                if k == "itemid" then cI = i
+                elseif not cN and (k == "name" or k == "player" or k == "character") then cN = i end
+            end
+            if cI and cN then colID, colName, isHeader = cI, cN, true end
+        end
+        if not isHeader then
+            if colID then
+                add(f[colID], f[colName])
+            else
+                local id, name
+                for _, v in ipairs(f) do
+                    if not id and v:match("^%d+$") then id = v
+                    elseif not name and v:match("^[^%d%s%p][^%s%d]*$") then name = v end
+                end
+                add(id, name)
+            end
+        end
+    end
+    return items, rows
+end
 
 local function ItemIcon(link)
     local id = link and tonumber(link:match("item:(%d+)"))
@@ -304,6 +393,58 @@ local function ClassRGB(name)
     return C.text[1], C.text[2], C.text[3]
 end
 
+--------------------------------------------------------------------------------
+-- One announcer: when several group members run Cys's UI, only one copy auto-announces.
+-- The player who called the round announces it. Otherwise (rolls with no called item, or a round started by
+-- someone without Cys's UI) the copy whose player name sorts first among those allowed to announce does.
+-- Addon messages: "H:1" / "H:0" = hello (may announce or not), "C:<itemID>" = I called this round.
+--------------------------------------------------------------------------------
+local PREFIX = "CysRT"
+local peers, claim, helloQueued = {}, nil, false -- peers[shortName] = may announce (bool)
+
+local function SendAddon(msg)
+    local ch = GroupChannel()
+    local f = (C_ChatInfo and C_ChatInfo.SendAddonMessage) or SendAddonMessage
+    if ch and f then pcall(f, PREFIX, msg, ch) end
+end
+
+local function QueueHello()
+    if helloQueued or not (IsInGroup and IsInGroup()) then return end
+    helloQueued = true
+    C_Timer.After(2, function()
+        helloQueued = false
+        SendAddon("H:" .. (CanAnnounce() and 1 or 0))
+    end)
+end
+
+local function OnAddonMessage(prefix, text, from)
+    if PlainV(prefix) ~= PREFIX then return end
+    text, from = PlainV(text), ShortName(PlainV(from))
+    if type(text) ~= "string" or not from or from == MyName() then return end
+    local tag, val = text:match("^(%a):(.*)$")
+    if tag == "H" then
+        local known = peers[from] ~= nil
+        peers[from] = val == "1"
+        if not known then QueueHello() end -- answer newcomers so both sides know each other
+    elseif tag == "C" then
+        claim = { name = from, id = tonumber(val) or 0, t = GetTime() }
+    end
+end
+
+-- Should this copy send the automatic announcement / countdown?
+local function IsDesignated()
+    if roundMine then return true end
+    if not CanAnnounce() then return false end
+    local me = MyName()
+    if claim and GetTime() - claim.t < 180 and (not roundItem or claim.id == (ItemID(roundItem) or 0)) then return false end
+    if not me then return true end
+    ScanClasses()
+    for name, can in pairs(peers) do
+        if can and classByName[name] and name < me then return false end
+    end
+    return true
+end
+
 -- quality color from an item link (old |cffRRGGBB or the newer quality codes)
 local function QualityRGB(link)
     if type(link) == "string" then
@@ -355,7 +496,10 @@ local function ShowItem()
         itemRow.plus:Hide()
         SetBorder(itemRow.iconEdges, { QualityRGB(roundItem) })
         itemRow.text:SetText(roundItem)
+        local sr = {}
+        if srOnly then for _, n in pairs(srOnly) do sr[#sr + 1] = n end; sort(sr) end
         itemRow.sub:SetText(tieOnly and "|cFFFFD100Tie re-roll|r"
+            or (#sr > 0 and ("|cFF8FB8FFSoft res:|r " .. table.concat(sr, ", ")))
             or (DB.msOs and format("MS /roll  -  OS /roll %d  -  or pass", OsMax()) or "Rolling now  -  /roll or type pass"))
     else
         itemRow.icon:Hide()
@@ -408,6 +552,8 @@ local function Refresh()
         for n in pairs(tieOnly) do t[#t + 1] = n end
         sort(t)
         frame.section:SetText(GOLD .. "TIE RE-ROLL|r  |cFFE0E0E0" .. table.concat(t, ", ") .. "|r")
+    elseif srOnly then
+        frame.section:SetText(GOLD .. "SOFT RES ROLLS|r")
     else
         frame.section:SetText(GOLD .. "ROLLS|r")
     end
@@ -456,7 +602,7 @@ local function Refresh()
         local ig = {}
         for name, txt in pairs(ignored) do ig[#ig + 1] = name .. " " .. txt end
         sort(ig)
-        extra[#extra + 1] = "|cFF9A9A9AWrong range (not counted):|r |cFF777777" .. table.concat(ig, ", ") .. "|r"
+        extra[#extra + 1] = "|cFF9A9A9ANot counted:|r |cFF777777" .. table.concat(ig, ", ") .. "|r"
     end
     frame.extra:ClearAllPoints()
     frame.extra:SetPoint("TOPLEFT", 2, -(y + 4))
@@ -467,7 +613,7 @@ local function Refresh()
     frame:SetHeight(110 + min(LIST_MAX, max(LIST_MIN, contentH)) + 92)
 
     local responded = #list + #passed
-    local need = tieOnly and Count(tieOnly) or GroupSize()
+    local need = tieOnly and Count(tieOnly) or (srOnly and Count(srOnly)) or GroupSize()
     lastResp, lastNeed = responded, need
     local ok = CanAnnounce()
     btnAnnounce:SetActive(ok)
@@ -476,7 +622,7 @@ local function Refresh()
     UpdateHint()
 
     -- everyone answered: no need to wait for the timer
-    if not announced and need >= 2 and responded >= need and ok
+    if not announced and (need >= 2 or (srOnly and need >= 1)) and responded >= need and ok
         and (not IsInRaid() or DB.raidAutoAnnounce) then
         announced = true
         Announce(true)
@@ -523,7 +669,7 @@ local function StartWindow()
         for _, s in ipairs({ 5, 3, 2, 1 }) do
             if seconds > s then
                 C_Timer.After(seconds - s, function()
-                    if token == windowToken and not announced and not ChatLocked() then
+                    if token == windowToken and not announced and not ChatLocked() and IsDesignated() then
                         SendGroup(s == 5 and "Rolls close in 5" or tostring(s), DB.startChannel == "RAID_WARNING")
                     end
                 end)
@@ -536,7 +682,7 @@ end
 local function ResetData(keepItem)
     rolls, passes, rerolls, ignored, rollType = {}, {}, {}, {}, {}
     tieOnly = nil
-    if not keepItem then roundItem, roundMine, roundLoot = nil, nil, nil end
+    if not keepItem then roundItem, roundMine, roundLoot, srOnly = nil, nil, nil, nil end
     announced = false
     CancelWindow()
     ShowItem()
@@ -553,11 +699,27 @@ end
 local function StartRound(link, announce)
     ResetData()
     roundItem, roundMine = link, announce and true or false
+    local res = Reservers(link)
+    if res then
+        srOnly = {}
+        for _, n in ipairs(res) do srOnly[n:lower()] = n end
+    end
     ShowItem()
     if frame and not frame:IsShown() then frame:Show() end
     if announce and link and (IsInGroup and IsInGroup()) and CanAnnounce() then
+        SendAddon("C:" .. (ItemID(link) or 0)) -- other Cys's UI copies leave this round's announcing to you
+        if res and #res == 1 then
+            -- one reserver: no roll needed
+            SendGroup(format("[Cys's Roll Tracker] %s is soft reserved by %s - it's theirs!", link, res[1]),
+                DB.startChannel == "RAID_WARNING")
+            AddHistory(res[1], 0, "SR")
+            ResetData()
+            if OnWinner then OnWinner(res[1], link) end
+            return
+        end
         local secs = IsInRaid() and DB.raidAutoAnnounce and format(" (%ds)", max(5, DB.raidWindow or 20)) or ""
         local how = DB.msOs and format("/roll for MS, /roll %d for OS", OsMax()) or "/roll or type pass"
+        if res then how = "soft reserved: only " .. table.concat(res, ", ") .. " /roll" end
         SendGroup(format("[Cys's Roll Tracker] Roll for %s - %s%s", link, how, secs),
             DB.startChannel == "RAID_WARNING")
         -- the timer runs from the call (not the first roll) when you start the round yourself
@@ -606,21 +768,33 @@ Announce = function(isAuto)
 
     local prefix = isAuto and "[Cys's Roll Tracker - Auto]" or "[Cys's Roll Tracker]"
     local what = roundItem and (" for " .. roundItem) or ""
+    -- another Cys's UI copy announces this round: do the same bookkeeping without chat
+    local Out = SendGroup
+    if isAuto and not IsDesignated() then Out = function() end end
+    local sr = srOnly and true or false
 
     if #winners > 1 then
-        SendGroup(format("%s TIE at %d%s%s between %s! Only you re-roll!", prefix, highest,
+        Out(format("%s TIE at %d%s%s between %s! Only you re-roll!", prefix, highest,
             DB.msOs and (" " .. kind) or "", what, table.concat(winners, ", ")))
         ResetData(true)
         tieOnly = {}
         for _, n in ipairs(winners) do tieOnly[n] = true end
         RequestRefresh()
     elseif #winners == 1 then
-        SendGroup(format("%s Winner%s: %s with %s %d!", prefix, roundItem and (" of " .. roundItem) or "", winners[1],
-            DB.msOs and (kind == "OS" and "an OS roll of" or "an MS roll of") or "a roll of", highest))
-        AddHistory(winners[1], highest, kind)
+        Out(format("%s Winner%s: %s with %s %d!", prefix, roundItem and (" of " .. roundItem) or "", winners[1],
+            sr and "a soft res roll of" or (DB.msOs and (kind == "OS" and "an OS roll of" or "an MS roll of") or "a roll of"),
+            highest))
+        AddHistory(winners[1], highest, sr and "SR" or kind)
         local link, mine, fromLoot = roundItem, roundMine, roundLoot
         ResetData()
         if OnWinner and mine then OnWinner(winners[1], link, fromLoot) end
+    elseif roundItem and roundMine and DB.disenchanter then
+        -- nobody rolled on an item you called: it goes to the disenchanter
+        local de, link, fromLoot = DB.disenchanter, roundItem, roundLoot
+        SendGroup(format("%s Nobody rolled on %s - it goes to %s to disenchant.", prefix, link, de))
+        AddHistory(de, 0, "DE")
+        ResetData()
+        if OnWinner then OnWinner(de, link, fromLoot) end
     else
         if not isAuto then SendGroup(prefix .. " No rolls recorded.") end
         announced = false
@@ -654,8 +828,10 @@ local function CheckGroupStatus()
     local size = GetNumGroupMembers and GetNumGroupMembers() or 0
     if size >= 2 then
         if IsInRaid() and not CanAnnounce() and not manualOpen then frame:Hide() end
+        QueueHello() -- joined, roster or rank changed: tell other Cys's UI copies
     else
         manualOpen = false
+        wipe(peers); claim = nil
         frame:Hide()
     end
     RequestRefresh()
@@ -677,9 +853,14 @@ local function OnSystemMessage(msg)
     if not name then return end
     name, roll, lo, hi = ShortName(name), tonumber(roll), tonumber(lo), tonumber(hi)
     if tieOnly and not tieOnly[name] then return end -- tie re-roll: only the tied players count
+    if srOnly and not srOnly[name:lower()] then -- soft reserved: only the reservers count
+        if not rolls[name] then ignored[name] = format("%d (no reserve)", roll) end
+        RequestRefresh()
+        return
+    end
     local kind
     if lo == 1 and hi == 100 then kind = "MS"
-    elseif DB.msOs and lo == 1 and hi == OsMax() then kind = "OS" end
+    elseif DB.msOs and lo == 1 and hi == OsMax() then kind = srOnly and "MS" or "OS" end -- reservers all compete
     if not kind then
         if not rolls[name] then ignored[name] = format("%d (%d-%d)", roll, lo or 0, hi or 0) end
         RequestRefresh()
@@ -712,6 +893,7 @@ local function OnGroupChat(event, msg, sender)
         end
     end
     if tieOnly and not tieOnly[name] then return end
+    if srOnly and not srOnly[name:lower()] then return end
     local clean = strtrim(msg):lower()
     if (clean == "pass" or clean == "p" or clean == "pass chest") and name and not rolls[name] then
         passes[name] = true
@@ -732,13 +914,6 @@ local function SafeRegister(f, event) pcall(f.RegisterEvent, f, event) end -- sk
 local lootPanel, lootOpen = nil, false
 local lootWinners, giving = {}, {} -- [loot slot] = { link, name } / winner name while GiveMasterLoot runs
 local LOOT_ROW_H, LOOT_W = 28, 252
-
-local function PlainV(v)
-    if CysUICompat and CysUICompat.Plain then return CysUICompat.Plain(v) end
-    return v
-end
-
-local function MyName() return ShortName(PlainV((UnitName("player")))) end
 
 -- GiveMasterLoot isn't in Forever's API list: the Give button only works when the client has it
 local function MLGiveAvailable()
@@ -848,6 +1023,8 @@ local function LootRow(i)
         if not r.link then return end
         GameTooltip:SetOwner(s, "ANCHOR_LEFT")
         GameTooltip:SetHyperlink(r.link)
+        local res = Reservers(r.link)
+        if res then GameTooltip:AddLine("Soft reserved: " .. table.concat(res, ", "), 0.56, 0.72, 1, true) end
         GameTooltip:Show()
     end)
     box:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -857,8 +1034,19 @@ local function LootRow(i)
     r.name:SetWordWrap(false)
     r.btn = CysUI.W.Button(r, 84, 20, "Roll")
     r.btn:SetPoint("RIGHT", -3, 0)
-    r.btn:SetScript("OnClick", function()
-        if r.state == "roll" then
+    r.btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    r.btn:SetScript("OnClick", function(_, button)
+        if r.state == "roll" and button == "RightButton" then
+            -- straight to the disenchanter, no roll
+            local de = DB.disenchanter
+            if not de then Say("No disenchanter set: /crt de <name>, or /crt de with them targeted.") return end
+            SendGroup(format("[Cys's Roll Tracker] %s goes to %s to disenchant.", r.link, de))
+            local saved = roundItem
+            roundItem = r.link
+            AddHistory(de, 0, "DE")
+            roundItem = saved
+            OnWinner(de, r.link, true)
+        elseif r.state == "roll" then
             TryStartRound(r.link)
             if roundItem == r.link then roundLoot = true end
         elseif r.state == "give" then
@@ -867,6 +1055,15 @@ local function LootRow(i)
         end
     end)
     r.btn:HookScript("OnEnter", function(s)
+        if r.state == "roll" then
+            GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+            GameTooltip:SetText("Roll")
+            GameTooltip:AddLine("Left-click: call a roll for it.", 1, 1, 1, true)
+            GameTooltip:AddLine(DB.disenchanter and ("Right-click: give it to " .. DB.disenchanter .. " to disenchant.")
+                or "Right-click: send to a disenchanter (set one with /crt de <name>).", 1, 1, 1, true)
+            GameTooltip:Show()
+            return
+        end
         if r.state ~= "give" and r.state ~= "won" then return end
         local w = lootWinners[r.slot]
         GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
@@ -921,7 +1118,8 @@ RefreshLoot = function()
         r.slot, r.link = e.slot, e.link
         r.icon:SetTexture(ItemIcon(e.link) or QUESTION)
         SetBorder(r.iconEdges, { QualityRGB(e.link) })
-        r.name:SetText(e.link)
+        local res = Reservers(e.link)
+        r.name:SetText((res and ("|cFF8FB8FFSR " .. #res .. "|r ") or "") .. e.link)
         local w = lootWinners[e.slot]
         if w and SameItem(w.link, e.link) then
             r.state = canGive and "give" or "won"
@@ -942,7 +1140,7 @@ RefreshLoot = function()
         r:Show()
     end
     for i = #list + 1, #lootPanel.rows do lootPanel.rows[i]:Hide() end
-    lootPanel.count:SetText(#list)
+    lootPanel.count:SetText((DB.disenchanter and ("|cFF9A9A9ADE:|r " .. DB.disenchanter .. "  ") or "") .. #list)
     lootPanel:SetHeight(36 + #list * (LOOT_ROW_H + 2) + 6)
 end
 
@@ -1077,6 +1275,123 @@ local function ExportHistory()
 end
 
 --------------------------------------------------------------------------------
+-- Soft Res import window (paste box) and disenchanter
+--------------------------------------------------------------------------------
+local srBox
+local function SoftResStatus()
+    local sr = DB.softres
+    if not (sr and sr.items and next(sr.items)) then return "No soft reserves loaded." end
+    return format("%d reserves on %d items, loaded %s.", sr.n or 0, Count(sr.items), date("%m/%d %H:%M", sr.t or 0))
+end
+
+local function ClearSoftRes()
+    DB.softres = nil
+    srOnly = nil
+    ShowItem()
+    RequestRefresh()
+    Say("Soft reserves cleared.")
+end
+
+local function ShowSoftResImport()
+    if not srBox then
+        local W = CysUI.W
+        local g = CreateFrame("Frame", "CysRollTrackerSoftResFrame", UIParent)
+        g:SetSize(440, 320)
+        g:SetPoint("CENTER")
+        g:SetFrameStrata("DIALOG")
+        g:SetClampedToScreen(true)
+        g:SetMovable(true)
+        g:EnableMouse(true)
+        g:RegisterForDrag("LeftButton")
+        g:SetScript("OnDragStart", g.StartMoving)
+        g:SetScript("OnDragStop", g.StopMovingOrSizing)
+        g:Hide()
+        Texture(g, "BACKGROUND", C.bg):SetAllPoints()
+        Border(g, C.gold)
+        local title = Text(g, 14, C.accent)
+        title:SetPoint("TOPLEFT", 14, -12)
+        title:SetText("Import Soft Res")
+        local close = CreateFrame("Button", nil, g)
+        close:SetSize(24, 24)
+        close:SetPoint("TOPRIGHT", -6, -6)
+        close.text = W.CloseGlyph(close, { 1, 1, 1 })
+        close:SetScript("OnEnter", function(c) c.text:SetTextColor(1, 0.3, 0.3) end)
+        close:SetScript("OnLeave", function(c) c.text:SetTextColor(1, 1, 1) end)
+        close:SetScript("OnClick", function() g:Hide() end)
+        local how = Text(g, 11, C.text)
+        how:SetPoint("TOPLEFT", 14, -36)
+        how:SetPoint("RIGHT", -14, 0)
+        how:SetText("On softres.it open your raid, export it as CSV, copy it, click the box and press Ctrl+V.")
+        g.status = Text(g, 11, C.dim)
+        g.status:SetPoint("TOPLEFT", 14, -54)
+        g.status:SetPoint("RIGHT", -14, 0)
+
+        local box = CreateFrame("Frame", nil, g)
+        box:SetPoint("TOPLEFT", 14, -74)
+        box:SetPoint("BOTTOMRIGHT", -14, 46)
+        Texture(box, "BACKGROUND", C.dark, 0.9):SetAllPoints()
+        Border(box, C.line)
+        local sf = CreateFrame("ScrollFrame", nil, box)
+        sf:SetPoint("TOPLEFT", 6, -6)
+        sf:SetPoint("BOTTOMRIGHT", -6, 6)
+        local eb = CreateFrame("EditBox", nil, sf)
+        eb:SetMultiLine(true)
+        eb:SetMaxLetters(0)
+        eb:SetAutoFocus(false)
+        eb:SetFontObject(ChatFontNormal)
+        eb:SetWidth(396)
+        eb:SetHeight(200)
+        sf:SetScrollChild(eb)
+        eb:SetScript("OnEscapePressed", function() g:Hide() end)
+        sf:EnableMouseWheel(true)
+        sf:SetScript("OnMouseWheel", function(sc, d)
+            sc:SetVerticalScroll(max(0, min(sc:GetVerticalScroll() - d * 30, sc:GetVerticalScrollRange())))
+        end)
+        box:EnableMouse(true)
+        box:SetScript("OnMouseDown", function() eb:SetFocus() end)
+        g.eb = eb
+
+        local imp = W.Button(g, 110, 24, "Import", true)
+        imp:SetPoint("BOTTOMRIGHT", -14, 12)
+        imp:SetScript("OnClick", function()
+            local items, rows = ParseSoftRes(eb:GetText())
+            if rows == 0 then Say("No reserves found. Paste the CSV export from softres.it.") return end
+            DB.softres = { items = items, n = rows, t = time() }
+            eb:SetText("")
+            g:Hide()
+            ShowItem()
+            Say(format("Soft Res loaded: %d reserves on %d items.%s", rows, Count(items),
+                DB.srOn and "" or " Soft Res is switched off in /cui Roll Tracker."))
+        end)
+        local clr = W.Button(g, 110, 24, "Clear reserves")
+        clr:SetPoint("BOTTOMLEFT", 14, 12)
+        clr:SetScript("OnClick", function() ClearSoftRes(); g.status:SetText(SoftResStatus()) end)
+        tinsert(UISpecialFrames, "CysRollTrackerSoftResFrame")
+        srBox = g
+    end
+    srBox.status:SetText(SoftResStatus())
+    srBox:Show()
+    srBox.eb:SetFocus()
+end
+
+-- /crt de <name>, /crt de (your target), /crt de clear
+local function SetDisenchanter(arg)
+    arg = strtrim(arg or "")
+    if arg:lower() == "clear" or arg:lower() == "off" then
+        DB.disenchanter = nil
+        Say("Disenchanter cleared.")
+    else
+        local name = arg ~= "" and arg or nil
+        if not name and UnitExists("target") and UnitIsPlayer("target") then name = PlainV((UnitName("target"))) end
+        name = ShortName(name)
+        if not name then Say("Usage: /crt de <name>, or target them and type /crt de. /crt de clear removes it.") return end
+        DB.disenchanter = name:sub(1, 1):upper() .. name:sub(2)
+        Say("Disenchanter: " .. DB.disenchanter .. ". Items nobody rolls on go to them.")
+    end
+    if RefreshLoot then RefreshLoot() end
+end
+
+--------------------------------------------------------------------------------
 -- Guide window
 --------------------------------------------------------------------------------
 local guide
@@ -1123,8 +1438,14 @@ local function ToggleGuide()
             GOLD .. "Master looter|r",
             "When you loot as master looter, a loot list opens next to the window: Roll calls a roll, and after the winner is announced Give hands it straight to them. Won items you loot yourself go in the trade window when you trade the winner.",
             "",
+            GOLD .. "Soft Res|r",
+            "/crt sr opens a box: paste the CSV export from softres.it. A reserved item rolls only among its reservers (MS and OS count the same); with one reserver it's simply theirs. The loot list marks reserved items SR.",
+            "",
+            GOLD .. "Disenchanter|r",
+            "/crt de <name> (or /crt de with them targeted). An item you called that nobody rolls on goes to them, and right-click Roll in the loot list sends an item straight to them.",
+            "",
             GOLD .. "Parties|r",
-            "The window opens by itself and the winner is announced once everyone has rolled or passed.",
+            "The window opens by itself and the winner is announced once everyone has rolled or passed. If several of you run Cys's UI, only one of you announces: whoever called the roll.",
             "",
             GOLD .. "Raids|r",
             "Only the raid leader, assistants and master looter get the window automatically and can announce. The winner is announced when the roll window ends (set in /cui under Roll Tracker) or when everyone answered.",
@@ -1137,6 +1458,8 @@ local function ToggleGuide()
             "/crt history - the last 10 winners",
             "/crt export - copy the award history",
             "/crt status - show why announcing is or isn't allowed",
+            "/crt sr - import soft reserves (/crt sr clear removes them)",
+            "/crt de <name> - set the disenchanter (/crt de clear)",
         }, "\n"))
         g:SetHeight(46 + text:GetStringHeight() + 26)
 
@@ -1380,10 +1703,14 @@ local function CreateFrames()
 
     for _, e in ipairs(CHAT_EVENTS) do SafeRegister(f, e) end
     SafeRegister(f, "CHAT_MSG_SYSTEM")
+    SafeRegister(f, "CHAT_MSG_ADDON")
+    if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX)
+    elseif RegisterAddonMessagePrefix then pcall(RegisterAddonMessagePrefix, PREFIX) end
     for _, e in ipairs(ROSTER_EVENTS) do SafeRegister(f, e) end
     for _, e in ipairs({ "LOOT_OPENED", "LOOT_CLOSED", "LOOT_SLOT_CLEARED", "TRADE_SHOW", "TRADE_PLAYER_ITEM_CHANGED",
                          "TRADE_ACCEPT_UPDATE", "UI_INFO_MESSAGE" }) do SafeRegister(f, e) end
-    f:SetScript("OnEvent", function(_, event, msg, sender)
+    f:SetScript("OnEvent", function(_, event, msg, sender, a3, a4)
+        if event == "CHAT_MSG_ADDON" then OnAddonMessage(msg, sender, a4) return end
         -- WoW Forever hides chat text and names from addons while in combat ("secret" values); those
         -- messages are skipped. Rolls and passes made out of combat are read as normal.
         local Plain = CysUICompat and CysUICompat.Plain
@@ -1467,6 +1794,32 @@ if CysUI and CysUI.RegisterPage and CysUI.W then
         y = y - 36
         Row(W.Checkbox(page, "Put won items in the trade window for the winner",
             function() return DB.autoTrade end, function(on) DB.autoTrade = on end))
+        Row(W.Checkbox(page, "Soft Res: reserved items roll only among their reservers",
+            function() return DB.srOn end, function(on) DB.srOn = on; ShowItem() end))
+        local srInfo = W.Text(page, 12, W.T.text or C.text)
+        srInfo:SetPoint("TOPLEFT", 24, y - 4)
+        local imp = W.Button(page, 120, 22, "Import Soft Res")
+        imp:SetPoint("TOPLEFT", 4, y - 24)
+        imp:SetScript("OnClick", ShowSoftResImport)
+        local clr = W.Button(page, 70, 22, "Clear")
+        clr:SetPoint("LEFT", imp, "RIGHT", 6, 0)
+        y = y - 58
+        local deInfo = W.Text(page, 12, W.T.text or C.text)
+        deInfo:SetPoint("TOPLEFT", 24, y - 4)
+        local deT = W.Button(page, 120, 22, "Use my target")
+        deT:SetPoint("TOPLEFT", 4, y - 24)
+        local deC = W.Button(page, 70, 22, "Clear")
+        deC:SetPoint("LEFT", deT, "RIGHT", 6, 0)
+        y = y - 58
+        local function Paint()
+            srInfo:SetText(GOLD .. "Soft Res:|r " .. SoftResStatus())
+            deInfo:SetText(GOLD .. "Disenchanter:|r " .. (DB.disenchanter or "none"))
+        end
+        clr:SetScript("OnClick", function() ClearSoftRes(); Paint() end)
+        deT:SetScript("OnClick", function() SetDisenchanter(""); Paint() end)
+        deC:SetScript("OnClick", function() SetDisenchanter("clear"); Paint() end)
+        page:HookScript("OnShow", Paint)
+        Paint()
         W.Notes(page, 4, y - 6, 480, "", {
             "In a raid the winner is announced this many seconds after the round starts (or sooner if everyone answered).",
             "Only the raid leader, assistants and master looter announce.",
@@ -1474,6 +1827,9 @@ if CysUI and CysUI.RegisterPage and CysUI.W then
             "/roll is main spec, the off spec range is off spec. Only the first roll counts. Ties re-roll among the tied players only.",
             "Master looter: after the winner is announced, the loot list's Give button hands the item over (if the game allows it).",
             "Award history: the note button in the window header, or /crt export.",
+            "Soft Res: paste the CSV export from softres.it (/crt sr). One reserver gets the item without a roll.",
+            "Disenchanter: items you call that nobody rolls on go to them. Right-click Roll in the loot list sends one straight there. Or /crt de <name>.",
+            "If several group members run Cys's UI, only one announces: whoever called the roll.",
             "If the game locks chat mid-fight, announcements wait until the fight ends.",
         })
     end)
@@ -1518,6 +1874,12 @@ SlashCmdList["CYSROLLTRACKER"] = function(msg)
     elseif cmd == "export" then
         ExportHistory()
         return
+    elseif cmd == "sr" then
+        if msg:lower():match("^sr%s+clear") then ClearSoftRes() else ShowSoftResImport() end
+        return
+    elseif cmd == "de" then
+        SetDisenchanter(msg:match("^%S+%s*(.*)$"))
+        return
     end
     msg = msg:lower()
     if msg == "clear" or msg == "reset" then
@@ -1535,6 +1897,13 @@ SlashCmdList["CYSROLLTRACKER"] = function(msg)
         local f = (C_PartyInfo and C_PartyInfo.GetLootMethod) or GetLootMethod
         Say(format("loot method: %s | master loot Give button: %s | waiting trades: %d",
             f and tostring((select(2, pcall(f)))) or "?", tostring(MLGiveAvailable()), #(DB.trades or {})))
+        local others = {}
+        for n, can in pairs(peers) do others[#others + 1] = n .. (can and "" or " (can't announce)") end
+        sort(others)
+        Say(format("auto-announce here: %s | other Cys's UI copies: %s", tostring(IsDesignated()),
+            #others > 0 and table.concat(others, ", ") or "none"))
+        Say(format("soft res: %s | %s | disenchanter: %s", DB.srOn and "on" or "off", SoftResStatus(),
+            DB.disenchanter or "none"))
     else
         RT:Toggle()
     end
