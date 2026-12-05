@@ -524,8 +524,20 @@ if CysChangelog then
             { version = "0.58.54", date = "2026-12-04",
               added = {
                   "Consumable Bar: one button per buff - food, main / off-hand stone or oil, flask, one per elixir stat (WoW Forever's new elixirs included; Blasted Lands buffs sit with their stat), stamina and special buffs - plus a second row for potions, runes, healthstones and explosives. Each button uses the best item you carry and shows how many you have; a gold edge means the buff is missing, dimmed with a timer means it's up. Right-click a button to choose the item. Pick how many buttons go on each row, and short labels (Str, Agi, MH...) under or on the buttons. Settings on the Consumables page, move it in /cui layout.",
+                  "Roll Tracker, master looter tools: when you loot as master looter, a loot list opens next to the Roll Tracker with a Roll button per item, and after the winner is announced a Give button hands it straight to them (if the game allows it).",
+                  "Roll Tracker: main spec / off spec rolls. /roll is MS, /roll 99 is OS, and MS always beats OS. The OS range can be changed.",
+                  "Roll Tracker: alt-click an item in the loot window, your bags or a chat link to call a roll for it. In a raid the timer now starts when you call the roll, with a 5, 3, 2, 1 countdown in chat.",
+                  "Roll Tracker: items you won for someone else go in the trade window by themselves when you trade that player.",
+                  "Roll Tracker: award history with MS / OS and whether the item was given or traded. Click the note button in the window header (or /crt export) to copy it.",
+                  "Interrupts: party kick tracker. A small list of whose interrupt is ready in your group, with a countdown. Players running Cys's UI share their interrupts with each other, also mid-fight. Move it in /cui layout, switch on the Interrupts page.",
+                  "Interrupts: missed interrupts. When your interrupt goes off but the enemy keeps casting (immune or too late), you see Kick missed on <target>. Show it only to you, in the same place as interrupts, or not at all.",
+                  "Interrupts: a count per dungeon or raid at the end of the line (#4), and an option to announce only inside dungeons and raids.",
+              },
+              fixed = {
+                  "Roll Tracker: the master looter is now recognized on WoW Forever, so a master looter who isn't leader or assistant can announce in raids.",
               },
               improved = {
+                  "Interrupts: the line names the enemy and the spell you stopped more often. Names are remembered from when the cast started, before the game hides them mid-fight. When the game blocks chat, the full line still shows in your own chat.",
                   "Cooldowns: another Warrior's Battle Shout now lights up your Battle Shout icon too.",
               },
             },

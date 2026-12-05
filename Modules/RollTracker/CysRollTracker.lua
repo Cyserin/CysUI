@@ -9,11 +9,15 @@
 --                 or sooner if everyone answered. Everybody else can still open the
 --                 window with /crt to watch, but can't announce.
 --
--- Item rounds: drop an item on the window or /crt start [item]; in a raid a leader, assistant or the
--- master looter linking an item in raid chat starts a round too. First roll counts, only 1-100 counts,
--- ties re-roll among the tied players only. Chat lines wait while the game locks addon chat (mid-fight).
+-- Item rounds: drop an item on the window, alt-click it, or /crt start [item]; in a raid a leader, assistant
+-- or the master looter linking an item in raid chat starts a round too. MS (/roll) beats OS (/roll 99).
+-- First roll counts, ties re-roll among the tied players only. Chat lines wait while the game locks addon
+-- chat (mid-fight).
 --
--- Commands: /crt (toggle) | /crt start [item] | /crt clear | /crt announce | /crt history | /crt status
+-- Master looter: a loot list sits next to the window with Roll / Give buttons. Winners you hold get put
+-- in the trade window when you trade them.
+--
+-- Commands: /crt (toggle) | /crt start [item] | /crt clear | /crt announce | /crt history | /crt export | /crt status
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
     key = "rolls", name = "Cys's Roll Tracker",
@@ -25,12 +29,14 @@ local ADDON_NAME = ...
 
 CysRollTracker = CysRollTracker or {}
 local RT = CysRollTracker
-RT.version = "1.3.0"
+RT.version = "1.4.0"
 
 local format, sort, ceil = string.format, table.sort, math.ceil
 local max, min = math.max, math.min
 
-local DEFAULTS = { raidAutoAnnounce = true, raidWindow = 20, leaderLinks = true, startChannel = "RAID" }
+local DEFAULTS = { raidAutoAnnounce = true, raidWindow = 20, leaderLinks = true, startChannel = "RAID",
+                   msOs = true, osMax = 99, countdown = true, altClick = true, lootPanel = true, lootQuality = 2,
+                   autoTrade = true }
 local DB = {} -- replaced by the saved table on ADDON_LOADED
 
 --------------------------------------------------------------------------------
@@ -94,10 +100,19 @@ local function IsAssistant()
     return (IsRaidOfficer and IsRaidOfficer()) and true or false
 end
 
+-- Loot method: newer clients (Forever) have C_PartyInfo.GetLootMethod with an Enum number (2 = master
+-- looter), older ones GetLootMethod with "master". Returns isMaster, partyID, raidID.
+local function LootMethod()
+    local f = (C_PartyInfo and C_PartyInfo.GetLootMethod) or GetLootMethod
+    if not f then return false end
+    local ok, method, partyID, raidID = pcall(f)
+    if not ok then return false end
+    return (method == "master" or method == 2), partyID, raidID
+end
+
 local function IsMasterLooter()
-    if not GetLootMethod then return false end
-    local method, partyID, raidID = GetLootMethod()
-    if method ~= "master" then return false end
+    local isMaster, partyID, raidID = LootMethod()
+    if not isMaster then return false end
     if raidID and raidID > 0 then return UnitIsUnit("raid" .. raidID, "player") and true or false end
     return partyID == 0 -- 0 = you, in a party
 end
@@ -136,10 +151,8 @@ local function ShortName(name) return type(name) == "string" and (name:match("^(
 local function RaidRank(short)
     if not (IsInRaid() and GetRaidRosterInfo) then return 0, false end
     local mlRaid
-    if GetLootMethod then
-        local method, _, raidID = GetLootMethod()
-        if method == "master" then mlRaid = raidID end
-    end
+    local isMaster, _, raidID = LootMethod()
+    if isMaster then mlRaid = raidID end
     for i = 1, GetNumGroupMembers() do
         local name, rank = GetRaidRosterInfo(i)
         if name and ShortName(name) == short then return rank or 0, mlRaid == i end
@@ -152,12 +165,15 @@ end
 --------------------------------------------------------------------------------
 local rolls, passes = {}, {} -- [shortName] = roll / true
 local rerolls, ignored = {}, {} -- [shortName] = later roll (not counted) / "54 (1-50)" (wrong range)
+local rollType = {}             -- [shortName] = "MS" / "OS"
 local tieOnly                   -- set of names during a tie re-roll; nil otherwise
 local roundItem                 -- item link the current round is for, if any
+local roundMine, roundLoot      -- you called this round / it came from the open loot window
 local announced = false
 local windowToken, windowEnd = 0, nil
 local manualOpen = false
 local frame, body, status, hint, btnAnnounce, btnRules, itemRow
+local RefreshLoot, OnWinner -- loot list (master looter), set further down
 
 
 local function Count(t)
@@ -171,6 +187,19 @@ local function FindItemLink(msg)
     if type(msg) ~= "string" then return nil end
     return msg:match("(|c[^|]*|Hitem:.-|h.-|h|r)") or msg:match("(|Hitem:.-|h.-|h)")
 end
+
+-- Same item? Links from chat, bags and the trade window can differ in color codes, so compare the item part.
+local function ItemKey(link) return type(link) == "string" and link:match("|H(item:[^|]+)|h") or nil end
+local function ItemID(link) return type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil end
+local function SameItem(a, b)
+    if type(a) ~= "string" or type(b) ~= "string" then return false end
+    if a == b then return true end
+    local ka, kb = ItemKey(a), ItemKey(b)
+    if ka and ka == kb then return true end
+    return ItemID(a) ~= nil and ItemID(a) == ItemID(b)
+end
+
+local function OsMax() return DB.osMax or 99 end
 
 local function ItemIcon(link)
     local id = link and tonumber(link:match("item:(%d+)"))
@@ -326,14 +355,16 @@ local function ShowItem()
         itemRow.plus:Hide()
         SetBorder(itemRow.iconEdges, { QualityRGB(roundItem) })
         itemRow.text:SetText(roundItem)
-        itemRow.sub:SetText(tieOnly and "|cFFFFD100Tie re-roll|r" or "Rolling now  -  /roll or type pass")
+        itemRow.sub:SetText(tieOnly and "|cFFFFD100Tie re-roll|r"
+            or (DB.msOs and format("MS /roll  -  OS /roll %d  -  or pass", OsMax()) or "Rolling now  -  /roll or type pass"))
     else
         itemRow.icon:Hide()
         itemRow.plus:Show()
         SetBorder(itemRow.iconEdges, C.line)
         itemRow.text:SetText("|cFF9A9A9ANo item|r")
-        itemRow.sub:SetText("Drop an item here to call a roll")
+        itemRow.sub:SetText("Drop or alt-click an item to call a roll")
     end
+    if RefreshLoot then RefreshLoot() end
 end
 
 local function NewRow(i)
@@ -364,8 +395,9 @@ local function Refresh()
     ScanClasses()
 
     local list = {}
-    for name, roll in pairs(rolls) do list[#list + 1] = { name = name, roll = roll } end
-    sort(list, function(a, b)
+    for name, roll in pairs(rolls) do list[#list + 1] = { name = name, roll = roll, kind = rollType[name] or "MS" } end
+    sort(list, function(a, b) -- main spec above off spec, then highest roll
+        if a.kind ~= b.kind then return a.kind == "MS" end
         if a.roll ~= b.roll then return a.roll > b.roll end
         return a.name < b.name
     end)
@@ -381,7 +413,7 @@ local function Refresh()
     end
     frame.count:SetText(#list > 0 and tostring(#list) or "")
 
-    local top = list[1] and list[1].roll
+    local top, topKind = list[1] and list[1].roll, list[1] and list[1].kind
     local y = 0
     for i, e in ipairs(list) do
         local r = frame.rows[i] or NewRow(i)
@@ -389,7 +421,7 @@ local function Refresh()
         r:SetPoint("TOPLEFT", 0, -y)
         y = y + ROW_H + 2
         local cr, cg, cb = ClassRGB(e.name)
-        local win = e.roll == top
+        local win = e.roll == top and e.kind == topKind
         r.bar:SetWidth(max(2, ROW_W * e.roll / 100))
         if win then
             r.bar:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.2)
@@ -403,7 +435,10 @@ local function Refresh()
         r.rank:SetText(i)
         r.name:SetText(e.name)
         r.name:SetTextColor(cr, cg, cb)
-        r.note:SetText(rerolls[e.name] and format("re-roll %d", rerolls[e.name]) or "")
+        local notes = {}
+        if e.kind == "OS" then notes[#notes + 1] = "|cFF8FB8FFOS|r" end
+        if rerolls[e.name] then notes[#notes + 1] = format("re-roll %d", rerolls[e.name]) end
+        r.note:SetText(table.concat(notes, "  "))
         r.roll:SetText(e.roll)
         r:Show()
     end
@@ -421,7 +456,7 @@ local function Refresh()
         local ig = {}
         for name, txt in pairs(ignored) do ig[#ig + 1] = name .. " " .. txt end
         sort(ig)
-        extra[#extra + 1] = "|cFF9A9A9ANot 1-100 (not counted):|r |cFF777777" .. table.concat(ig, ", ") .. "|r"
+        extra[#extra + 1] = "|cFF9A9A9AWrong range (not counted):|r |cFF777777" .. table.concat(ig, ", ") .. "|r"
     end
     frame.extra:ClearAllPoints()
     frame.extra:SetPoint("TOPLEFT", 2, -(y + 4))
@@ -483,37 +518,61 @@ local function StartWindow()
             Announce(true)
         end
     end)
+    -- count the last seconds down in chat (skipped while chat is locked: a late countdown is useless)
+    if DB.countdown and IsInRaid() and CanAnnounce() then
+        for _, s in ipairs({ 5, 3, 2, 1 }) do
+            if seconds > s then
+                C_Timer.After(seconds - s, function()
+                    if token == windowToken and not announced and not ChatLocked() then
+                        SendGroup(s == 5 and "Rolls close in 5" or tostring(s), DB.startChannel == "RAID_WARNING")
+                    end
+                end)
+            end
+        end
+    end
 end
 
 -- keepItem: a tie re-roll is still for the same item
 local function ResetData(keepItem)
-    rolls, passes, rerolls, ignored = {}, {}, {}, {}
+    rolls, passes, rerolls, ignored, rollType = {}, {}, {}, {}, {}
     tieOnly = nil
-    if not keepItem then roundItem = nil end
+    if not keepItem then roundItem, roundMine, roundLoot = nil, nil, nil end
     announced = false
     CancelWindow()
     ShowItem()
     RequestRefresh()
 end
 
-local function AddHistory(name, roll)
+local function AddHistory(name, roll, kind)
     DB.history = DB.history or {}
-    table.insert(DB.history, 1, { name = name, roll = roll, item = roundItem, t = time() })
-    while #DB.history > 25 do table.remove(DB.history) end
+    table.insert(DB.history, 1, { name = name, roll = roll, item = roundItem, t = time(), kind = kind })
+    while #DB.history > 100 do table.remove(DB.history) end
 end
 
 -- New round for an item. announce = you started it by hand, so call it in group chat.
 local function StartRound(link, announce)
     ResetData()
-    roundItem = link
+    roundItem, roundMine = link, announce and true or false
     ShowItem()
     if frame and not frame:IsShown() then frame:Show() end
     if announce and link and (IsInGroup and IsInGroup()) and CanAnnounce() then
         local secs = IsInRaid() and DB.raidAutoAnnounce and format(" (%ds)", max(5, DB.raidWindow or 20)) or ""
-        SendGroup(format("[Cys's Roll Tracker] Roll for %s - /roll or type pass%s", link, secs),
+        local how = DB.msOs and format("/roll for MS, /roll %d for OS", OsMax()) or "/roll or type pass"
+        SendGroup(format("[Cys's Roll Tracker] Roll for %s - %s%s", link, how, secs),
             DB.startChannel == "RAID_WARNING")
+        -- the timer runs from the call (not the first roll) when you start the round yourself
+        if IsInRaid() and DB.raidAutoAnnounce then StartWindow() end
     end
     RequestRefresh()
+end
+
+-- Starting a round by alt-click or the loot list: don't wipe a roll that is still running
+local function TryStartRound(link)
+    if roundItem and not announced and (next(rolls) or windowEnd) then
+        Say(format("Still rolling for %s: announce the winner or Clear first.", roundItem))
+        return
+    end
+    StartRound(link, true)
 end
 
 --------------------------------------------------------------------------------
@@ -527,9 +586,17 @@ Announce = function(isAuto)
         return
     end
 
+    -- main spec beats off spec: only the best roll type present competes
+    local kind
+    for name in pairs(rolls) do
+        if (rollType[name] or "MS") == "MS" then kind = "MS" break end
+        kind = "OS"
+    end
     local highest, winners = -1, {}
     for name, roll in pairs(rolls) do
-        if roll > highest then
+        if (rollType[name] or "MS") ~= kind then
+            -- off spec roll while someone rolled main spec: not in the running
+        elseif roll > highest then
             highest, winners = roll, { name }
         elseif roll == highest then
             winners[#winners + 1] = name
@@ -541,15 +608,19 @@ Announce = function(isAuto)
     local what = roundItem and (" for " .. roundItem) or ""
 
     if #winners > 1 then
-        SendGroup(format("%s TIE at %d%s between %s! Only you re-roll!", prefix, highest, what, table.concat(winners, ", ")))
+        SendGroup(format("%s TIE at %d%s%s between %s! Only you re-roll!", prefix, highest,
+            DB.msOs and (" " .. kind) or "", what, table.concat(winners, ", ")))
         ResetData(true)
         tieOnly = {}
         for _, n in ipairs(winners) do tieOnly[n] = true end
         RequestRefresh()
     elseif #winners == 1 then
-        SendGroup(format("%s Winner%s: %s with a roll of %d!", prefix, roundItem and (" of " .. roundItem) or "", winners[1], highest))
-        AddHistory(winners[1], highest)
+        SendGroup(format("%s Winner%s: %s with %s %d!", prefix, roundItem and (" of " .. roundItem) or "", winners[1],
+            DB.msOs and (kind == "OS" and "an OS roll of" or "an MS roll of") or "a roll of", highest))
+        AddHistory(winners[1], highest, kind)
+        local link, mine, fromLoot = roundItem, roundMine, roundLoot
         ResetData()
+        if OnWinner and mine then OnWinner(winners[1], link, fromLoot) end
     else
         if not isAuto then SendGroup(prefix .. " No rolls recorded.") end
         announced = false
@@ -566,7 +637,11 @@ local function AnnounceRules()
         Say("In a raid only the leader, an assistant or the master looter can announce.")
         return
     end
-    SendGroup("[Cys's Roll Tracker] Enabled! Type /roll for loot, or pass in chat. First roll counts, 1-100 only.")
+    if DB.msOs then
+        SendGroup(format("[Cys's Roll Tracker] Enabled! /roll for main spec, /roll %d for off spec, or type pass. MS beats OS. First roll counts.", OsMax()))
+    else
+        SendGroup("[Cys's Roll Tracker] Enabled! Type /roll for loot, or pass in chat. First roll counts, 1-100 only.")
+    end
 end
 
 --------------------------------------------------------------------------------
@@ -602,7 +677,10 @@ local function OnSystemMessage(msg)
     if not name then return end
     name, roll, lo, hi = ShortName(name), tonumber(roll), tonumber(lo), tonumber(hi)
     if tieOnly and not tieOnly[name] then return end -- tie re-roll: only the tied players count
-    if lo ~= 1 or hi ~= 100 then
+    local kind
+    if lo == 1 and hi == 100 then kind = "MS"
+    elseif DB.msOs and lo == 1 and hi == OsMax() then kind = "OS" end
+    if not kind then
         if not rolls[name] then ignored[name] = format("%d (%d-%d)", roll, lo or 0, hi or 0) end
         RequestRefresh()
         return
@@ -613,6 +691,7 @@ local function OnSystemMessage(msg)
         return
     end
     rolls[name] = roll
+    rollType[name] = kind
     ignored[name] = nil
     passes[name] = nil -- rolling overrides an earlier pass
     OnActivity(true)
@@ -646,6 +725,356 @@ local ROSTER_EVENTS = { "GROUP_ROSTER_UPDATE", "PARTY_LEADER_CHANGED", "PARTY_LO
                         "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED" }
 
 local function SafeRegister(f, event) pcall(f.RegisterEvent, f, event) end -- skip events this client doesn't have
+
+--------------------------------------------------------------------------------
+-- Loot list (master looter): the open loot window's items with Roll / Give buttons
+--------------------------------------------------------------------------------
+local lootPanel, lootOpen = nil, false
+local lootWinners, giving = {}, {} -- [loot slot] = { link, name } / winner name while GiveMasterLoot runs
+local LOOT_ROW_H, LOOT_W = 28, 252
+
+local function PlainV(v)
+    if CysUICompat and CysUICompat.Plain then return CysUICompat.Plain(v) end
+    return v
+end
+
+local function MyName() return ShortName(PlainV((UnitName("player")))) end
+
+-- GiveMasterLoot isn't in Forever's API list: the Give button only works when the client has it
+local function MLGiveAvailable()
+    return type(GiveMasterLoot) == "function" and type(GetMasterLootCandidate) == "function"
+end
+
+local function SlotQuality(slot, link)
+    local q
+    if GetLootSlotInfo then q = select(5, GetLootSlotInfo(slot)) end
+    if type(q) ~= "number" then
+        local id = ItemID(link)
+        q = id and C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(id)
+    end
+    return type(q) == "number" and q or 0
+end
+
+local function LootItems()
+    local list = {}
+    if not (lootOpen and GetNumLootItems and GetLootSlotLink) then return list end
+    for slot = 1, GetNumLootItems() or 0 do
+        local link = GetLootSlotLink(slot)
+        if link and SlotQuality(slot, link) >= (DB.lootQuality or 2) then list[#list + 1] = { slot = slot, link = link } end
+    end
+    return list
+end
+
+-- first loot slot holding this item that has no winner yet
+local function SlotForLink(link)
+    if not (lootOpen and GetNumLootItems and GetLootSlotLink) then return nil end
+    for slot = 1, GetNumLootItems() or 0 do
+        if not lootWinners[slot] and SameItem(GetLootSlotLink(slot), link) then return slot end
+    end
+end
+
+-- Won items you still have to hand over (trades), kept 2 hours like the BoP trade window
+local function PruneTrades()
+    DB.trades = DB.trades or {}
+    local now = time()
+    for i = #DB.trades, 1, -1 do
+        if now - (DB.trades[i].t or 0) > 7200 then table.remove(DB.trades, i) end
+    end
+    while #DB.trades > 40 do table.remove(DB.trades, 1) end
+end
+
+-- an award was handed over: drop it from the trade list, mark it in the history
+local function SettleAward(name, link, how)
+    for i, t in ipairs(DB.trades or {}) do
+        if t.name == name and SameItem(t.link, link) then table.remove(DB.trades, i) break end
+    end
+    for _, h in ipairs(DB.history or {}) do
+        if h.name == name and SameItem(h.item, link) and not h.how then h.how = how break end
+    end
+end
+
+-- only for rounds you called (in a party everyone's copy announces; only the caller holds the item)
+OnWinner = function(name, link, fromLoot)
+    if not link then return end
+    local slot = SlotForLink(link)
+    if slot then lootWinners[slot] = { link = link, name = name } end
+    if name ~= MyName() then
+        PruneTrades()
+        DB.trades[#DB.trades + 1] = { name = name, link = link, t = time(), loot = (fromLoot or slot) and true or nil }
+    end
+    RefreshLoot()
+end
+
+local function GiveTo(slot, link, name)
+    if not MLGiveAvailable() then return end
+    if not SameItem(GetLootSlotLink(slot), link) then Say("That item isn't in the loot window anymore.") return end
+    for i = 1, 40 do
+        local cand = PlainV(GetMasterLootCandidate(slot, i))
+        if type(cand) == "string" and ShortName(cand) == name then
+            giving[slot] = name
+            GiveMasterLoot(slot, i)
+            return
+        end
+    end
+    Say(format("%s can't get %s right now (out of range or not on the loot list).", name, link))
+end
+
+StaticPopupDialogs["CYSUI_RT_GIVE"] = {
+    text = "Give %s to %s?",
+    button1 = "Give",
+    button2 = CANCEL,
+    OnAccept = function(_, data) if data then GiveTo(data.slot, data.link, data.name) end end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+
+local function LootRow(i)
+    local r = CreateFrame("Frame", nil, lootPanel)
+    r:SetSize(LOOT_W - 16, LOOT_ROW_H)
+    r:SetPoint("TOPLEFT", 8, -36 - (i - 1) * (LOOT_ROW_H + 2))
+    Texture(r, "BACKGROUND", C.dark, 0.55):SetAllPoints()
+    local box = CreateFrame("Frame", nil, r)
+    box:SetSize(22, 22)
+    box:SetPoint("LEFT", 3, 0)
+    Texture(box, "BACKGROUND", C.bg):SetAllPoints()
+    r.iconEdges = Border(box, C.line)
+    r.icon = box:CreateTexture(nil, "ARTWORK")
+    r.icon:SetPoint("TOPLEFT", 1, -1); r.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+    r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    box:EnableMouse(true)
+    box:SetScript("OnEnter", function(s)
+        if not r.link then return end
+        GameTooltip:SetOwner(s, "ANCHOR_LEFT")
+        GameTooltip:SetHyperlink(r.link)
+        GameTooltip:Show()
+    end)
+    box:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    r.name = Text(r, 11, C.text)
+    r.name:SetPoint("LEFT", box, "RIGHT", 6, 0)
+    r.name:SetPoint("RIGHT", -90, 0)
+    r.name:SetWordWrap(false)
+    r.btn = CysUI.W.Button(r, 84, 20, "Roll")
+    r.btn:SetPoint("RIGHT", -3, 0)
+    r.btn:SetScript("OnClick", function()
+        if r.state == "roll" then
+            TryStartRound(r.link)
+            if roundItem == r.link then roundLoot = true end
+        elseif r.state == "give" then
+            local w = lootWinners[r.slot]
+            if w then StaticPopup_Show("CYSUI_RT_GIVE", r.link, w.name, { slot = r.slot, link = r.link, name = w.name }) end
+        end
+    end)
+    r.btn:HookScript("OnEnter", function(s)
+        if r.state ~= "give" and r.state ~= "won" then return end
+        local w = lootWinners[r.slot]
+        GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+        GameTooltip:SetText(w and ("Won by " .. w.name) or "Won")
+        GameTooltip:AddLine(r.state == "give" and "Click to give it to them." or "Loot it and trade it to them.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    r.btn:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    lootPanel.rows[i] = r
+    return r
+end
+
+local function CreateLootPanel()
+    local p = CreateFrame("Frame", "CysRollTrackerLootFrame", UIParent)
+    lootPanel = p
+    p.rows = {}
+    p:SetSize(LOOT_W, 80)
+    p:SetFrameStrata("HIGH")
+    p:SetClampedToScreen(true)
+    p:EnableMouse(true)
+    p:Hide()
+    Texture(p, "BACKGROUND", C.bg, 0.96):SetAllPoints()
+    Border(p, C.gold)
+    local title = Text(p, 11, C.accent)
+    title:SetPoint("TOPLEFT", 10, -10)
+    title:SetText(GOLD .. "LOOT|r")
+    p.count = Text(p, 11, C.dim, "RIGHT")
+    p.count:SetPoint("TOPRIGHT", -10, -10)
+    local rule = Texture(p, "BORDER", C.line)
+    rule:SetPoint("TOPLEFT", 8, -28); rule:SetPoint("TOPRIGHT", -8, -28); rule:SetHeight(1)
+end
+
+-- beside the roll window, on whichever side has room
+local function PlaceLootPanel()
+    lootPanel:ClearAllPoints()
+    local right, edge = frame:GetRight(), UIParent:GetRight()
+    local scale = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    if right and edge and right * scale + LOOT_W + 8 > edge then
+        lootPanel:SetPoint("TOPRIGHT", frame, "TOPLEFT", -4, 0)
+    else
+        lootPanel:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
+    end
+end
+
+RefreshLoot = function()
+    if not (lootPanel and lootPanel:IsShown()) then return end
+    local list = LootItems()
+    if #list == 0 then lootPanel:Hide() return end
+    local canGive = MLGiveAvailable()
+    for i, e in ipairs(list) do
+        local r = lootPanel.rows[i] or LootRow(i)
+        r.slot, r.link = e.slot, e.link
+        r.icon:SetTexture(ItemIcon(e.link) or QUESTION)
+        SetBorder(r.iconEdges, { QualityRGB(e.link) })
+        r.name:SetText(e.link)
+        local w = lootWinners[e.slot]
+        if w and SameItem(w.link, e.link) then
+            r.state = canGive and "give" or "won"
+            r.btn:SetLabel(canGive and ("Give " .. w.name) or w.name)
+            r.btn:SetPrimary(true)
+            r.btn:SetActive(true)
+        elseif roundItem and SameItem(roundItem, e.link) and not announced then
+            r.state = "rolling"
+            r.btn:SetLabel("Rolling...")
+            r.btn:SetPrimary(false)
+            r.btn:SetActive(false)
+        else
+            r.state = "roll"
+            r.btn:SetLabel("Roll")
+            r.btn:SetPrimary(false)
+            r.btn:SetActive(true)
+        end
+        r:Show()
+    end
+    for i = #list + 1, #lootPanel.rows do lootPanel.rows[i]:Hide() end
+    lootPanel.count:SetText(#list)
+    lootPanel:SetHeight(36 + #list * (LOOT_ROW_H + 2) + 6)
+end
+
+local function OnLootOpened()
+    lootOpen = true
+    wipe(lootWinners); wipe(giving)
+    if not (DB.lootPanel and IsInGroup and IsInGroup() and IsMasterLooter()) then return end
+    if #LootItems() == 0 then return end
+    -- winners rolled while the loot window was closed: match them back to their slots
+    -- (recent loot-window rounds only, so an older win of the same item doesn't claim a new drop)
+    PruneTrades()
+    for _, t in ipairs(DB.trades) do
+        local slot = t.loot and time() - (t.t or 0) < 600 and SlotForLink(t.link)
+        if slot then lootWinners[slot] = { link = t.link, name = t.name } end
+    end
+    if not lootPanel then CreateLootPanel() end
+    if not frame:IsShown() then frame:Show(); Refresh() end
+    PlaceLootPanel()
+    lootPanel:Show()
+    RefreshLoot()
+end
+
+local function OnLootClosed()
+    lootOpen = false
+    wipe(lootWinners); wipe(giving)
+    if lootPanel then lootPanel:Hide() end
+end
+
+local function OnLootSlotCleared(slot)
+    slot = tonumber(slot)
+    if not slot then return end
+    local w = lootWinners[slot]
+    if w and giving[slot] == w.name then SettleAward(w.name, w.link, "given") end
+    lootWinners[slot], giving[slot] = nil, nil
+    RefreshLoot()
+end
+
+--------------------------------------------------------------------------------
+-- Trading won items (group loot, or master loot without a Give button)
+--------------------------------------------------------------------------------
+local tradePartner, tradeLinks = nil, {}
+
+local function FindInBags(link, skip)
+    local CC = C_Container
+    local numSlots = (CC and CC.GetContainerNumSlots) or GetContainerNumSlots
+    local getLink = (CC and CC.GetContainerItemLink) or GetContainerItemLink
+    if not (numSlots and getLink) then return nil end
+    for bag = 0, NUM_BAG_SLOTS or 4 do
+        for slot = 1, numSlots(bag) or 0 do
+            if not skip[bag * 100 + slot] and SameItem(getLink(bag, slot), link) then return bag, slot end
+        end
+    end
+end
+
+local function OnTradeShow()
+    wipe(tradeLinks)
+    tradePartner = ShortName(PlainV((UnitName("NPC"))))
+    if not tradePartner then return end
+    PruneTrades()
+    local due = {}
+    for _, t in ipairs(DB.trades) do
+        if t.name == tradePartner then due[#due + 1] = t.link end
+    end
+    if #due == 0 then return end
+    local partner = tradePartner
+    C_Timer.After(0.3, function() -- give the trade window a moment to be ready
+        if tradePartner ~= partner then return end
+        local used, skip = 0, {}
+        local pick = (C_Container and C_Container.PickupContainerItem) or PickupContainerItem
+        for _, link in ipairs(due) do
+            local bag, slot = FindInBags(link, skip)
+            local note = " - it's not in your bags."
+            if bag then
+                skip[bag * 100 + slot] = true
+                note = " - trade it to them."
+                if DB.autoTrade and pick and ClickTradeButton and not InCombatLockdown() and used < 6 then
+                    used = used + 1
+                    ClearCursor()
+                    pick(bag, slot)
+                    ClickTradeButton(used)
+                    ClearCursor()
+                    note = " - put in the trade window."
+                end
+            end
+            Say(format("%s won %s%s", partner, link, note))
+        end
+    end)
+end
+
+local function CaptureTrade()
+    wipe(tradeLinks)
+    if not GetTradePlayerItemLink then return end
+    for i = 1, 6 do
+        local l = GetTradePlayerItemLink(i)
+        if l then tradeLinks[#tradeLinks + 1] = l end
+    end
+end
+
+local function OnInfoMessage(text)
+    if not (tradePartner and ERR_TRADE_COMPLETE and text == ERR_TRADE_COMPLETE) then return end
+    for _, l in ipairs(tradeLinks) do SettleAward(tradePartner, l, "traded") end
+    wipe(tradeLinks)
+    tradePartner = nil
+end
+
+-- Alt-click an item (loot window, bags, chat link) to call a roll for it
+local function InstallHooks()
+    if not (hooksecurefunc and HandleModifiedItemClick) then return end
+    hooksecurefunc("HandleModifiedItemClick", function(link)
+        if not (DB.altClick and IsAltKeyDown() and not IsShiftKeyDown() and not IsControlKeyDown()) then return end
+        if GetMouseButtonClicked and GetMouseButtonClicked() == "RightButton" then return end
+        link = PlainV(link)
+        if type(link) ~= "string" or not link:find("|Hitem:") then return end
+        if not (IsInGroup and IsInGroup()) or not CanAnnounce() then return end
+        link = FindItemLink(link) or link
+        TryStartRound(link)
+        if roundItem == link and SlotForLink(link) then roundLoot = true end
+    end)
+end
+
+-- Award history as comma-separated lines to copy into a sheet
+local function ExportHistory()
+    local h = DB.history or {}
+    if #h == 0 then Say("No winners yet.") return end
+    local lines = { "Date,Item,Winner,Roll,Type,Handed over" }
+    for _, e in ipairs(h) do
+        local item = e.item and (e.item:match("%[(.-)%]") or "") or ""
+        lines[#lines + 1] = format("%s,%s,%s,%d,%s,%s", date("%Y-%m-%d %H:%M", e.t or 0), (item:gsub(",", "")),
+            e.name or "?", e.roll or 0, e.kind or "MS", e.how or "")
+    end
+    CysUI:ShowCopyBox(table.concat(lines, "\n"))
+end
 
 --------------------------------------------------------------------------------
 -- Guide window
@@ -686,10 +1115,13 @@ local function ToggleGuide()
         text:SetSpacing(3)
         text:SetText(table.concat({
             GOLD .. "Overview|r",
-            "Tracks /roll results and 'pass' in group chat, highest roll first. Only 1-100 rolls count, and only your first roll: re-rolls are shown but not counted. A tie re-rolls among the tied players only.",
+            "Tracks /roll results and 'pass' in group chat, highest roll first. /roll is main spec (MS), /roll 99 is off spec (OS): MS always beats OS. Only your first roll counts: re-rolls are shown but not counted. A tie re-rolls among the tied players only.",
             "",
             GOLD .. "Item rounds|r",
-            "Drop an item on the window (or /crt start and shift-click the item) to call a roll for it. In a raid, a leader, assistant or master looter linking an item in raid chat starts a round on its own.",
+            "Alt-click an item (loot window, bags or a chat link), drop it on the window, or /crt start and shift-click it to call a roll. In a raid, a leader, assistant or master looter linking an item in raid chat starts a round on its own.",
+            "",
+            GOLD .. "Master looter|r",
+            "When you loot as master looter, a loot list opens next to the window: Roll calls a roll, and after the winner is announced Give hands it straight to them. Won items you loot yourself go in the trade window when you trade the winner.",
             "",
             GOLD .. "Parties|r",
             "The window opens by itself and the winner is announced once everyone has rolled or passed.",
@@ -703,6 +1135,7 @@ local function ToggleGuide()
             "/crt clear - clear the list",
             "/crt announce - announce the winner now",
             "/crt history - the last 10 winners",
+            "/crt export - copy the award history",
             "/crt status - show why announcing is or isn't allowed",
         }, "\n"))
         g:SetHeight(46 + text:GetStringHeight() + 26)
@@ -799,6 +1232,25 @@ local function CreateFrames()
         GameTooltip:Hide()
     end)
     guideBtn:SetScript("OnClick", ToggleGuide)
+
+    local histBtn = CreateFrame("Button", nil, header)
+    histBtn:SetSize(20, 20)
+    histBtn:SetPoint("RIGHT", guideBtn, "LEFT", -2, 0)
+    histBtn.icon = histBtn:CreateTexture(nil, "ARTWORK")
+    histBtn.icon:SetSize(14, 14)
+    histBtn.icon:SetPoint("CENTER")
+    histBtn.icon:SetTexture("Interface\\Icons\\INV_Misc_Note_01")
+    histBtn.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    histBtn.icon:SetAlpha(0.6)
+    histBtn:SetScript("OnEnter", function(s)
+        s.icon:SetAlpha(1)
+        GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Award History")
+        GameTooltip:AddLine("Copy every winner (date, item, roll, MS / OS).", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    histBtn:SetScript("OnLeave", function(s) s.icon:SetAlpha(0.6); GameTooltip:Hide() end)
+    histBtn:SetScript("OnClick", ExportHistory)
 
     -- item slot: the item being rolled for, or a drop target
     itemRow = CreateFrame("Button", nil, f)
@@ -929,6 +1381,8 @@ local function CreateFrames()
     for _, e in ipairs(CHAT_EVENTS) do SafeRegister(f, e) end
     SafeRegister(f, "CHAT_MSG_SYSTEM")
     for _, e in ipairs(ROSTER_EVENTS) do SafeRegister(f, e) end
+    for _, e in ipairs({ "LOOT_OPENED", "LOOT_CLOSED", "LOOT_SLOT_CLEARED", "TRADE_SHOW", "TRADE_PLAYER_ITEM_CHANGED",
+                         "TRADE_ACCEPT_UPDATE", "UI_INFO_MESSAGE" }) do SafeRegister(f, e) end
     f:SetScript("OnEvent", function(_, event, msg, sender)
         -- WoW Forever hides chat text and names from addons while in combat ("secret" values); those
         -- messages are skipped. Rolls and passes made out of combat are read as normal.
@@ -936,6 +1390,18 @@ local function CreateFrames()
         if Plain then msg, sender = Plain(msg), Plain(sender) end
         if event == "CHAT_MSG_SYSTEM" then
             OnSystemMessage(msg)
+        elseif event == "UI_INFO_MESSAGE" then
+            OnInfoMessage(sender)
+        elseif event == "LOOT_OPENED" then
+            OnLootOpened()
+        elseif event == "LOOT_CLOSED" then
+            OnLootClosed()
+        elseif event == "LOOT_SLOT_CLEARED" then
+            OnLootSlotCleared(msg)
+        elseif event == "TRADE_SHOW" then
+            OnTradeShow()
+        elseif event == "TRADE_PLAYER_ITEM_CHANGED" or event == "TRADE_ACCEPT_UPDATE" then
+            CaptureTrade()
         elseif event:find("^CHAT_MSG_") then
             OnGroupChat(event, msg, sender)
         elseif event == "PLAYER_REGEN_ENABLED" then
@@ -980,11 +1446,34 @@ if CysUI and CysUI.RegisterPage and CysUI.W then
         lbl:SetText("Call item rolls in")
         W.Dropdown(page, 230, { { "RAID", "raid chat" }, { "RAID_WARNING", "raid warning (lead / assist)" } },
             function() return DB.startChannel end, function(v) DB.startChannel = v end):SetPoint("TOPLEFT", 160, -140)
-        W.Notes(page, 4, -180, 480, "", {
-            "In a raid the winner is announced this many seconds after the first roll of a round (or sooner if everyone answered).",
+        local y = -176
+        local function Row(widget, h) widget:SetPoint("TOPLEFT", 4, y); y = y - (h or 34) end
+        Row(W.Checkbox(page, "Main spec / off spec rolls (MS beats OS)",
+            function() return DB.msOs end, function(on) DB.msOs = on; ShowItem() end))
+        Row(W.Stepper(page, "Off spec roll: /roll", function() return DB.osMax end,
+            function(v) DB.osMax = v; ShowItem() end, 50, 99, 1, ""), 36)
+        Row(W.Checkbox(page, "Count down the last seconds (5, 3, 2, 1)",
+            function() return DB.countdown end, function(on) DB.countdown = on end))
+        Row(W.Checkbox(page, "Alt-click an item to call a roll for it",
+            function() return DB.altClick end, function(on) DB.altClick = on end))
+        Row(W.Checkbox(page, "Loot list with Roll / Give buttons (master looter)",
+            function() return DB.lootPanel end, function(on) DB.lootPanel = on end))
+        local lbl2 = W.Text(page, 12, W.T.accent)
+        lbl2:SetPoint("TOPLEFT", 24, y - 4)
+        lbl2:SetText("Loot list shows")
+        W.Dropdown(page, 230, { { 2, "uncommon (green) and better" }, { 3, "rare (blue) and better" },
+            { 4, "epic (purple) and better" } },
+            function() return DB.lootQuality end, function(v) DB.lootQuality = v; RefreshLoot() end):SetPoint("TOPLEFT", 160, y)
+        y = y - 36
+        Row(W.Checkbox(page, "Put won items in the trade window for the winner",
+            function() return DB.autoTrade end, function(on) DB.autoTrade = on end))
+        W.Notes(page, 4, y - 6, 480, "", {
+            "In a raid the winner is announced this many seconds after the round starts (or sooner if everyone answered).",
             "Only the raid leader, assistants and master looter announce.",
-            "Drop an item on the window or type /crt start and shift-click the item to call a roll for it.",
-            "Only the first 1-100 roll counts. Ties re-roll among the tied players only.",
+            "Alt-click an item, drop it on the window, or type /crt start and shift-click it to call a roll for it.",
+            "/roll is main spec, the off spec range is off spec. Only the first roll counts. Ties re-roll among the tied players only.",
+            "Master looter: after the winner is announced, the loot list's Give button hands the item over (if the game allows it).",
+            "Award history: the note button in the window header, or /crt export.",
             "If the game locks chat mid-fight, announcements wait until the fight ends.",
         })
     end)
@@ -1003,6 +1492,7 @@ starter:SetScript("OnEvent", function(self, _, name)
     end
     DB = CysRollTrackerDB
     CreateFrames()
+    InstallHooks()
 end)
 
 -- Cys's UI runs this file after its settings load, so start up right away
@@ -1021,8 +1511,12 @@ SlashCmdList["CYSROLLTRACKER"] = function(msg)
         local h = DB.history or {}
         if #h == 0 then Say("No winners yet.") return end
         for i = 1, min(10, #h) do
-            Say(format("%s %s (%d)%s", date("%m/%d %H:%M", h[i].t or 0), h[i].name, h[i].roll, h[i].item and (" - " .. h[i].item) or ""))
+            Say(format("%s %s (%d %s)%s", date("%m/%d %H:%M", h[i].t or 0), h[i].name, h[i].roll, h[i].kind or "MS",
+                h[i].item and (" - " .. h[i].item) or ""))
         end
+        return
+    elseif cmd == "export" then
+        ExportHistory()
         return
     end
     msg = msg:lower()
@@ -1038,6 +1532,9 @@ SlashCmdList["CYSROLLTRACKER"] = function(msg)
             tostring(IsAssistant()), tostring(IsMasterLooter())))
         Say(format("may announce: %s | channel: %s", tostring(CanAnnounce()),
             (IsInGroup and IsInGroup()) and (IsInRaid() and "RAID" or "PARTY") or "none"))
+        local f = (C_PartyInfo and C_PartyInfo.GetLootMethod) or GetLootMethod
+        Say(format("loot method: %s | master loot Give button: %s | waiting trades: %d",
+            f and tostring((select(2, pcall(f)))) or "?", tostring(MLGiveAvailable()), #(DB.trades or {})))
     else
         RT:Toggle()
     end

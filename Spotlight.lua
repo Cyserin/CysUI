@@ -14,12 +14,24 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.52",
+    version = "0.58.54",
     items = {
-        { title = "Roll Tracker item rounds", page = "Roll Tracker", module = "rolls",
+        { title = "Roll Tracker: master looter tools", page = "Roll Tracker", module = "rolls",
           icon = "Interface\\Icons\\INV_Misc_Dice_02",
-          text = "Drop an item on the Roll Tracker window to call a roll for it. First 1-100 roll counts, ties re-roll among the tied players, and the winner line names the item. Raid leaders linking an item start a round too.",
+          text = "Loot as master looter and a loot list opens with Roll and Give buttons. MS beats OS (/roll 99), alt-click any item to call a roll, raid countdown, won items go in the trade window, and a copyable award history.",
           where = "Bags & Loot tab: Roll Tracker. /crt opens the window."},
+        { title = "Party kick tracker", page = "Interrupts", module = "interrupt",
+          icon = "Interface\\Icons\\Ability_Kick",
+          text = "See whose interrupt is ready in your group. Plus missed-kick warnings and an interrupt count per run.",
+          where = "Interrupts page. Move the tracker in /cui layout."},
+        { title = "Consumable Bar", page = "Consumables",
+          icon = "Interface\\Icons\\INV_Potion_54",
+          text = "One button per buff (food, stones, flasks, elixirs) using the best item you carry. A gold edge means the buff is missing. Right-click a button to pick the item.",
+          where = "Consumables page. Move it in /cui layout."},
+        { title = "Quest XP total", page = "Quest Tracker",
+          icon = "Interface\\Icons\\INV_Misc_Book_08",
+          text = "A line under the Quest Tracker adds up the XP of your tracked quests and says whether doing them all levels you.",
+          where = "Quest Tracker page."},
     },
 }
 
