@@ -518,9 +518,19 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.54",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.55",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.55", date = "2026-12-05",
+              added = {
+                  "Consumable Bar: global cooldown swipe on every button (items with a longer cooldown of their own, like Healthstones or Rage potions, show that instead). Switch it off on the Consumables page.",
+                  "Consumable Bar: the Physical damage button now works (Elixir of Minor Force), and potions that raise physical damage or the damage enemies take find their button by themselves.",
+              },
+              improved = {
+                  "Consumable Bar: potions, elixirs and buff food that aren't in the built-in list are now sorted onto the right button by what they do, so WoW Forever's renamed items (like Troll's Blood Elixir) show up. Resistance, speed and other potions go on Util.",
+                  "Consumable Bar: the healing and mana potion buttons are gone from the second row. Your HP and MP consumable macros still handle those.",
+              },
+            },
             { version = "0.58.54", date = "2026-12-04",
               added = {
                   "Consumable Bar: one button per buff - food, main / off-hand stone or oil, flask, one per elixir stat (WoW Forever's new elixirs included; Blasted Lands buffs sit with their stat), stamina and special buffs - plus a second row for potions, runes, healthstones and explosives. Each button uses the best item you carry and shows how many you have; a gold edge means the buff is missing, dimmed with a timer means it's up. Right-click a button to choose the item. Pick how many buttons go on each row, and short labels (Str, Agi, MH...) under or on the buttons. Settings on the Consumables page, move it in /cui layout.",
