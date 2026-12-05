@@ -32,7 +32,7 @@ local db = CysUIDB.questlist
 local DEFAULTS = { width = 250, maxHeight = 480, zoneOnly = false, group = true, alsoZone = false, level = true,
     sound = true, hideDone = false, fade = "none", fadePct = 35, hideRaid = false, hideGame = true,
     titleSize = 12, lineSize = 11, items = true, bg = true, allCollapsed = false,
-    soundObj = true, hideGrey = false, announce = false }
+    soundObj = true, hideGrey = false, announce = false, xpLine = true }
 for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
 db.collapsed = db.collapsed or {} -- [zone name] = true
 db.zones = db.zones or {}         -- [questID] = zone name, remembered for quests under collapsed log headers
@@ -114,6 +114,25 @@ head.fold:SetPoint("RIGHT", head, "RIGHT", 2, 0)
 head.zone = SmallButton("Zone", "This zone only: show just the quests for the zone you are in")
 head.zone:SetWidth(34)
 head.zone:SetPoint("RIGHT", head.fold, "LEFT", -2, 0)
+
+-- footer: XP from every tracked quest, and whether doing them all levels you
+local xpLine = W.Text(content, 10, T.dim)
+xpLine:SetJustifyH("LEFT")
+xpLine:SetWordWrap(false)
+xpLine:Hide()
+local function UpdateXPLine()
+    local XPB = CUI.XPBar
+    local total, n
+    if db.xpLine and XPB and XPB.TrackedQuestXP then total, n = XPB.TrackedQuestXP() end
+    if not total or not n or n == 0 or total <= 0 then xpLine:SetText(""); return false end
+    Font(xpLine, 10)
+    local gold = "|cFFFFD100"
+    local text = "Tracked: " .. gold .. XPB.Num(total) .. " XP|r"
+    local lt, ups = XPB.LevelText(total)
+    if lt then text = text .. "  " .. (ups and "|cFF4FD66B" or "|cFF9A9A9A") .. lt .. "|r" end
+    xpLine:SetText(text)
+    return true
+end
 
 -- pools -----------------------------------------------------------------------
 local zoneRows, questRows, lineRows, itemButtons = {}, {}, {}, {}
@@ -892,6 +911,17 @@ local function Build(groups, total, elsewhere, logCount)
         end
     end
 
+    -- tracked quest XP at the bottom
+    if UpdateXPLine() then
+        xpLine:ClearAllPoints()
+        xpLine:SetPoint("TOPLEFT", content, "TOPLEFT", PAD, y - 4)
+        xpLine:SetPoint("TOPRIGHT", content, "TOPRIGHT", -PAD, y - 4)
+        xpLine:Show()
+        y = y - 18
+    else
+        xpLine:Hide()
+    end
+
     -- free what is left over
     for i = used.zone + 1, #zoneRows do zoneRows[i]:Hide() end
     for i = used.quest + 1, #questRows do questRows[i]:Hide(); questRows[i].questID = nil end
@@ -1051,12 +1081,17 @@ end
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "QUEST_LOG_UPDATE", "QUEST_WATCH_LIST_CHANGED", "QUEST_ACCEPTED",
     "QUEST_REMOVED", "QUEST_TURNED_IN", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "SUPER_TRACKING_CHANGED",
-    "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "GROUP_ROSTER_UPDATE", "BAG_UPDATE_COOLDOWN", "ADDON_LOADED" }) do
+    "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "GROUP_ROSTER_UPDATE", "BAG_UPDATE_COOLDOWN", "ADDON_LOADED",
+    "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP" }) do
     pcall(ev.RegisterEvent, ev, e)
 end
 ev:SetScript("OnEvent", function(_, event, arg)
     if event == "ADDON_LOADED" then
         if arg == "Blizzard_ObjectiveTracker" then HookGame() end
+        return
+    elseif event == "PLAYER_XP_UPDATE" then
+        -- only the footer text changes (kills fire this a lot; no rebuild)
+        if xpLine:IsShown() then UpdateXPLine() end
         return
     elseif event == "BAG_UPDATE_COOLDOWN" then
         for _, b in ipairs(itemButtons) do ItemCooldown(b) end
@@ -1123,6 +1158,7 @@ CUI:RegisterPage("Quest Tracker", function(page)
     Check("Play a softer sound when an objective is done", "soundObj")
     Check("Hide grey quests (too low to give much XP)", "hideGrey")
     Check("Tell my party when an objective or quest is done", "announce")
+    Check("Show the XP of all tracked quests at the bottom (and if it levels you)", "xpLine")
     Check("Quest item buttons beside their quest", "items")
     Check("Dark background with the border color", "bg")
     Check("Hide in raids", "hideRaid")

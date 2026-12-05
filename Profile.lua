@@ -771,10 +771,15 @@ CUI:RegisterPage("Profiles", function(page)
     local im = W.Button(page, 180, 22, "Import as a new profile")
     im:SetPoint("LEFT", ex, "RIGHT", 8, 0)
     im:SetScript("OnClick", function()
-        CUI:ShowTextBox("Import profile", "Paste a settings string here (Ctrl+V), then press Import. It is added as a new profile; nothing changes until you pick it.",
-            "", { acceptLabel = "Import", onAccept = function(text)
+        CUI:ShowTextBox("Import profile", "Paste a settings string here (Ctrl+V), then press Import. It is added as a new profile, switched to, and the UI reloads.",
+            "", { acceptLabel = "Import and load", onAccept = function(text)
                 local ok, res = CUI:ImportAsProfile(text)
-                if ok then selected = res; page:RefreshProfiles(); CUI:Print("Imported as the profile |cFFFFD100" .. res .. "|r.")
+                if ok then
+                    -- load it right away: queue it as the next profile and reload (this runs inside the button click)
+                    selected = res
+                    CUI:SwitchProfile(res)
+                    CUI:Print("Imported as the profile |cFFFFD100" .. res .. "|r - loading it now.")
+                    CysUICompat.Reload()
                 else CUI:Print("|cFFFF4040Import failed:|r " .. res) end
             end, paste = true })
     end)

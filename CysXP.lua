@@ -143,6 +143,47 @@ local function QuestLogXP()
     return total
 end
 
+-- XP from every quest you are tracking (the game's watch list), finished or not.
+-- Returns total XP and the number of tracked quests (nil when the game has no watch list API).
+function XP.TrackedQuestXP()
+    if not (C_QuestLog and C_QuestLog.GetNumQuestWatches and C_QuestLog.GetQuestIDForQuestWatchIndex and GetQuestLogRewardXP) then
+        return nil
+    end
+    local total, n, seen = 0, 0, {}
+    local okN, count = pcall(C_QuestLog.GetNumQuestWatches)
+    for i = 1, (okN and type(count) == "number" and count or 0) do
+        local ok, id = pcall(C_QuestLog.GetQuestIDForQuestWatchIndex, i)
+        if ok and id and not seen[id] then
+            seen[id] = true
+            n = n + 1
+            local okX, xp = pcall(GetQuestLogRewardXP, id)
+            if okX and type(xp) == "number" then total = total + xp end
+        end
+    end
+    return total, n
+end
+
+local function Num(v)
+    v = floor(v + 0.5)
+    return BreakUpLargeNumbers and BreakUpLargeNumbers(v) or tostring(v)
+end
+XP.Num = Num
+
+-- What an amount of XP does for you right now: "levels you to 23 (+1,200 over)" or "38% of a level, 2,100 short".
+-- Second value: true when it is enough to level. nil at max level.
+function XP.LevelText(xp)
+    local lvl = UnitLevel("player") or 1
+    local cap = (GetMaxPlayerLevel and GetMaxPlayerLevel()) or LEVEL_CAP
+    if lvl >= cap or not xp then return nil end
+    local cur, maxXP = UnitXP("player") or 0, UnitXPMax("player") or 0
+    if maxXP <= 0 then return nil end
+    local need = maxXP - cur
+    if xp >= need then
+        return format("levels you to %d (+%s over)", lvl + 1, Num(xp - need)), true
+    end
+    return format("%d%% of a level, %s short", floor(xp / maxXP * 100 + 0.5), Num(need - xp)), false
+end
+
 -- Re-count quest XP a moment after the quest log changes (counting selects quests one by one,
 -- so it must not run on every event, and the events it causes itself are ignored)
 local counting, countTimer = false, nil
@@ -174,6 +215,12 @@ local function ShowTooltip(self)
     if DB().questXP then
         local q = QuestLogXP()
         GameTooltip:AddDoubleLine("Quest log XP:", format("%d (%.2f%%)", q, q / maxXP * 100), 0.8, 0.8, 0.8, 1, 1, 1)
+    end
+    local tq, tn = XP.TrackedQuestXP()
+    if tq and tn > 0 then
+        local lt, ups = XP.LevelText(tq)
+        GameTooltip:AddDoubleLine("Tracked quests (" .. tn .. "):", Num(tq) .. " XP", 0.8, 0.8, 0.8, 1, 1, 1)
+        if lt then GameTooltip:AddDoubleLine(" ", lt, 0.8, 0.8, 0.8, ups and 0.3 or 0.8, ups and 1 or 0.8, ups and 0.3 or 0.8) end
     end
     GameTooltip:AddDoubleLine("Rested:", format("+%d (%.2f%%)", rest, rest / maxXP * 100), 0.8, 0.8, 0.8,
         rest > 0 and 0.3 or 0.8, rest > 0 and 0.6 or 0.8, rest > 0 and 1 or 0.8)

@@ -33,8 +33,16 @@ local function DB()
     if db.eta == nil then db.eta = true end
     if db.keep == nil then db.keep = true end
     if db.questie == nil then db.questie = false end
-    db.points = db.points or {}
+    -- Saved waypoints are per character (CysUICharDB); the old shared list is dropped so
+    -- one toon's arrow no longer shows up on every other toon.
+    db.points = nil
     return db
+end
+
+local function CharPoints()
+    CysUICharDB = CysUICharDB or {}
+    CysUICharDB.waypoints = CysUICharDB.waypoints or {}
+    return CysUICharDB.waypoints
 end
 
 local frame, arrowTex, titleText, distText, etaText
@@ -115,10 +123,11 @@ end
 --------------------------------------------------------------------------------
 local function Save()
     local db = DB()
-    if not db.keep then db.points = {}; return end
+    if not db.keep then CysUICharDB = CysUICharDB or {}; CysUICharDB.waypoints = {}; return end
     local out = {}
     for i, p in ipairs(points) do out[i] = { map = p.map, x = p.x, y = p.y, title = p.title } end
-    db.points = out
+    CysUICharDB = CysUICharDB or {}
+    CysUICharDB.waypoints = out
 end
 
 local Refresh
@@ -446,7 +455,7 @@ end
 function WP.Enable()
     local db = DB()
     if db.keep then
-        for _, p in ipairs(db.points) do
+        for _, p in ipairs(CharPoints()) do
             if p.map and p.x and p.y then points[#points + 1] = { map = p.map, x = p.x, y = p.y, title = p.title } end
         end
     end

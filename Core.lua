@@ -518,9 +518,21 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.52",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.53",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.53", date = "2026-12-04",
+              added = {
+                  "Quest Tracker: a line at the bottom adds up the XP of every quest you're tracking and says whether doing them all levels you (\"levels you to 23 (+1,200 over)\") or how much of a level it is. Track just a dungeon's quests to see what the run is worth. Switch on the Quest Tracker page; the XP bar tooltip shows it too.",
+              },
+              improved = {
+                  "Profiles: Import as a new profile now switches to it and reloads right away, instead of making you pick it in the dropdown and reload.",
+              },
+              fixed = {
+                  "Waypoints: saved waypoints are now kept per character. A waypoint set on one character no longer shows up on all your others.",
+                  "Guild Recruiter: characters without a guild no longer show another character's guild roster, Guild levels or Left the guild list. Each guild keeps its own.",
+              },
+            },
             { version = "0.58.52", date = "2026-12-04",
               added = {
                   "Roll Tracker: item rounds. Drop an item on the window (or type /crt start and shift-click it) to call a roll for it; the winner line names the item. In a raid, a leader, assistant or master looter linking an item in raid chat starts a round on its own (own switch).",

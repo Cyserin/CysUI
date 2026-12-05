@@ -40,8 +40,8 @@ if db.chatNote == nil then db.chatNote = true end
 if db.welcome == nil then db.welcome = false end -- talks in guild chat: off by default
 db.contacted = db.contacted or {} -- [realm-faction] = { [lower name] = time() }
 db.box = db.box or {}             -- [realm-faction] = { { name, lvl, class, text, t, kind } }
-db.left = db.left or {}           -- [realm-faction] = { { name, key, lvl, class, rank, t, by, offline } }
-db.roster = db.roster or {}       -- [realm-faction] = { guild, n, m = { [key] = { n, l, c, r } } }
+db.left = db.left or {}           -- [realm-faction|guild] = { { name, key, lvl, class, rank, t, by, offline } }
+db.roster = db.roster or {}       -- [realm-faction|guild] = { guild, n, m = { [key] = { n, l, c, r } } }
 db.leftDays = db.leftDays or 3
 if db.leftShow == nil then db.leftShow = true end
 if db.levelsShow == nil then db.levelsShow = true end
@@ -55,6 +55,34 @@ local CLASSES = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "
 
 local function RealmKey()
     return (GetRealmName() or "?") .. "-" .. (UnitFactionGroup("player") or "?")
+end
+-- Guild data (roster snapshot, left list, level brackets) belongs to one guild, not the realm:
+-- a toon without a guild gets none, and a toon in another guild gets that guild's.
+local function GuildKey()
+    if not IsInGuild() then return nil end
+    local g = GetGuildInfo("player")
+    if not g or g == "" or (CysUICompat and CysUICompat.Secret and CysUICompat.Secret(g)) then return nil end
+    return RealmKey() .. "|" .. g
+end
+do -- older saves kept one roster / left list per realm-faction: move them under the guild they belong to
+    local move = {}
+    for k, snap in pairs(db.roster) do
+        if type(k) == "string" and not k:find("|", 1, true) then move[#move + 1] = k end
+    end
+    for _, k in ipairs(move) do
+        local snap = db.roster[k]
+        if type(snap) == "table" and type(snap.guild) == "string" then
+            local nk = k .. "|" .. snap.guild
+            db.roster[nk] = db.roster[nk] or snap
+            if db.left[k] then db.left[nk] = db.left[nk] or db.left[k] end
+        end
+        db.roster[k] = nil
+        db.left[k] = nil
+    end
+    for k in pairs(db.left) do
+        if type(k) == "string" and not k:find("|", 1, true) then move[#move + 1] = k end
+    end
+    for _, k in ipairs(move) do db.left[k] = nil end
 end
 local function Contacted()
     local k = RealmKey()
@@ -168,7 +196,8 @@ local function BaseKey(name)
     return b and b:lower()
 end
 local function Left()
-    local k = RealmKey()
+    local k = GuildKey()
+    if not k then return {} end -- not in a guild: nothing to show
     db.left[k] = db.left[k] or {}
     return db.left[k]
 end
@@ -545,7 +574,8 @@ local function AddLeft(name, by, offline)
             return
         end
     end
-    local snap = db.roster[RealmKey()]
+    local gk = GuildKey()
+    local snap = gk and db.roster[gk]
     local m = snap and snap.m and snap.m[key]
     table.insert(list, 1, {
         name = m and m.n or Short(name):match("^[^%s%-]+") or name, key = key,
@@ -580,7 +610,8 @@ local function ReadRoster()
         end
     end
     if count == 0 then return end
-    local rk = RealmKey()
+    local rk = GuildKey()
+    if not rk then return end
     local snap = db.roster[rk]
     if snap and snap.guild == gname and snap.m then
         if count < (snap.n or 0) * 0.5 then return end -- roster not fully loaded yet
@@ -603,7 +634,8 @@ local BRACKETS = { { 1, 9 } }
 for a = 10, 55, 5 do BRACKETS[#BRACKETS + 1] = { a, a + 4 } end
 BRACKETS[#BRACKETS + 1] = { 60, 60 }
 function R.Levels()
-    local snap = db.roster[RealmKey()]
+    local gk = GuildKey()
+    local snap = gk and db.roster[gk]
     local out, total = {}, 0
     for i, b in ipairs(BRACKETS) do out[i] = { lo = b[1], hi = b[2], n = 0, list = {} } end
     if not (snap and snap.m) then return out, 0, 0 end
