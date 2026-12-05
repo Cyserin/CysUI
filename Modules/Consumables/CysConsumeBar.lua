@@ -29,9 +29,11 @@ local DEFAULTS = {
     size = 32,
     perRow = 20,         -- buttons per row before wrapping (each row group wraps on its own)
     timers = true,       -- time left on active buffs
+    gcd = true,          -- global cooldown swipe on every button
     labels = "under",    -- under / on / off: short name (Str, Agi, MH...) per button
     pins = {},           -- [name - realm] = { [category key] = item name }
     learned = {},        -- [item name] = { n = buff name, id = spell ID } read from the item's own spell
+    auto = {},           -- [item name] = category key, for items not in the list (sorted by their "Use:" text)
 }
 
 local function DB()
@@ -59,6 +61,8 @@ end
 -- The item list (strings become { name = ... } once)
 --------------------------------------------------------------------------------
 local CATS
+local CAT_BY_KEY = {}
+local LISTED = {} -- item name -> true for every name in the data file
 local function Cats()
     if CATS then return CATS end
     CATS = {}
@@ -73,10 +77,46 @@ local function Cats()
                 items[#items + 1] = it
             end
         end
+        for _, it in ipairs(items) do LISTED[it.name] = true end
+        cat.base = items   -- the hand-made list, best first
+        cat.autos = {}     -- items found by their tooltip text (added below the list)
         cat.list = items
+        CAT_BY_KEY[cat.key] = cat
         CATS[#CATS + 1] = cat
     end
     return CATS
+end
+
+local function RebuildList(cat)
+    -- best guess for "best": higher required level first
+    table.sort(cat.autos, function(a, b)
+        if (a.lvl or 0) ~= (b.lvl or 0) then return (a.lvl or 0) > (b.lvl or 0) end
+        return a.name < b.name
+    end)
+    local list = {}
+    for _, it in ipairs(cat.base) do list[#list + 1] = it end
+    for _, it in ipairs(cat.autos) do list[#list + 1] = it end
+    cat.list = list
+end
+
+local PHYS_CATS = { str = true, agi = true, ap = true, physdmg = true }
+local CASTER_CATS = { int = true, spirit = true, spell = true, school = true, healing = true, manaregen = true }
+
+local function AddAuto(key, name, lvl)
+    local cat = CAT_BY_KEY[key]
+    if not cat or cat.weapon then return false end
+    for _, it in ipairs(cat.autos) do
+        if it.name == name then
+            if lvl and not it.lvl then it.lvl = lvl; RebuildList(cat) end
+            return false
+        end
+    end
+    cat.autos[#cat.autos + 1] = {
+        name = name, auto = true, lvl = lvl,
+        ["for"] = (PHYS_CATS[key] and "phys") or (CASTER_CATS[key] and "caster") or nil,
+    }
+    RebuildList(cat)
+    return true
 end
 
 --------------------------------------------------------------------------------
@@ -139,6 +179,155 @@ local function Learn()
             end
         end
     end
+end
+
+--------------------------------------------------------------------------------
+-- Items that aren't in the list: sorted onto a button by their "Use:" text
+-- (Forever renamed some potions, and the list can't know every item; this catches the rest)
+--------------------------------------------------------------------------------
+local GetInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+local USE = (ITEM_SPELL_TRIGGER_ONUSE or "Use:"):lower()
+local scanTip
+local classified = {} -- item ID -> category key, or false (checked: not for the bar)
+
+local function UseText(id)
+    local lines = {}
+    if C_TooltipInfo and C_TooltipInfo.GetItemByID then
+        local ok, data = pcall(C_TooltipInfo.GetItemByID, id)
+        if ok and type(data) == "table" and data.lines then
+            for _, l in ipairs(data.lines) do
+                local t = Plain(l.leftText)
+                if type(t) == "string" then lines[#lines + 1] = t end
+            end
+        end
+    end
+    if #lines == 0 then
+        if not scanTip then
+            scanTip = CreateFrame("GameTooltip", "CysConsumeBarScan", nil, "GameTooltipTemplate")
+        end
+        scanTip:SetOwner(WorldFrame, "ANCHOR_NONE")
+        scanTip:ClearLines()
+        if not pcall(scanTip.SetItemByID, scanTip, id) then return nil end
+        for i = 1, scanTip:NumLines() do
+            local fs = _G["CysConsumeBarScanTextLeft" .. i]
+            local t = fs and Plain(fs:GetText())
+            if type(t) == "string" then lines[#lines + 1] = t end
+        end
+        scanTip:Hide()
+    end
+    local use = {}
+    for _, t in ipairs(lines) do
+        local lt = t:lower()
+        if lt:sub(1, #USE) == USE then use[#use + 1] = lt end
+    end
+    return table.concat(use, " ")
+end
+
+-- buff length in minutes from "for 1 hour" / "for 30 min" / "for 15 sec"; nil when the text doesn't say
+local function Minutes(t)
+    local h = t:match("(%d+) hour") or t:match("(%d+) hr")
+    if h then return tonumber(h) * 60 end
+    local m = t:match("(%d+) min")
+    if m then return tonumber(m) end
+    local s = t:match("(%d+) sec%.?$") or t:match("for (%d+) sec")
+    if s then return tonumber(s) / 60 end
+end
+
+local SCHOOLS = { "shadow", "fire", "frost", "nature", "arcane", "holy" }
+local MANA_GEMS = { ["Mana Agate"] = true, ["Mana Jade"] = true, ["Mana Citrine"] = true, ["Mana Ruby"] = true }
+
+local function Word(t, w) return t:find("%f[%a]" .. w .. "%f[%A]") ~= nil end
+
+-- the category key for an item, false for "not a bar item", nil for "not loaded yet, ask again later"
+local function Classify(id, name)
+    local _, _, _, _, _, classID, subID = InstantInfo(id)
+    if classID ~= 0 then return false end              -- consumables only
+    if subID == 4 or subID == 6 or subID == 7 then return false end -- scrolls, weapon enhancements, bandages
+    if name:find("^Scroll of") or MANA_GEMS[name] then return false end
+    local info = GetInfo(id)
+    if not info then return nil end                    -- item not cached yet
+    local t = UseText(id)
+    if not t then return nil end
+    if t == "" then return false end
+    if t:find("weapon") then return false end          -- stones, oils, poisons: the weapon list handles those
+    local potionish = name:find("Potion") or name:find("Elixir") or name:find("Draught")
+        or name:find("Philter") or name:find("Tonic") or name:find("Flask")
+
+    -- food: only the ones that give a buff
+    if subID == 5 or t:find("eating") or t:find("drinking") then
+        return t:find("well fed") and "food" or false
+    end
+    if name:find("Healthstone") then return "stone" end
+    if name:find("^Flask of") then return "flask" end
+    if Word(t, "rage") and not t:find("mana") then return "rage" end
+    if t:find("health and") and t:find("mana") and t:find("restores") then return "hpot" end
+    if t:find("every %d+ sec") or t:find("per 5 sec") or t:find("every 5 seconds") then
+        if t:find("health") then return "regen" end
+        if t:find("mana") then return "manaregen" end
+    end
+    if t:find("restores") and t:find("health") then return "hpot" end
+    if t:find("restores") and t:find("mana") then return "mpot" end
+
+    -- protection / resistance / "against demons" potions, and anything that isn't a stat increase: utility
+    if t:find("absorb") or t:find("resist") or t:find("immun") or t:find("against") or not t:find("increase") then
+        return potionish and "utility" or false
+    end
+
+    -- stat buffs: long ones go on the buff row, short ones (a few minutes) are utility potions
+    local mins = Minutes(t)
+    local long = (mins == nil) or mins >= 10
+    local stat
+    if t:find("physical damage") then stat = "physdmg"
+    elseif t:find("damage taken") then stat = "dmgtaken"
+    elseif t:find("maximum health") then stat = "health"
+    elseif t:find("healing") and not t:find("damage") then stat = "healing"
+    else
+        for _, s in ipairs(SCHOOLS) do
+            if t:find(s .. " spell") or t:find(s .. " damage") or t:find("damage done by " .. s) then stat = "school" break end
+        end
+        if not stat then
+            if t:find("spell damage") or t:find("magical spells") or t:find("spell power") then stat = "spell"
+            elseif t:find("attack power") then stat = "ap"
+            elseif Word(t, "strength") then stat = "str"
+            elseif Word(t, "agility") then stat = "agi"
+            elseif Word(t, "stamina") then stat = "stam"
+            elseif Word(t, "intellect") then stat = "int"
+            elseif Word(t, "spirit") then stat = "spirit"
+            elseif Word(t, "armor") then stat = "armor"
+            end
+        end
+    end
+    if stat and long then return stat end
+    if potionish then return "utility" end -- resistances, speed, water breathing, invisibility...
+    return false
+end
+
+-- sort every carried item that isn't in the list (out of combat; tooltips can be locked in combat)
+local function AutoSort()
+    Cats()
+    local db = DB()
+    local changed = false
+    -- items seen on earlier sessions keep their button (so their buff still counts after the last one is used);
+    -- carried ones are sorted fresh below, so a fixed rule moves them
+    for name, key in pairs(db.auto) do
+        if LISTED[name] then db.auto[name] = nil
+        elseif not carried[name] and AddAuto(key, name) then changed = true end
+    end
+    for name, c in pairs(carried) do
+        if c.id and not LISTED[name] then
+            local key = classified[c.id]
+            if key == nil then
+                local ok, k = pcall(Classify, c.id, name)
+                if ok and k ~= nil then classified[c.id] = k; key = k end
+            end
+            if key then
+                local lvl = select(5, GetInfo(c.id))
+                db.auto[name] = key
+                if AddAuto(key, name, Plain(lvl)) then changed = true end
+            end
+        end
+    end
+    return changed
 end
 
 --------------------------------------------------------------------------------
@@ -331,16 +520,51 @@ local function Paint()
         W.SetBorder(b.edges, (b.hot or missing) and T.glow or T.line)
         b.icon:SetAlpha(up and 0.4 or 1)
         if up and db.timers and exp and exp > 0 then b.timer:SetText(TimeText(exp - GetTime())) else b.timer:SetText("") end
-        if cat.row == "combat" and id and ItemCD then
-            local ok, start, dur = pcall(ItemCD, id)
-            start, dur = ok and Plain(start), ok and Plain(dur)
-            pcall(b.cd.SetCooldown, b.cd, start or 0, dur or 0)
+    end
+    CB.PaintCooldowns()
+end
+CB.Paint = Paint
+
+-- Global cooldown: spell 61304 is the game's "GCD" spell. In combat on Forever its numbers can be locked, so
+-- they go straight into the swipe (the widget takes them) without any math on them.
+local GCD_SPELL = 61304
+local function ReadGCD()
+    if C_Spell and C_Spell.GetSpellCooldown then
+        local ok, info = pcall(C_Spell.GetSpellCooldown, GCD_SPELL)
+        if ok and type(info) == "table" then return info.startTime, info.duration end
+    end
+    if GetSpellCooldown then
+        local ok, s, d = pcall(GetSpellCooldown, GCD_SPELL)
+        if ok then return s, d end
+    end
+end
+
+local function ClearCD(b)
+    if b.cd.Clear then b.cd:Clear() else pcall(b.cd.SetCooldown, b.cd, 0, 0) end
+end
+
+-- the item's own cooldown (potions, healthstones, runes) when it's longer than a GCD, else the GCD swipe
+function CB.PaintCooldowns()
+    if not bar then return end
+    local db = DB()
+    local gs, gd
+    if db.gcd then gs, gd = ReadGCD() end
+    for _, b in ipairs(shown) do
+        local id = b.pickId
+        local start, dur
+        if id and ItemCD then
+            local ok, s, d = pcall(ItemCD, id)
+            start, dur = ok and Plain(s), ok and Plain(d)
+        end
+        if start and dur and start > 0 and dur > 1.5 then
+            pcall(b.cd.SetCooldown, b.cd, start, dur)
+        elseif id and gs ~= nil and gd ~= nil then
+            if not pcall(b.cd.SetCooldown, b.cd, gs, gd) then ClearCD(b) end
         else
-            if b.cd.Clear then b.cd:Clear() else pcall(b.cd.SetCooldown, b.cd, 0, 0) end
+            ClearCD(b)
         end
     end
 end
-CB.Paint = Paint
 
 local function ShowTooltip(b)
     local cat = b.cat
@@ -589,6 +813,7 @@ function CB.Rebuild()
     pending = false
     local db = DB()
     ScanBags()
+    AutoSort()
     Learn()
     ReadAuras()
     local _, class = UnitClass("player")
@@ -648,12 +873,13 @@ local function Build()
     local ev = CreateFrame("Frame")
     for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "BAG_UPDATE_COOLDOWN", "PLAYER_EQUIPMENT_CHANGED",
                          "PLAYER_REGEN_ENABLED", "ZONE_CHANGED_NEW_AREA", "GROUP_ROSTER_UPDATE", "PLAYER_LEVEL_UP",
-                         "GET_ITEM_INFO_RECEIVED" }) do
+                         "GET_ITEM_INFO_RECEIVED", "SPELL_UPDATE_COOLDOWN", "ACTIONBAR_UPDATE_COOLDOWN" }) do
         pcall(ev.RegisterEvent, ev, e)
     end
     pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", "player")
     pcall(ev.RegisterUnitEvent, ev, "UNIT_INVENTORY_CHANGED", "player")
     ev:SetScript("OnEvent", function(_, event)
+        if event == "SPELL_UPDATE_COOLDOWN" or event == "ACTIONBAR_UPDATE_COOLDOWN" then CB.PaintCooldowns() return end
         if event == "BAG_UPDATE_COOLDOWN" then Paint() return end
         if event == "UNIT_AURA" then
             ReadAuras()
@@ -723,10 +949,15 @@ function CB.Settings(page, y, width)
         db.timers = on
         Paint()
     end):SetPoint("TOPLEFT", 4, y); y = y - 32
+    W.Checkbox(page, "Global cooldown swipe on the buttons", function() return db.gcd end, function(on)
+        db.gcd = on
+        CB.PaintCooldowns()
+    end):SetPoint("TOPLEFT", 4, y); y = y - 32
     local notes = W.Notes(page, 4, y, width - 8, "", {
         { "Top row", "food, weapon stone / oil (main and off hand), flask, one button per stat (a second elixir for the same stat replaces the first on WoW Forever, so one is all you need), and special buffs. A gold edge means you carry it but the buff is missing; dimmed with a timer means it's up." },
-        { "Second row", "healing and mana potions, runes, rage potions, healthstone / tea / Whipper Root, utility potions and explosives, with their cooldowns." },
+        { "Second row", "runes, rage potions, healthstone / tea / Whipper Root, utility potions and explosives, with their cooldowns." },
         { "Right-click", "a button to choose which item it uses (saved for this character). Auto goes back to the best one you carry." },
+        { "Any potion", "items that aren't in the built-in list are sorted onto the right button by their \"Use:\" text (health / mana potions, regen, stat elixirs, buff food; resistance, speed and other potions go on Util)." },
         "Clicks work in combat; a button only switches to a different item out of combat. Move the bar in /cui layout.",
     })
     y = y - ((notes and notes.GetHeight and notes:GetHeight()) or 120) - 16

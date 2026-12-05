@@ -146,7 +146,9 @@ CUI.ConsumeBarData = {
     { key = "dmgtaken", short = "Dmg", label = "Elixir: Enemy damage taken", row = "buff", icon = "Interface\\Icons\\INV_Potion_25",
       items = {} },
     { key = "physdmg", short = "Phys", label = "Elixir: Physical damage", row = "buff", icon = "Interface\\Icons\\INV_Potion_25",
-      items = {} },
+      items = {
+          { "Elixir of Minor Force", ["for"] = "phys" },
+      } },
     { key = "regen", short = "Regen", label = "Elixir: Health regen", row = "buff", icon = "Interface\\Icons\\INV_Potion_80",
       items = {
           "Major Troll's Blood Elixir",
@@ -206,16 +208,9 @@ CUI.ConsumeBarData = {
       } },
 
     ---------------------------------------------------------------- combat row
-    { key = "hpot", short = "HP", label = "Healing potion", row = "combat", icon = "Interface\\Icons\\INV_Potion_54",
-      items = {
-          "Major Healing Potion", "Superior Healing Potion", "Greater Healing Potion",
-          "Healing Potion", "Lesser Healing Potion", "Minor Healing Potion",
-      } },
-    { key = "mpot", short = "Mana", label = "Mana potion", row = "combat", mana = true, icon = "Interface\\Icons\\INV_Potion_76",
-      items = {
-          "Major Mana Potion", "Superior Mana Potion", "Greater Mana Potion",
-          "Mana Potion", "Lesser Mana Potion", "Minor Mana Potion",
-      } },
+    -- Healing and mana potions were removed from the bar (Cys, 5 Dec): the Consumables macros cover them.
+    -- To bring them back, add { key = "hpot", ... } / { key = "mpot", ... } entries here; the auto-sort still
+    -- recognizes those keys.
     { key = "rune", short = "Rune", label = "Rune", row = "combat", mana = true, icon = "Interface\\Icons\\INV_Misc_Rune_04",
       items = { "Demonic Rune", "Dark Rune" } },
     { key = "rage", short = "Rage", label = "Rage potion", row = "combat", classes = { WARRIOR = true, DRUID = true },
