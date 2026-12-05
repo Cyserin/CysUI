@@ -25,7 +25,7 @@ local db = CysUIDB.cooldowns
 local DEFAULTS = { look = true, bars = true, timerBig = 18, timerSmall = 12, stacks = 12, gap = 2, shade = true,
     own = false, grey = true, gcd = false, tips = false, carry = false, pack = true, range = true,
     stance = false, stanceAll = false, stanceSize = 32, auraTime = true, auraSize = 12, auraStyle = "auto",
-    extraAura = true }
+    extraAura = true, shoutAny = true }
 for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
 
 local FLAT = "Interface\\Buttons\\WHITE8X8"
@@ -554,6 +554,21 @@ local function AddRanks(ids, id)
     local ok2, info = pcall(C_Spell.GetSpellInfo, name)
     if ok2 and type(info) == "table" and type(info.spellID) == "number" and not Secret(info.spellID) then ids[info.spellID] = true end
 end
+-- Group buffs that count from anyone: another Warrior's Battle Shout lights your Battle Shout icon too.
+-- Every rank is listed, since the other Warrior's rank may not be yours. Matched by name (any rank, any language).
+local ANYONE = {
+    { 6673, 5242, 6192, 11549, 11550, 11551, 25289 }, -- Battle Shout
+}
+local anyoneName = {} -- [spell name] = list of rank IDs
+for _, ranks in ipairs(ANYONE) do
+    local ok, name = pcall(C_Spell.GetSpellName, ranks[1])
+    if ok and type(name) == "string" then anyoneName[name] = ranks end
+end
+local function AnyoneRanks(id)
+    local ok, name = pcall(C_Spell.GetSpellName, id)
+    if not ok or type(name) ~= "string" or Secret(name) then return nil end
+    return anyoneName[name]
+end
 local function AuraIDs(info, base, spell)
     local ids, n = {}, 0
     if type(info.linkedSpellIDs) == "table" then
@@ -567,7 +582,13 @@ local function AuraIDs(info, base, spell)
     AddRanks(ids, base)
     local units
     if info.selfAura == true then units = { "player" } elseif info.selfAura == false then units = { "target" } else units = { "player", "target" } end
-    return { ids = ids, units = units }
+    local anyone = false
+    local ranks = db.shoutAny and info.selfAura ~= false and AnyoneRanks(base)
+    if ranks then
+        for _, id in ipairs(ranks) do ids[id] = true end
+        anyone = true -- a buff on you from anyone (not only your own cast)
+    end
+    return { ids = ids, units = units, anyone = anyone }
 end
 -- One slot. Everything in it is built here, once: after the game adopts the slot an addon may no longer touch it
 -- or anything inside it, so nothing below is ever updated from our side - the game drives it all.
@@ -610,7 +631,7 @@ local function AuraButton(size, mid, host, font)
         if not (button.SetApplicationCount and pcall(button.SetApplicationCount, button, stacks, {})) then stacks:Hide() end
     end
 end
-local function AuraContainer(host, unit, ids, size, init)
+local function AuraContainer(host, unit, ids, size, init, anyone)
     local ok, c = pcall(CreateFrame, "AuraContainer", nil, host, "CustomAuraContainerTemplate")
     if not ok or not c then return nil end
     c:SetPoint("TOPLEFT", host, "TOPLEFT", 0, 0) -- placed and sized before any group, so it can draw at once
@@ -618,7 +639,7 @@ local function AuraContainer(host, unit, ids, size, init)
     local dirs = AnchorUtil and AnchorUtil.FlowDirection
     pcall(c.SetFlowLayoutAnchorPoint, c, "TOPLEFT")
     if dirs then pcall(c.SetFlowLayoutGrowthDirection, c, dirs.Right, dirs.Down) end
-    local okG, err = pcall(c.AddAuraGroup, c, "cys", unit == "player" and "HELPFUL|PLAYER" or "HARMFUL|PLAYER", {
+    local okG, err = pcall(c.AddAuraGroup, c, "cys", unit == "player" and (anyone and "HELPFUL" or "HELPFUL|PLAYER") or "HARMFUL|PLAYER", {
         maxFrameCount = 1,
         initializeFrame = init,
         candidateFilters = { includeSpellIDs = ids },
@@ -637,16 +658,17 @@ local function AuraContainer(host, unit, ids, size, init)
 end
 local function AuraHost(e, size, mid, font)
     local h = auraHosts[e.base]
-    if h and h.size == size and h.mid == mid then return h end
+    local anyone = e.aura.anyone == true
+    if h and h.size == size and h.mid == mid and h.anyone == anyone then return h end
     if h then -- icon size or style changed: the slot is rebuilt
         for _, c in ipairs(h.containers) do pcall(c.SetEnabled, c, false); c:Hide() end
         h.frame:Hide()
     end
-    h = { size = size, mid = mid, containers = {}, frame = CreateFrame("Frame", nil, UIParent) }
+    h = { size = size, mid = mid, anyone = anyone, containers = {}, frame = CreateFrame("Frame", nil, UIParent) }
     auraHosts[e.base] = h
     local init = AuraButton(size, mid, h, font)
     for _, unit in ipairs(e.aura.units) do
-        local c = AuraContainer(h.frame, unit, e.aura.ids, size, init)
+        local c = AuraContainer(h.frame, unit, e.aura.ids, size, init, anyone and unit == "player")
         if c then h.containers[#h.containers + 1] = c end
     end
     return h
@@ -2031,6 +2053,9 @@ CUI:RegisterPage("Cooldown Manager", function(page)
     W.Checkbox(body, "Also on spells you added by ID", function() return db.extraAura end,
         function(on) db.extraAura = on; Compose(); LayoutOwn() end):SetPoint("TOPLEFT", 24, y)
     y = y - 26
+    W.Checkbox(body, "Battle Shout from other Warriors lights your Battle Shout icon", function() return db.shoutAny end,
+        function(on) db.shoutAny = on; Compose(); LayoutOwn() end):SetPoint("TOPLEFT", 24, y)
+    y = y - 26
     local styleLab = W.Text(body, 12, T.text)
     styleLab:SetPoint("TOPLEFT", 24, y - 4)
     styleLab:SetText("Where the time goes")
@@ -2048,6 +2073,7 @@ CUI:RegisterPage("Cooldown Manager", function(page)
         { "Tracked buffs", "to place them, tick the second switch above and drag Cooldowns: buffs in Layout mode. Which buffs are tracked, and their order, is set in the game's own window (Choose spells, Tracked Buffs) - they are the game's icons, so they can't be edited here." },
         { "Bars of your own", "New bar (under Your bars) adds an empty bar: fill it from its + box, set its size beside it, and drag it in Layout mode like the others. Rename it by typing over its name. A spell sits on one bar at a time." },
         { "Buff and debuff time", "while an ability's own effect is running (your Rend on the target, Battle Shout on you) its icon shows the time left in gold with a gold line along the bottom. In the middle: the cooldown's own number steps aside while the effect runs (its sweep stays), so there is one number to read - the default on icons under 36 px. At the top: a small number above the cooldown's. The middle number uses the bar's timer size." },
+        { "Battle Shout", "another Warrior's Battle Shout on you counts too (any rank), so your icon lights up with its time and you know not to recast. Other buffs still show only your own cast." },
         { "Buffs by ID", "in a bar's + box, pick Buff on me (or Debuff on my target) under the ID box and type the effect's own spell ID - for procs and buffs the game's list leaves out, like Flurry. The icon sits dim and lights up with the time left while the effect is up. Addons can't read buffs in a fight, so it can't hide itself while the buff is down." },
         { "New ranks", "when you learn a new rank, the spell keeps its place on your bar (and its stance hiding)." },
         { "Gap", "uses Gap between icons below." },
