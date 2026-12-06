@@ -303,6 +303,7 @@ local targetDodgeAt = -math.huge
 -- a dodge, so only dodges right after one of your own swings / casts count (when the game reports your swings).
 local dodges, myHits, swingSeen = {}, {}, false
 local MY_HIT_WINDOW = 0.5  -- a dodge this soon after your swing / cast is yours
+local MY_HIT_EARLY = 0.3   -- the dodge report can arrive a little BEFORE the swing report for the same hit
 local PAIR_WINDOW = 0.6    -- a dodge this close to the opening (before or after) is the one that opened it
 
 local function PlateFor(unit)
@@ -321,7 +322,7 @@ local function IsMine(t)
     if not swingSeen then return true end -- the game never reported a swing: can't tell, so count every dodge
     for i = #myHits, 1, -1 do
         local d = t - myHits[i]
-        if d >= -0.05 and d <= MY_HIT_WINDOW then return true end
+        if d >= -MY_HIT_EARLY and d <= MY_HIT_WINDOW then return true end
     end
     return false
 end
@@ -385,6 +386,14 @@ local function OpenWindow(src)
     if now >= opUntil then opSounded = false end -- a fresh opening, not one being extended
     opStart, opUntil = now, now + OP_WINDOW
     icon.swipe:SetCooldown(opStart, OP_WINDOW)
+    -- a combo point only comes from a mob dodging YOU, so a dodge right at this moment is yours
+    -- even if the swing report came in out of order
+    local fromCombo = src == nil
+    if fromCombo then
+        for _, d in ipairs(dodges) do
+            if math.abs(d.t - now) <= PAIR_WINDOW then d.mine = true end
+        end
+    end
     markUnit = PickMark(now) or markUnit
     markBase = nil
     local mine, others = 0, 0
@@ -504,6 +513,12 @@ opEv:SetScript("OnEvent", function(_, event, unit, arg2)
         local plateUnit = (unit == "target") and PlateFor("target")
             or (type(unit) == "string" and unit:find("^nameplate") and unit) or nil
         local mine = IsMine(now)
+        -- a combo point opening that started a moment ago proves the dodge was yours
+        local comboJustOpened = lastOpen and lastOpen.src == "combo point" and now < opUntil and now - opStart <= PAIR_WINDOW
+        if comboJustOpened and not mine then
+            mine = true
+            lastOpen.mine, lastOpen.others = lastOpen.mine + 1, lastOpen.others
+        end
         if plateUnit then Push(dodges, { unit = plateUnit, t = now, mine = mine }, 12) end
         if unit == "target" and mine then OnTargetDodge() end
         -- an opening that started a moment ago: point the mark at this mob if it's the better match

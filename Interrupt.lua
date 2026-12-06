@@ -252,21 +252,43 @@ local function GroupUnits()
     return units
 end
 
+-- best guess at a groupmate's interrupt from their class and level, so they're listed before they've kicked
+-- (players without Cys's UI never tell us). Priests (Silence) and Warlocks (Felhunter) depend on talents / pet,
+-- so they only show up once they've used it. A Hello from Cys's UI or a seen cast replaces the guess.
+local function GuessKick(cls, level)
+    level = type(level) == "number" and not Secret(level) and level or 60
+    if cls == "ROGUE" and level >= 12 then return 1766 end
+    if cls == "WARRIOR" then
+        if level >= 38 then return 6552 end -- Pummel
+        if level >= 12 then return 72 end   -- Shield Bash
+    end
+    if cls == "MAGE" and level >= 24 then return 2139 end
+    if cls == "SHAMAN" and level >= 4 then return 8042 end
+    if cls == "PALADIN" and level >= 8 then return 853 end
+    if cls == "DRUID" and level >= 14 then return 5211 end
+end
+
 local function ScanRoster()
     local present = {}
+    local me = MyName()
     for _, u in ipairs(GroupUnits()) do
         local nm = ShortName(PlainName(u))
         if nm then
             present[nm] = true
             local _, cls = UnitClass(u)
             if type(cls) == "string" and not Secret(cls) then classOf[nm] = cls end
+            if nm ~= me and not kicks[nm] and classOf[nm] then
+                local okL, lvl = pcall(UnitLevel, u)
+                local id = GuessKick(classOf[nm], okL and lvl or nil)
+                if id then kicks[nm] = { spell = id, cd = INTERRUPTS[id] or 15, ready = 0, guessed = true } end
+            end
         end
     end
     -- someone left: drop them (only when the roster could be read)
     if next(present) then
         for nm in pairs(kicks) do if not present[nm] then kicks[nm] = nil end end
     end
-    local me, id = MyName(), MySpell()
+    local id = MySpell()
     if me and id and not kicks[me] then kicks[me] = { spell = id, cd = INTERRUPTS[id] or 0, ready = 0 } end
 end
 
@@ -323,6 +345,7 @@ local function OnAddonMessage(prefix, text, _, sender)
     elseif kind == "H" then
         if not kicks[who] then kicks[who] = { spell = id, cd = INTERRUPTS[id] or 15, ready = 0 } end
         kicks[who].spell = id
+        kicks[who].guessed = nil
         -- answer a newcomer once so they see us too
         local now = GetTime()
         if not helloFrom[who] or now - helloFrom[who] > 30 then
@@ -360,7 +383,7 @@ local function BuildTracker()
     f:SetSize(TRK_W, 40)
     f:SetFrameStrata("MEDIUM")
     f:SetClampedToScreen(true)
-    f:SetPoint("CENTER", UIParent, "CENTER", -320, -120)
+    f:SetPoint("CENTER", UIParent, "CENTER", -250, 60)
     f:Hide()
     W.Texture(f, "BACKGROUND", T.bg):SetAllPoints()
     W.Border(f, 1, T.border, "BORDER")
@@ -368,7 +391,7 @@ local function BuildTracker()
     title:SetPoint("TOPLEFT", 7, -6)
     title:SetText("KICKS")
     if CUI.RegisterMovable then
-        CUI:RegisterMovable(f, "kicks", "Party Kicks", { point = "CENTER", x = -320, y = -120 })
+        CUI:RegisterMovable(f, "kicks", "Party Kicks", { point = "CENTER", x = -250, y = 60 })
     end
     local acc = 0
     f:SetScript("OnUpdate", function(_, e)
