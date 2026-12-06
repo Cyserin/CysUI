@@ -28,7 +28,20 @@ local function DB()
     if db.chatNote == nil then db.chatNote = false end
     if db.guild == nil then db.guild = true end
     if db.frameMark == nil then db.frameMark = true end
-    db.seen = db.seen or {} -- [Name-Realm] = { v = version, t = last seen }
+    db.seen = db.seen or {} -- [Name] = { v = version, t = last seen }
+    if not db.nameKeys then
+        -- one-time move from the old "Name-Realm" keys: keep the newest sighting per name
+        local old = db.seen
+        db.seen = {}
+        for k, e in pairs(old) do
+            local name = type(k) == "string" and k:match("^([^%-]+)")
+            if name and type(e) == "table" then
+                local cur = db.seen[name]
+                if not cur or (e.t or 0) > (cur.t or 0) then db.seen[name] = e end
+            end
+        end
+        db.nameKeys = true
+    end
     return db
 end
 
@@ -39,25 +52,24 @@ local function MyVersion()
     return (v and v ~= "?") and v or "?"
 end
 
-local function NormRealm(realm) return ((realm or ""):gsub("[%s%-']", "")) end
-
-local function MyRealm()
-    return NormRealm((GetNormalizedRealmName and GetNormalizedRealmName()) or GetRealmName() or "")
+-- Players are keyed by character name alone. WoW Forever is one server with rulesets, and the realm part
+-- is not reported the same way everywhere (addon message senders come with no realm, the old realm name
+-- or an empty one), so "Name-Realm" keys stopped matching and nobody got marked.
+local function KeyFromName(full)
+    if type(full) ~= "string" or Compat.Secret(full) then return nil end
+    local name = full:match("^([^%-]+)")
+    if not name then return nil end
+    name = name:gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" then return nil end
+    return name
 end
 
--- "Name-Realm" from an addon message sender (the realm can be missing for your own realm)
-local function KeyFromSender(sender)
-    local name, realm = (sender or ""):match("^([^%-]+)%-?(.*)$")
-    if not name or name == "" then return nil end
-    if realm == "" then realm = MyRealm() end
-    return name .. "-" .. NormRealm(realm)
-end
+local KeyFromSender = KeyFromName
 
 local function KeyFromUnit(unit)
-    local name, realm = UnitName(unit)
-    if not name or Compat.Secret(name) or (realm and Compat.Secret(realm)) then return nil end
-    if not realm or realm == "" then realm = MyRealm() end
-    return name .. "-" .. NormRealm(realm)
+    local ok, name = pcall(UnitName, unit)
+    if not ok or not name or Compat.Secret(name) then return nil end
+    return KeyFromName(name)
 end
 
 local myKey
@@ -179,12 +191,20 @@ local function Seen(key, version, sender)
     db.seen[key] = { v = version, t = Now() }
     if Hello.UpdateMarks then pcall(Hello.UpdateMarks) end
     if CUI.UpdateHeard then pcall(CUI.UpdateHeard, version) end
-    if db.chatNote and not noted[key] and (first or UnitInParty(Ambiguate(sender, "none")) or
-        UnitInRaid(Ambiguate(sender, "none"))) then
+    local inGroup = (UnitInParty(key) or UnitInRaid(key)) and true or false
+    if db.chatNote and not noted[key] and (first or inGroup) then
         noted[key] = true
-        print(format("|cFFE6C068Cys's UI|r: %s %s uses Cys's UI too (%s).", CYS_MARK,
-            Ambiguate(sender, "short"), version))
+        print(format("|cFFE6C068Cys's UI|r: %s %s uses Cys's UI too (%s).", CYS_MARK, key, version))
     end
+end
+
+-- Cys's UI's update check ("a newer version is out") shares the version in guild / group too, on its
+-- own prefix. Those count as a sighting, so users are spotted even when a hello is missed.
+function Hello.Heard(sender, version)
+    if not Hello.enabled or type(version) ~= "string" then return end
+    local key = KeyFromSender(sender)
+    if not key or key == myKey then return end
+    Seen(key, version, sender)
 end
 
 local function OnAddonMessage(prefix, msg, channel, sender)
@@ -239,6 +259,8 @@ end
 --------------------------------------------------------------------------------
 function Hello.Enable()
     local db = DB()
+    Hello.enabled = true
+    myKey = KeyFromUnit("player")
     local cutoff = Now() - KEEP_DAYS * 86400
     for k, e in pairs(db.seen) do if (e.t or 0) < cutoff then db.seen[k] = nil end end
 
@@ -283,7 +305,19 @@ function Hello.Enable()
 end
 
 SLASH_CYSHELLO1 = "/cuiusers"
-SlashCmdList.CYSHELLO = function()
+SlashCmdList.CYSHELLO = function(arg)
+    arg = strlower(strtrim(arg or ""))
+    if arg == "ping" then
+        -- say hello to your group and guild right now (handy for testing with a friend)
+        if InCombatLockdown() then
+            print("|cFFE6C068Cys's UI|r: not during a fight - try again after.")
+            return
+        end
+        pendingGroup, pendingGuild = true, true
+        Flush()
+        print("|cFFE6C068Cys's UI|r: hello sent to your group and guild. Anyone running Cys's UI will answer.")
+        return
+    end
     local list = {}
     for k, e in pairs(DB().seen) do list[#list + 1] = { k = k, e = e } end
     table.sort(list, function(a, b) return (a.e.t or 0) > (b.e.t or 0) end)
@@ -327,6 +361,6 @@ CUI:RegisterPage("Cys's UI Users", function(page)
     W.Notes(page, 4, -186, width, "", {
         "Cys's UI quietly says hello to your group when it grows and to your guild when you log in. Other players running it answer, and their tooltip gets a line: Cys's UI and their version.",
         "These are hidden addon messages: nobody sees them in chat, and nothing but the version of Cys's UI is shared. Nothing is sent during a fight.",
-        "Players are remembered for 30 days. /cuiusers lists who has been seen.",
+        "Players are remembered for 30 days. /cuiusers lists who has been seen; /cuiusers ping says hello right now.",
     })
 end)

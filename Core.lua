@@ -518,9 +518,18 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.55",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.56",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.56", date = "2026-12-05",
+              added = {
+                  "Cys's UI Users: /cuiusers ping says hello to your group and guild right away, handy for checking who runs Cys's UI.",
+              },
+              fixed = {
+                  "Cys's UI Users: other players running Cys's UI are marked again (tooltip, frames, chat note). WoW Forever stopped reporting realm names the same way, so the saved list no longer matched anyone - players are now remembered by name.",
+                  "Cys's UI Users: the update check's version messages now count as a sighting too, so users are spotted even if a hello gets missed.",
+              },
+            },
             { version = "0.58.55", date = "2026-12-05",
               added = {
                   "Consumable Bar: global cooldown swipe on every button (items with a longer cooldown of their own, like Healthstones or Rage potions, show that instead). Switch it off on the Consumables page.",

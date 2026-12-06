@@ -167,7 +167,10 @@ f:SetScript("OnEvent", function(_, event, prefix, message, channel, sender)
         if prefix ~= PREFIX or not Enabled() then return end
         if sender and Ambiguate and Ambiguate(sender, "none") == UnitName("player") then return end
         local v = tostring(message or ""):match("^V:(%d+%.%d+%.%d+)$")
-        if v then Heard(v, channel) end
+        if v then
+            Heard(v, channel)
+            if CUI.Hello and CUI.Hello.Heard then pcall(CUI.Hello.Heard, sender, v) end
+        end
     elseif event == "PLAYER_REGEN_ENABLED" then
         if waitingFor then pcall(ShowPopup, waitingFor) end
     elseif event == "PLAYER_LOGIN" then
