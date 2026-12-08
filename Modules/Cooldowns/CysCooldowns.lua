@@ -25,7 +25,7 @@ local db = CysUIDB.cooldowns
 local DEFAULTS = { look = true, bars = true, timerBig = 18, timerSmall = 12, stacks = 12, gap = 2, shade = true,
     own = false, grey = true, gcd = false, tips = false, carry = false, pack = true, range = true,
     stance = false, stanceAll = false, stanceSize = 32, auraTime = true, auraSize = 12, auraStyle = "auto",
-    extraAura = true, shoutAny = true }
+    extraAura = true, shoutAny = true, talentCheck = true }
 for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
 
 local FLAT = "Interface\\Buttons\\WHITE8X8"
@@ -240,6 +240,7 @@ local AddSpell, Waiting, DropWaiting
 local AddExtra, DropExtra
 local NewBar, DeleteBar, LayoutOwn
 local AttachAuras, RefreshTargetAuras
+local KnowsNow
 
 -- which stance / form is up: the stance's own spell ID when the game gives one, else its position on the bar
 local function StanceKey(i)
@@ -763,6 +764,37 @@ local function ReadRow(bar)
     bar.game = list
 end
 
+-- do you know this spell right now (this talent spec)? Asks the spellbook directly. Only a clear "no" counts:
+-- if the game gives no answer we keep the spell, so nothing vanishes by mistake. Items, and buffs / debuffs
+-- added by ID (procs you never cast), are always kept.
+local function Ask(fn, id)
+    if not fn or type(id) ~= "number" then return nil end
+    local ok, k = pcall(fn, id)
+    if not ok or Secret(k) or k == nil then return nil end
+    return k and true or false
+end
+function KnowsNow(e)
+    if e.buff or ItemOf(e) then return true end
+    local said = false
+    for _, id in ipairs({ e.spell, e.base }) do
+        for _, fn in ipairs({ IsPlayerSpell, IsSpellKnownOrOverridesKnown, IsSpellKnown }) do
+            local k = Ask(fn, id)
+            if k then return true end
+            if k == false then said = true end
+        end
+    end
+    -- another rank of the same spell in your spellbook still counts (looked up by name, which only finds spells you know)
+    local ok, name = pcall(C_Spell.GetSpellName, e.base)
+    if ok and type(name) == "string" and not Secret(name) then
+        local ok2, info = pcall(C_Spell.GetSpellInfo, name)
+        if ok2 and type(info) == "table" and type(info.spellID) == "number" and not Secret(info.spellID)
+            and info.spellID ~= e.base and info.spellID ~= e.spell then
+            if Ask(IsPlayerSpell, info.spellID) or Ask(IsSpellKnown, info.spellID) then return true end
+        end
+    end
+    return not said
+end
+
 -- put your bars together from the game's rows and your saved layout
 local function Compose()
     wipe(avail)
@@ -827,6 +859,14 @@ local function Compose()
     end
     for _, bar in ipairs(ownBars) do
         for _, e in ipairs(bar.game) do e.known = true; avail[e.base] = e; universe[e.base] = e end
+    end
+    -- Talent check: the game's Cooldown Manager list can lag behind a dual spec swap and keep offering a talent
+    -- spell you no longer have (Bloodthirst after going Arms). So each spell is checked against your spellbook
+    -- itself; one you don't know right now leaves the bars and keeps its saved spot for when you swap back.
+    if db.talentCheck then
+        for id, e in pairs(avail) do
+            if not KnowsNow(e) then avail[id] = nil; e.known = false end
+        end
     end
     -- New ranks. Classic ranks are separate spells, so when you learn a new rank the game's entry can switch to
     -- the new rank's ID. Your saved place, "seen" mark and stance hiding move over to the new ID (same name), so
@@ -2045,6 +2085,9 @@ CUI:RegisterPage("Cooldown Manager", function(page)
     W.Stepper(body, "Stance icon size", function() return db.stanceSize end, function(v) db.stanceSize = v; LayoutStance() end, 16, 64, 1, " px")
         :SetPoint("TOPLEFT", 24, y)
     y = y - 30
+    W.Checkbox(body, "Only show spells you know in your current talent spec", function() return db.talentCheck end,
+        function(on) db.talentCheck = on; QueueSync() end):SetPoint("TOPLEFT", 4, y)
+    y = y - 26
     OwnCheck("Grey out an icon while it is on cooldown", "grey")
     OwnCheck("Red icon when your target is out of range for it", "range")
     OwnCheck("Show the global cooldown sweep", "gcd")
@@ -2075,6 +2118,7 @@ CUI:RegisterPage("Cooldown Manager", function(page)
         { "Buff and debuff time", "while an ability's own effect is running (your Rend on the target, Battle Shout on you) its icon shows the time left in gold with a gold line along the bottom. In the middle: the cooldown's own number steps aside while the effect runs (its sweep stays), so there is one number to read - the default on icons under 36 px. At the top: a small number above the cooldown's. The middle number uses the bar's timer size." },
         { "Battle Shout", "another Warrior's Battle Shout on you counts too (any rank), so your icon lights up with its time and you know not to recast. Other buffs still show only your own cast." },
         { "Buffs by ID", "in a bar's + box, pick Buff on me (or Debuff on my target) under the ID box and type the effect's own spell ID - for procs and buffs the game's list leaves out, like Flurry. The icon sits dim and lights up with the time left while the effect is up. Addons can't read buffs in a fight, so it can't hide itself while the buff is down." },
+        { "Talent specs", "with Only show spells you know on, a talent spell from your other spec (Bloodthirst after swapping to Arms) leaves the bar and comes back in the same spot when you swap back." },
         { "New ranks", "when you learn a new rank, the spell keeps its place on your bar (and its stance hiding)." },
         { "Gap", "uses Gap between icons below." },
     })
