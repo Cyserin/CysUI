@@ -525,8 +525,10 @@ if CysChangelog then
         entries = {
             { version = "0.58.58", date = "2026-12-09",
               fixed = {
-                  "Guild Recruiter: players it couldn't whisper no longer come back on every /who, so the same names stop cycling. Failed whispers show in red in the window, the first one says why in chat, and the recruiter stops after 10 failures in a row.",
-                  "Guild Recruiter: two-part names are tried again as Name-Surname when the game rejects the first spelling.",
+                  "Guild Recruiter: when the game refuses whispers sent by addons (\"Chat message limits exceeded\"), you send them yourself instead: click \"Click to whisper Name\" in the window and the whisper is typed into your chat, press Enter. Before, those players were dropped and found again on every /who, which is why the same names kept cycling. Every 10 minutes it tries sending by itself again.",
+                  "Guild Recruiter: new setups wait 20 seconds between whispers (was 10).",
+                  "Guild Recruiter: players it can't whisper for another reason are skipped for the session. The count shows in red in the window, the first one says why in chat, and the recruiter stops after 10 in a row.",
+                  "Guild Recruiter: the status line no longer runs under the Stop button.",
                   "Guild Recruiter: your own name no longer shows under Also recruiting.",
                   "Chat: battlegrounds no longer flood chat with \"has joined the battle\" / \"has left the battle\" lines. Switch under /cui > Chat if you want them back.",
                   "Skins: Guild & Communities - clicking a guild member opens their details popup again (and right-click works). The skin was moving the member list, which made the game block those clicks.",

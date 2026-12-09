@@ -32,7 +32,7 @@ if db.msg == nil then db.msg = DEFAULT_MSG end
 if db.welcomeMsg == nil then db.welcomeMsg = DEFAULT_WELCOME end
 db.lo = db.lo or 5
 db.hi = db.hi or 60
-db.gap = db.gap or 10
+db.gap = db.gap or 20
 db.cap = db.cap or 50
 db.days = db.days or 7
 if db.hideSent == nil then db.hideSent = true end
@@ -142,6 +142,14 @@ local skip = {}         -- [lower name] = true: a whisper to them failed this se
 local errShown          -- the first failed whisper of the session is explained in chat once
 local whisperBlocked    -- set when the game blocks our whisper while it is being sent
 local failStreak = 0     -- failed whispers since the last one that went out
+-- WoW Forever can refuse whispers sent by addons ("Chat message limits exceeded") while still letting you whisper
+-- yourself. Then the recruiter switches to hand-send: the next line in the window becomes "Click to whisper Name",
+-- the click opens your chat box with the whisper typed, and your Enter sends it. Every 10 minutes it tries sending
+-- one by itself again and goes back to normal if the game allows it.
+local manual             -- true once the game refused an addon whisper this session
+local manualRetryAt = 0  -- when to try an addon whisper again
+local awaiting           -- { name, key, t }: chat box opened for this player, waiting for your Enter
+local manualShown        -- hand-send is explained in chat once per session
 local sentText = {}     -- [lower name] = { text, t } for hiding our own whispers
 local pendingWelcome    -- { name } waiting for the next key press
 local welcomeTimers = {} -- [lower name] = cancelled flag table
@@ -340,8 +348,9 @@ local function SendChat(text, kind, target)
     return pcall(SendChatMessage, text, kind, nil, target)
 end
 
--- Whisper one player. Returns true, or false and why. Two-part names ("Name Surname") are tried as written,
--- then as Name-Surname, since the game can reject a whisper target with a space.
+-- Whisper one player. Returns true, or false, why and whether it was the game's chat limit.
+-- Two-part names ("Name Surname") are tried as written, then as Name-Surname, in case the game rejects the
+-- first spelling; never after a chat-limit error, since a second try only uses up the limit faster.
 local function Whisper(text, name)
     local tries = { name }
     if name:find(" ", 1, true) then tries[2] = (name:gsub(" +", "-")) end
@@ -351,6 +360,7 @@ local function Whisper(text, name)
         local ok, err = SendChat(text, "WHISPER", target)
         if ok and not whisperBlocked then return true end
         why = whisperBlocked and "the game blocked it" or tostring(err or "unknown error")
+        if why:lower():find("limit", 1, true) then return false, why, true end
     end
     return false, why
 end
@@ -372,14 +382,39 @@ function R.Step()
     local why = Blocked()
     if why then lastNote = "Paused: " .. why; return end
     local now = GetTime()
+    if awaiting and now - awaiting.t > 60 then
+        -- chat box closed without sending: skip them for this session
+        skip[awaiting.key] = true
+        awaiting = nil
+    end
     if #queue > 0 then
         if now < nextWhisper then return end
+        if manual and (awaiting or now < manualRetryAt) then
+            if R.Refresh then R.Refresh() end
+            return
+        end
         local p = table.remove(queue, 1)
         queued[Key(p.name)] = nil
         if Recent(p.name) or InBox(p.name) then return R.Step() end
         local text = Fill(db.msg, p.name)
         if text == "" then R.Stop("Your message is empty"); return end
-        local ok, why = Whisper(text, p.name)
+        local ok, why, limited = Whisper(text, p.name)
+        if limited then
+            -- the game refuses addon whispers: back in line, you send them by hand from the window
+            table.insert(queue, 1, p)
+            queued[Key(p.name)] = true
+            manual = true
+            manualRetryAt = now + 600
+            lastNote = "The game is refusing addon whispers, send them by hand"
+            if not manualShown then
+                manualShown = true
+                Print("Guild Recruiter: the game is refusing whispers sent by addons right now, so you send them yourself: "
+                    .. "click |cFFFFD100Click to whisper Name|r in the recruiter window, then press Enter. "
+                    .. "It tries sending by itself again every 10 minutes.")
+            end
+            if R.Refresh then R.Refresh() end
+            return
+        end
         if ok then
             Contacted()[Key(p.name)] = time()
             sentText[Key(p.name)] = { text = text, t = now }
@@ -387,6 +422,7 @@ function R.Step()
             lastNote = "Whispered " .. p.name
             nextWhisper = now + db.gap
             failStreak = 0
+            manual = nil
             if session.whispered >= db.cap then R.Stop("Reached " .. db.cap .. " whispers this session") end
         else
             -- don't let a failed player come back on every /who (that kept the same names cycling)
@@ -410,6 +446,37 @@ function R.Step()
         DoWho()
         if R.Refresh then R.Refresh() end
     end
+end
+
+-- Hand-send: opens your chat box with the whisper to the next player typed; your Enter sends it (counted when the
+-- game confirms the whisper went out).
+function R.SendByHand()
+    if not (R.running and manual) or awaiting or #queue == 0 then return end
+    local now = GetTime()
+    if now < nextWhisper then return end
+    local p = table.remove(queue, 1)
+    queued[Key(p.name)] = nil
+    if Recent(p.name) or InBox(p.name) then if R.Refresh then R.Refresh() end return end
+    local text = Fill(db.msg, p.name)
+    if text == "" then R.Stop("Your message is empty"); return end
+    awaiting = { name = p.name, key = Key(p.name), t = now }
+    local open = ChatFrame_OpenChat or (ChatFrameUtil and ChatFrameUtil.OpenChat)
+    if open then open("/w " .. p.name .. " " .. text) end
+    if R.Refresh then R.Refresh() end
+end
+
+-- the game confirmed a whisper you sent: count it if it's the one the recruiter typed for you
+function R.OnWhisperSent(target)
+    if not awaiting or Secret(target) then return end
+    if Norm(target) ~= Norm(awaiting.name) and Norm(Short(target)) ~= Norm(awaiting.name) then return end
+    Contacted()[awaiting.key] = time()
+    session.whispered = session.whispered + 1
+    lastNote = "Whispered " .. awaiting.name
+    awaiting = nil
+    nextWhisper = GetTime() + db.gap
+    failStreak = 0
+    if session.whispered >= db.cap then R.Stop("Reached " .. db.cap .. " whispers this session") end
+    if R.Refresh then R.Refresh() end
 end
 
 local held, lastKey = {}, {}
@@ -471,6 +538,7 @@ function R.Stop(reason)
     if announceTicker then announceTicker:Cancel(); announceTicker = nil end
     if was then Announce() end
     wipe(queue); wipe(queued)
+    awaiting = nil
     if inFlight then inFlight = nil; Reattach() end
     lastNote = reason or "Stopped"
     if reason then Print("Guild Recruiter stopped: " .. reason .. ".") end
@@ -852,18 +920,28 @@ local function StatusText()
     if R.running then
         local s = "|cFF33FF66Recruiting|r"
         return s .. "  |cFF999999" .. session.whispered .. " whispered, " .. session.replies .. " replies, " .. session.joined .. " joined|r"
-            .. (session.failed > 0 and ("  |cFFFF7373" .. session.failed .. " failed|r") or "")
     end
     return "|cFF999999Stopped|r  |cFF999999" .. session.whispered .. " whispered this session|r"
 end
 
+local NextLine
 local function NextText()
+    local t = NextLine()
+    if R.running and session.failed > 0 then t = "|cFFFF7373" .. session.failed .. " failed|r  " .. t end
+    return t
+end
+function NextLine()
     if not R.running then return lastNote ~= "" and lastNote or "Press Start, then play as usual" end
     local why = Blocked()
     if why then return "Paused: " .. why end
     local now = GetTime()
+    if manual and awaiting then return "|cFFFFD100Press Enter in chat|r to whisper " .. awaiting.name end
     if #queue > 0 then
         local wait = nextWhisper - now
+        if manual then
+            return wait > 0.5 and ("Next whisper ready in " .. floor(wait + 0.5) .. "s")
+                or ("|cFFFFD100\194\187 Click to whisper " .. queue[1].name .. "|r")
+        end
         return wait > 0.5 and ("Next: whisper " .. queue[1].name .. " in " .. floor(wait + 0.5) .. "s")
             or ("Next key press or click whispers " .. queue[1].name)
     end
@@ -928,10 +1006,25 @@ local function BuildWindow()
 
     f.status = W.Text(f, 11, { 1, 1, 1 })
     f.status:SetPoint("TOPLEFT", 10, -(HEADER_H + 7))
+    f.status:SetPoint("RIGHT", f, "RIGHT", -90, 0)
+    f.status:SetWordWrap(false)
     f.next = W.Text(f, 11, T.desc)
     f.next:SetPoint("TOPLEFT", f.status, "BOTTOMLEFT", 0, -5)
     f.next:SetPoint("RIGHT", f, "RIGHT", -90, 0)
     f.next:SetWordWrap(false)
+    -- in hand-send mode the line is a button: click it to open chat with the next whisper typed
+    f.nextBtn = CreateFrame("Button", nil, f)
+    f.nextBtn:SetPoint("TOPLEFT", f.next, "TOPLEFT", -2, 3)
+    f.nextBtn:SetPoint("BOTTOMRIGHT", f.next, "BOTTOMRIGHT", 2, -3)
+    f.nextBtn:SetScript("OnClick", function() R.SendByHand() end)
+    f.nextBtn:SetScript("OnEnter", function(s)
+        if not manual then return end
+        GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Send by hand")
+        GameTooltip:AddLine("The game is refusing whispers sent by addons, so click to open chat with the whisper typed, then press Enter.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    f.nextBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     f.toggle = W.Button(f, 70, 22, "Start", true)
     f.toggle:SetPoint("TOPRIGHT", -8, -(HEADER_H + 10))
     f.toggle:SetScript("OnClick", function()
@@ -1214,6 +1307,7 @@ end
 --------------------------------------------------------------------------------
 ev:RegisterEvent("WHO_LIST_UPDATE")
 ev:RegisterEvent("CHAT_MSG_WHISPER")
+ev:RegisterEvent("CHAT_MSG_WHISPER_INFORM")
 ev:RegisterEvent("CHAT_MSG_SYSTEM")
 ev:RegisterEvent("CHAT_MSG_ADDON")
 ev:RegisterEvent("PLAYER_GUILD_UPDATE")
@@ -1225,6 +1319,8 @@ if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.Register
 ev:SetScript("OnEvent", function(_, e, a1, a2, a3, a4)
     if e == "WHO_LIST_UPDATE" then
         OnWho()
+    elseif e == "CHAT_MSG_WHISPER_INFORM" then
+        R.OnWhisperSent(a2)
     elseif e == "CHAT_MSG_WHISPER" then
         pcall(OnWhisper, a1, a2)
     elseif e == "CHAT_MSG_SYSTEM" then
