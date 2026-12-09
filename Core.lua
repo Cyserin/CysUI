@@ -531,6 +531,8 @@ if CysChangelog then
                   "Consumable Bar: switch to fade the bar out of combat (full again on mouse-over).",
                   "Cooldown Manager: bars of your own get a Type: Cooldowns (as before) or Buffs. A Buffs bar shows a spell only while its buff is up, with the time left and stacks. A spell can sit on a cooldown bar and a Buffs bar at the same time, so Shield Wall or Shield Block can show both their cooldown and their buff.",
                   "Cooldown Manager: Warriors get a starter Tank buffs bar (Shield Block, Shield Wall, Last Stand, Bloodrage). Place it in Layout mode, or delete it if you don't want it.",
+                  "Frame Combat Text: new Position dropdown. Above the auras puts the number over the target's top buff / debuff row (it follows the icons as they come and go) and on top of your player frame.",
+                  "Cys's Bags: Disenchant button in the header for Enchanters. Left-click disenchants the next green or better armor or weapon that isn't in an equipment set or on your keep list. Right-click turns on DE mode: those items glow, click one to disenchant it or right-click it to keep it. Epics and Bind on Equip blues need a second click. /cbags dekeep clear empties the keep list.",
               },
               improved = {
                   "Class Macros: Not now is remembered per macro, so you're only asked again when that macro actually changes. Macros that can't be added (full character tab, name or text too long) say why.",

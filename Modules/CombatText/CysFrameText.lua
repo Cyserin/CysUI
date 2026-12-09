@@ -21,7 +21,8 @@ local Secret = CysUICompat.Secret
 
 CysUIDB.frameText = CysUIDB.frameText or {}
 local db = CysUIDB.frameText
-local DEFAULTS = { player = true, target = true, heals = true, misses = true, size = 22, hold = 10, offset = 0 } -- hold: tenths of a second
+local DEFAULTS = { player = true, target = true, heals = true, misses = true, size = 22, hold = 10, offset = 0, pos = "bar" } -- hold: tenths of a second
+-- pos: "bar" = middle of the health bar, "auras" = just above the frame's top aura row (the frame top when none show)
 for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
 
 -- what the game calls each result -> the word shown (the game's own translated word when it has one)
@@ -37,11 +38,43 @@ end
 local FADE = 0.2
 local texts = {} -- unit -> our text holder on that unit frame
 
--- the number sits in the middle of the health bar (not the whole frame, which would pull it down by half the
--- power bar), nudged up or down by the offset setting
+-- the top edge of the highest aura icon showing above the frame, or nil when none show. The target's icons are
+-- drawn by the game's aura container (WoW Forever) or by our own icons (fallback); the player frame has none.
+local function IconTop(icon, best)
+    local ok, shown = pcall(icon.IsVisible, icon)
+    if not ok or not shown then return best end
+    local okT, top = pcall(icon.GetTop, icon)
+    if not okT or type(top) ~= "number" or Secret(top) then return best end
+    if not best or top > best then return top end
+    return best
+end
+local function AuraTop(frame)
+    local best
+    local box = frame.cysAuraBox
+    if box then
+        local ok, kids = pcall(function() return { box:GetChildren() } end)
+        if ok then for _, k in ipairs(kids) do best = IconTop(k, best) end end
+    end
+    if frame.auras then
+        for _, pool in pairs(frame.auras) do for _, a in ipairs(pool) do best = IconTop(a, best) end end
+    end
+    return best
+end
+
+-- "bar": the number sits in the middle of the health bar (not the whole frame, which would pull it down by half
+-- the power bar). "auras": just above the frame's top aura row, or on the frame's top edge when no auras show.
+-- Either way nudged up or down by the offset setting.
 local function Place(h)
     h.text:ClearAllPoints()
-    h.text:SetPoint("CENTER", h.bar or h, "CENTER", 0, db.offset or 0)
+    local off = db.offset or 0
+    if db.pos == "auras" then
+        local frame = h:GetParent()
+        local top, ftop = AuraTop(frame), frame:GetTop()
+        local lift = (top and ftop and top > ftop) and (top - ftop) or 0
+        h.text:SetPoint("BOTTOM", frame, "TOP", 0, lift + 2 + off)
+    else
+        h.text:SetPoint("CENTER", h.bar or h, "CENTER", 0, off)
+    end
 end
 
 local function Holder(unit)
@@ -58,6 +91,11 @@ local function Holder(unit)
     Place(h)
     h:Hide()
     h:SetScript("OnUpdate", function(self, elapsed)
+        -- above the auras: follow the rows as icons come and go while the number shows
+        if db.pos == "auras" then
+            self.since = (self.since or 0) + elapsed
+            if self.since > 0.25 then self.since = 0; Place(self) end
+        end
         self.left = self.left - elapsed
         if self.left <= 0 then
             self:Hide()
@@ -83,6 +121,7 @@ local function Show(unit, r, g, b, big, fmt, value)
     end
     if not ok then h:Hide() return end
     h.left = db.hold / 10 + FADE
+    if db.pos == "auras" then Place(h) end
     h:SetAlpha(1)
     h:Show()
 end
@@ -147,6 +186,14 @@ CUI:RegisterPage("Frame Combat Text", function(page)
     Check("Show heals", "heals")
     Check("Show Miss, Dodge, Parry, Block and the like on the frames", "misses")
     y = y - 4
+    local posLabel = W.Text(page, 12, T.accent, "LEFT")
+    posLabel:SetText("Position")
+    posLabel:SetPoint("TOPLEFT", 4, y - 4)
+    local posBtn = W.Dropdown(page, 230, { { "bar", "On the health bar" }, { "auras", "Above the auras" } },
+        function() return db.pos end,
+        function(v) db.pos = v; for _, h in pairs(texts) do Place(h) end end)
+    posBtn:SetPoint("TOPLEFT", 160, y)
+    y = y - 32
     W.Stepper(page, "Text size", function() return db.size end, function(v) db.size = v end, 10, 48, 1):SetPoint("TOPLEFT", 4, y)
     y = y - 28
     W.Stepper(page, "Move up (+) or down (-)", function() return db.offset or 0 end,
@@ -163,6 +210,7 @@ CUI:RegisterPage("Frame Combat Text", function(page)
     end)
     y = y - 40
     W.Notes(page, 4, y, width, "", {
+        { "Position", "On the health bar puts it in the middle of the bar. Above the auras puts it over the target's top buff / debuff row (it moves as icons come and go) and on top of the player frame, whose buffs live in Player Auras instead." },
         { "How it looks", "one number in the middle of the health bar. A new hit replaces it; nothing floats, scrolls or pops. Crits are a little bigger." },
         { "Colors", "red = damage you take, white = physical damage on your target, yellow = spell damage, green = heals." },
         { "On the target frame", "WoW Forever does not tell addons who dealt a hit, so you see every hit your target takes - yours, your pet's and other players'." },
