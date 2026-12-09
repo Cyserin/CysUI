@@ -529,6 +529,8 @@ if CysChangelog then
                   "Class Macros: /cui macros debug shows why a macro still counts as new or changed on this character.",
                   "Consumable Bar: sits on top of Cys's Bags and opens and closes with them, so it's off your screen the rest of the time. Pick Its own spot on the Consumables page to keep it on screen like before.",
                   "Consumable Bar: switch to fade the bar out of combat (full again on mouse-over).",
+                  "Cooldown Manager: bars of your own get a Type: Cooldowns (as before) or Buffs. A Buffs bar shows a spell only while its buff is up, with the time left and stacks. A spell can sit on a cooldown bar and a Buffs bar at the same time, so Shield Wall or Shield Block can show both their cooldown and their buff.",
+                  "Cooldown Manager: Warriors get a starter Tank buffs bar (Shield Block, Shield Wall, Last Stand, Bloodrage). Place it in Layout mode, or delete it if you don't want it.",
               },
               improved = {
                   "Class Macros: Not now is remembered per macro, so you're only asked again when that macro actually changes. Macros that can't be added (full character tab, name or text too long) say why.",

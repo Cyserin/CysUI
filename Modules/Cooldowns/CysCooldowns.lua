@@ -229,6 +229,22 @@ local CLASS = select(2, UnitClass("player")) or "ALL"
 db.layout[CLASS] = db.layout[CLASS] or {}
 local mine = db.layout[CLASS]
 mine.seen = mine.seen or {}
+-- Bar type (bars of your own only): Cooldowns (as always) or Buffs. A Buffs bar shows a spell's icon only while
+-- its buff / debuff is up, with the time left and stacks. A spell can sit on one bar of each type at once.
+local function IsBuffBar(def)
+    return (def and def.custom and def.custom.type == "buff") and true or false
+end
+-- Warrior starter (once per account, made by the first Warrior that logs in): a "Tank buffs" bar. The bar itself
+-- is account-wide like every bar of your own; other classes see it empty and can fill or delete it.
+if CLASS == "WARRIOR" and not db.tankStarter then
+    db.tankStarter = true
+    db.customSeq = (db.customSeq or 0) + 1
+    local c = { key = "c" .. db.customSeq, name = "Tank buffs", type = "buff" }
+    db.custom[#db.custom + 1] = c
+    OWN[#OWN + 1] = CustomDef(c, #db.custom)
+    mine[c.key] = { 2565, 871, 12975, 2687 } -- Shield Block, Shield Wall, Last Stand, Bloodrage
+    mine.starter = c.key -- spells the game's list leaves out get added by ID on the first Compose
+end
 local avail = {} -- spellID -> entry: every spell you know that the game can track (these can show on a bar)
 local universe = {} -- spellID -> entry: the same plus spells you have not learned yet (entry.known = false)
 
@@ -399,6 +415,11 @@ end
 local function UpdateIcon(f)
     local e = f.entry
     if not e then return end
+    if f.buffBar then -- on a Buffs bar the icon itself stays empty: the effect's slot draws everything
+        f.cd:Clear()
+        f.count:SetText("")
+        return
+    end
     if e.buff then
         -- a buff or debuff added by ID: no cooldown of its own. The picture stays dim; while the effect is up the
         -- game's aura slot (AttachAuras) lays a full-color copy over it with the time left.
@@ -475,6 +496,7 @@ local function LayoutBar(bar)
     local size, gap = set.size, db.gap or 0
     local perRow = max(1, set.perRow)
     local stance = CurrentStance()
+    local buffBar = IsBuffBar(bar.def)
     local shown = 0
     for _, e in ipairs(bar.list) do
         local hide = db.stanceHide[e.base]
@@ -520,7 +542,11 @@ local function LayoutBar(bar)
         f:ClearAllPoints()
         f:SetPoint("TOPLEFT", bar.holder, "TOPLEFT", (w - rowW) / 2 + col * (size + gap), -row * (size + gap)) -- short rows sit centered
         f:SetMouseClickEnabled(false)
-        f:SetMouseMotionEnabled(db.tips and true or false)
+        f:SetMouseMotionEnabled((db.tips and not buffBar) and true or false) -- no tooltip on an empty spot
+        f.buffBar = buffBar or nil
+        f.back:SetShown(not buffBar)
+        f.tex:SetShown(not buffBar)
+        f.top:SetShown(not buffBar)
         f:Show()
         UpdateIcon(f)
     end
@@ -570,8 +596,11 @@ local function AnyoneRanks(id)
     if not ok or type(name) ~= "string" or Secret(name) then return nil end
     return anyoneName[name]
 end
+-- abilities whose buff is a spell of its own (not always in the game's linked list)
+local LINK = { [2687] = { 29131 }, [12975] = { 12976 } } -- Bloodrage, Last Stand
 local function AuraIDs(info, base, spell)
     local ids, n = {}, 0
+    for _, x in ipairs(LINK[base] or {}) do ids[x] = true end
     if type(info.linkedSpellIDs) == "table" then
         for _, id in ipairs(info.linkedSpellIDs) do
             if type(id) == "number" and not Secret(id) then ids[id] = true; n = n + 1 end
@@ -595,7 +624,7 @@ end
 -- or anything inside it, so nothing below is ever updated from our side - the game drives it all.
 -- mid = the time takes the middle of the icon: the slot then carries an opaque copy of the ability's picture,
 -- which hides the cooldown's number underneath while the effect runs (see AttachAuras for the layers).
-local function AuraButton(size, mid, host, font)
+local function AuraButton(size, mid, host, font, boxed)
     return function(button)
         pcall(button.SetSize, button, size, size) -- the group layout only spaces the slot, it never sizes it
         pcall(button.EnableMouse, button, false)
@@ -611,6 +640,13 @@ local function AuraButton(size, mid, host, font)
         local top = CreateFrame("Frame", nil, button) -- two levels up: the icon's cooldown sweep is slipped in between
         top:SetAllPoints()
         top:SetFrameLevel(level + 2)
+        if boxed then
+            -- a Buffs bar: the slot is the whole icon (ours stays empty), so it carries the backing and the edge too
+            local back = button:CreateTexture(nil, "BACKGROUND")
+            back:SetAllPoints()
+            back:SetColorTexture(T.bg[1], T.bg[2], T.bg[3], 1)
+            W.Border(top, 1, T.border, "OVERLAY")
+        end
         local line = CreateFrame("StatusBar", nil, top)
         line:SetPoint("BOTTOMLEFT", 1, 1)
         line:SetPoint("BOTTOMRIGHT", -1, 1)
@@ -657,19 +693,19 @@ local function AuraContainer(host, unit, ids, size, init, anyone)
     c.cysUnit = unit
     return c
 end
-local function AuraHost(e, size, mid, font)
-    local h = auraHosts[e.base]
-    local anyone = e.aura.anyone == true
-    if h and h.size == size and h.mid == mid and h.anyone == anyone then return h end
+local function AuraHost(e, aura, size, mid, font, key, boxed)
+    local h = auraHosts[key]
+    local anyone = aura.anyone == true
+    if h and h.size == size and h.mid == mid and h.anyone == anyone and h.boxed == boxed then return h end
     if h then -- icon size or style changed: the slot is rebuilt
         for _, c in ipairs(h.containers) do pcall(c.SetEnabled, c, false); c:Hide() end
         h.frame:Hide()
     end
-    h = { size = size, mid = mid, anyone = anyone, containers = {}, frame = CreateFrame("Frame", nil, UIParent) }
-    auraHosts[e.base] = h
-    local init = AuraButton(size, mid, h, font)
-    for _, unit in ipairs(e.aura.units) do
-        local c = AuraContainer(h.frame, unit, e.aura.ids, size, init, anyone and unit == "player")
+    h = { size = size, mid = mid, anyone = anyone, boxed = boxed, containers = {}, frame = CreateFrame("Frame", nil, UIParent) }
+    auraHosts[key] = h
+    local init = AuraButton(size, mid, h, font, boxed)
+    for _, unit in ipairs(aura.units) do
+        local c = AuraContainer(h.frame, unit, aura.ids, size, init, anyone and unit == "player")
         if c then h.containers[#h.containers + 1] = c end
     end
     return h
@@ -679,6 +715,7 @@ function AttachAuras(bar, shown, size)
     -- where the time goes: in the middle on small icons (no room for two numbers), at the top on big ones
     local mid = db.auraStyle == "middle" or (db.auraStyle ~= "top" and size < 36)
     local font = bar.def.font == "CysCooldownTimerBig" and fontAuraBig or fontAuraSmall
+    local buffBar = IsBuffBar(bar.def)
     local used = {}
     for i = 1, shown do
         local f = bar.icons[i]
@@ -686,9 +723,11 @@ function AttachAuras(bar, shown, size)
         local base = f:GetFrameLevel()
         local h
         -- a buff / debuff added by ID is only its effect: always shown, always in the middle (the lit picture)
-        local m = mid or (e and e.buff and true) or false
-        if can and e and e.aura and (db.auraTime or e.buff) then
-            local ok, host = pcall(AuraHost, e, size, m, font)
+        local m = mid or (e and e.buff and true) or buffBar
+        -- on a Buffs bar every spell gets its effect slot, also one added by ID without effect time switched on
+        local aura = e and (e.aura or (buffBar and (function() e.buffAura = e.buffAura or AuraIDs({}, e.base, e.spell); return e.buffAura end)()))
+        if can and e and aura and (db.auraTime or e.buff or buffBar) then
+            local ok, host = pcall(AuraHost, e, aura, size, m, font, (buffBar and "b:" or "") .. e.base, buffBar)
             if ok and host then h = host end
         end
         if h then
@@ -698,7 +737,16 @@ function AttachAuras(bar, shown, size)
             h.frame:ClearAllPoints()
             h.frame:SetAllPoints(f)
         end
-        if h and m and h.delta then
+        if buffBar then
+            -- a Buffs bar: our icon is empty, the game's slot (with its own backing and edge) is all that shows,
+            -- and only while the effect is up
+            f.midAura = nil
+            f.num:Hide()
+            if h then
+                h.frame:SetFrameLevel(base + 2)
+                h.frame:Show()
+            end
+        elseif h and m and h.delta then
             -- Layers, bottom to top: picture, the cooldown's number, the effect's slot (an opaque copy of the
             -- picture, so the number is hidden while the effect runs), the cooldown's sweep, the effect's time
             -- and gold line, the icon's edge. The slot itself is the game's; only our own frames are ordered here.
@@ -821,6 +869,15 @@ local function Compose()
     end
     -- spells you added yourself by ID (racials, talents and anything else the game's list leaves out)
     mine.kind = mine.kind or {} -- [spellID] = "buff" (on you) or "debuff" (on your target); none = an ability
+    if mine.starter then -- Warrior starter bar: its spells the game's list leaves out are added by ID once
+        mine.extra = mine.extra or {}
+        local have = {}
+        for _, x in ipairs(mine.extra) do have[x] = true end
+        for _, id in ipairs(mine[mine.starter] or {}) do
+            if not universe[id] and not have[id] then mine.extra[#mine.extra + 1] = id end
+        end
+        mine.starter = nil
+    end
     for _, id in ipairs(mine.extra or {}) do
         local kind = type(id) == "number" and mine.kind[id]
         if kind and not universe[id] then
@@ -948,10 +1005,14 @@ function SaveOrder(bar)
 end
 
 -- trackable spells that are on none of your bars: the ones you know first, then the ones not learned yet
-function Unplaced()
+-- (only bars of the same type count: a spell on a cooldown bar can still go on a Buffs bar, and back)
+function Unplaced(bar)
+    local buff = IsBuffBar(bar and bar.def)
     local on = {}
     for _, def in ipairs(OWN) do
-        for _, id in ipairs(mine[def.key] or {}) do on[id] = true end
+        if IsBuffBar(def) == buff then
+            for _, id in ipairs(mine[def.key] or {}) do on[id] = true end
+        end
     end
     local free = {}
     for id, e in pairs(universe) do
@@ -1003,9 +1064,9 @@ function AddExtra(id, kind)
     -- never cast yourself (Flurry, Enrage, a trinket's proc), so it is not checked against your spellbook
     if kind then
         if not C_Spell.GetSpellName(id) then return nil, "there is no spell with ID " .. id .. "." end
-        if universe[id] and not universe[id].extra then
-            return nil, (C_Spell.GetSpellName(id) or "that spell") .. " is already in the game's list (its icon shows its effect's time on its own). Pick it from the icons above."
-        end
+        -- already in the game's list: that entry already knows its effect, so it is used as it is (on a Buffs bar
+        -- it shows only while up; on a cooldown bar it shows its cooldown with the effect's time)
+        if universe[id] and not universe[id].extra then return universe[id] end
         mine.kind = mine.kind or {}
         mine.kind[id] = kind
         mine.extra = mine.extra or {}
@@ -1688,15 +1749,18 @@ CUI:RegisterPage("Cooldown Manager", function(page)
     local function AddMenu(bar, anchor)
         ClearMenu()
         menu.title:SetText("Add to: " .. (bar.def.name or "bar"))
-        local free = Unplaced()
+        local free = Unplaced(bar)
+        local buffBar = IsBuffBar(bar.def)
         local my = -30
         menu.note:ClearAllPoints()
         menu.note:SetPoint("TOPLEFT", 8, my)
         menu.note:SetWidth(200)
         if #free == 0 then
-            menu.note:SetText("Every spell the game can track for your class is already on a bar.")
+            menu.note:SetText(buffBar and "Every spell the game can track for your class is already on a Buffs bar."
+                or "Every spell the game can track for your class is already on a bar.")
         else
-            menu.note:SetText("Greyed = not learned yet. It can be added now and appears once you learn it.")
+            menu.note:SetText(buffBar and "Shows only while its buff is up. Greyed = not learned yet (it appears once you learn it)."
+                or "Greyed = not learned yet. It can be added now and appears once you learn it.")
         end
         menu.note:Show()
         my = my - (menu.note:GetStringHeight() or 28) - 8
@@ -1759,7 +1823,7 @@ CUI:RegisterPage("Cooldown Manager", function(page)
                 GameTooltip:SetText("Add a spell or item by its ID", 1, 1, 1)
                 GameTooltip:AddLine("For spells the game's list leaves out, such as racials. The ID is the number at the end of the spell's Wowhead address.", T.accent[1], T.accent[2], T.accent[3], true)
                 GameTooltip:AddLine("With spell ranks, each rank has its own ID: use the rank you cast.", 0.8, 0.8, 0.8, true)
-                GameTooltip:AddLine("Buffs and procs (Flurry, Enrage, a trinket's proc): pick Buff on me below and type the buff's own ID. Debuff on my target works the same for your debuffs. The icon stays dim and lights up with the time left while the effect is up.", 0.8, 0.8, 0.8, true)
+                GameTooltip:AddLine("Buffs and procs (Flurry, Enrage, a trinket's proc): pick Buff on me below and type the buff's own ID. Debuff on my target works the same for your debuffs. On a cooldown bar the icon stays dim and lights up with the time left while the effect is up; on a Buffs bar it only shows while the effect is up.", 0.8, 0.8, 0.8, true)
                 GameTooltip:AddLine("Trinkets and other items with a Use: effect work too - type the item's ID (from its Wowhead address) while you carry it. It shows with the item's icon and cooldown.", 0.8, 0.8, 0.8, true)
                 GameTooltip:Show()
             end)
@@ -1767,17 +1831,21 @@ CUI:RegisterPage("Cooldown Manager", function(page)
             menu.idRow = row
         end
         row.box:SetText("")
+        row.kind = buffBar and "buff" or "ability"
+        if row.kindBox.Refresh then row.kindBox:Refresh() end
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", 8, my)
         row.add:SetScript("OnClick", function()
             local e, why = AddExtra(tonumber(row.box:GetText() or ""), row.kind)
             if not e then CUI:Print("Cooldown Manager: " .. why) return end
             local placed = false
-            for _, def in ipairs(OWN) do
-                for _, id in ipairs(mine[def.key] or {}) do if id == e.base then placed = true end end
+            for _, def in ipairs(OWN) do -- only a bar of the same type counts
+                if IsBuffBar(def) == buffBar then
+                    for _, id in ipairs(mine[def.key] or {}) do if id == e.base then placed = true end end
+                end
             end
             if placed then
-                CUI:Print("Cooldown Manager: " .. (EntryName(e) or "that spell") .. " is already on one of your bars.")
+                CUI:Print("Cooldown Manager: " .. (EntryName(e) or "that spell") .. " is already on one of your " .. (buffBar and "Buffs bars." or "cooldown bars."))
             else
                 AddSpell(bar, e)
             end
@@ -1931,11 +1999,32 @@ CUI:RegisterPage("Cooldown Manager", function(page)
                     return
                 end
                 CloseMenu()
-                s.label:Hide(); s.frame:Hide(); s.name:Hide(); s.del:Hide(); s.size:Hide(); s.per:Hide()
+                s.label:Hide(); s.frame:Hide(); s.name:Hide(); s.del:Hide(); s.size:Hide(); s.per:Hide(); s.type:Hide()
                 strips[key] = nil
                 DeleteBar(bar)
                 Refresh()
             end)
+            -- bar type: a dropdown (never a click-to-cycle button)
+            s.type = W.Dropdown(page, 190, { { "cd", "Type: Cooldowns" }, { "buff", "Type: Buffs (only while up)" } },
+                function() return c.type == "buff" and "buff" or "cd" end,
+                function(v)
+                    local want = (v == "buff") and "buff" or nil
+                    if c.type == want then return end
+                    c.type = want
+                    -- a spell already on a bar of the new type leaves this one (one bar per type)
+                    local other = {}
+                    for _, def in ipairs(OWN) do
+                        if def ~= bar.def and IsBuffBar(def) == (want == "buff") then
+                            for _, id in ipairs(mine[def.key] or {}) do other[id] = true end
+                        end
+                    end
+                    local ids = mine[key] or {}
+                    for i = #ids, 1, -1 do if other[ids[i]] then table.remove(ids, i) end end
+                    CloseMenu()
+                    Compose()
+                    LayoutOwn()
+                    Refresh()
+                end)
             local set = db.bar[key]
             s.size = W.Stepper(page, "Icon size", function() return set.size end, function(v) set.size = v; LayoutOwn() end, 16, 64, 1, " px")
             s.per = W.Stepper(page, "Icons per row", function() return set.perRow end, function(v) set.perRow = v; LayoutOwn() end, 1, 24, 1)
@@ -1987,6 +2076,10 @@ CUI:RegisterPage("Cooldown Manager", function(page)
                 s.del:ClearAllPoints()
                 s.del:SetPoint("TOPRIGHT", page, "TOPLEFT", width - 4, yy + 3)
                 s.del:Show()
+                s.type:ClearAllPoints()
+                s.type:SetPoint("LEFT", s.name, "RIGHT", 8, 0)
+                if s.type.Refresh then s.type:Refresh() end
+                s.type:Show()
                 yy = yy - 24
                 s.size:ClearAllPoints(); s.size:SetPoint("TOPLEFT", 4, yy); s.size:Refresh(); s.size:Show()
                 yy = yy - 26

@@ -786,6 +786,10 @@ local function Place()
     bar:ClearAllPoints()
     local bags = Bags()
     if DB().dock == "bags" and bags then
+        -- same layer as the bags (above quest trackers and other addons' frames), solid like the bag window
+        bar:SetFrameStrata(bags:GetFrameStrata())
+        bar:SetFrameLevel(bags:GetFrameLevel() + 10)
+        if bar.bg then bar.bg:SetColorTexture(T.bg[1], T.bg[2], T.bg[3], 0.97) end
         -- on top of the bags; under them when the bags reach the top of the screen
         local ui = UIParent:GetEffectiveScale()
         local top = bags:GetTop()
@@ -794,6 +798,8 @@ local function Place()
         if room and room < need then bar:SetPoint("TOPLEFT", bags, "BOTTOMLEFT", 0, -4)
         else bar:SetPoint("BOTTOMLEFT", bags, "TOPLEFT", 0, 4) end
     else
+        bar:SetFrameStrata("MEDIUM")
+        if bar.bg then bar.bg:SetColorTexture(T.bg[1], T.bg[2], T.bg[3], 0.75) end
         local m = CUI.movers and CUI.movers.consumebar
         if m and m.mover then bar:SetPoint("CENTER", m.mover, "CENTER", 0, 0)
         else bar:SetPoint("CENTER", UIParent, "CENTER", 0, 100) end
@@ -942,7 +948,8 @@ local function Build()
     CB.bar = bar
     bar:SetSize(DB().size + 6, DB().size + 6)
     bar:SetPoint("CENTER", UIParent, "CENTER", 0, 100)
-    W.Texture(bar, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.75 }):SetAllPoints()
+    bar.bg = W.Texture(bar, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.75 })
+    bar.bg:SetAllPoints()
     W.Border(bar, 1, T.line, "BORDER")
     CUI:RegisterMovable(bar, "consumebar", "Consumable Bar", { point = "CENTER", x = 0, y = 100 })
 
