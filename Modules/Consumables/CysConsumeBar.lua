@@ -23,14 +23,17 @@ CUI.ConsumeBar = CB
 
 local DEFAULTS = {
     enabled = true,
-    show = "instance",   -- always / group / instance / raid
+    dock = "bags",       -- bags = sits on top of Cys's Bags and only shows while they're open; free = own spot
+    show = "instance",   -- always / group / instance / raid (own spot only)
     empty = "hide",      -- hide / show: buttons for things you don't carry
-    combatRow = "below", -- below / right / off
-    size = 32,
+    combatRow = "right", -- below / right / off (beside = one row)
+    size = 28,
     perRow = 20,         -- buttons per row before wrapping (each row group wraps on its own)
     timers = true,       -- time left on active buffs
     gcd = true,          -- global cooldown swipe on every button
-    labels = "under",    -- under / on / off: short name (Str, Agi, MH...) per button
+    labels = "off",      -- under / on / off: short name (Str, Agi, MH...) per button
+    fade = false,        -- fade the bar out of combat (back to full on mouse-over)
+    fadeAlpha = 0.35,
     pins = {},           -- [name - realm] = { [category key] = item name }
     learned = {},        -- [item name] = { n = buff name, id = spell ID } read from the item's own spell
     auto = {},           -- [item name] = category key, for items not in the list (sorted by their "Use:" text)
@@ -44,6 +47,15 @@ local function DB()
     local db = c.bar
     for k, v in pairs(DEFAULTS) do
         if db[k] == nil then db[k] = (type(v) == "table") and {} or v end
+    end
+    if (db.v or 1) < 2 then
+        -- 0.58.57: smaller, one row, no labels (only where the old defaults were still set);
+        -- food found by tooltip is sorted again with the Well Fed-only rule
+        if db.size == 32 then db.size = 28 end
+        if db.combatRow == "below" then db.combatRow = "right" end
+        if db.labels == "under" then db.labels = "off" end
+        for name, key in pairs(db.auto) do if key == "food" then db.auto[name] = nil end end
+        db.v = 2
     end
     return db
 end
@@ -253,9 +265,10 @@ local function Classify(id, name)
     local potionish = name:find("Potion") or name:find("Elixir") or name:find("Draught")
         or name:find("Philter") or name:find("Tonic") or name:find("Flask")
 
-    -- food: only the ones that give a buff
-    if subID == 5 or t:find("eating") or t:find("drinking") then
-        return t:find("well fed") and "food" or false
+    -- food: only the ones whose use gives a Well Fed buff (plain food and drink are on the Consumables macros)
+    if subID == 5 or t:find("eating") or t:find("drinking") or t:find("well fed") then
+        local buff = t:find("well fed") and (t:find("increas") or t:find("gain") or t:find("%+%d") or t:find("improv"))
+        return buff and "food" or false
     end
     if name:find("Healthstone") then return "stone" end
     if name:find("^Flask of") then return "flask" end
@@ -491,6 +504,17 @@ local shown = {}     -- buttons on the bar now, in order
 local pending = false
 local menu
 
+-- out of combat the bar can fade (full again on mouse-over and in combat)
+function CB.Fade()
+    if not bar then return end
+    local db = DB()
+    local a = 1
+    if db.fade and not InCombatLockdown() and not bar.hover and not (menu and menu:IsShown()) then
+        a = db.fadeAlpha or 0.35
+    end
+    bar:SetAlpha(a)
+end
+
 local function TimeText(left)
     if left >= 3600 then return format("%dh", floor(left / 3600 + 0.5)) end
     if left >= 60 then return format("%dm", floor(left / 60 + 0.5)) end
@@ -621,7 +645,7 @@ local function BuildMenu()
         hideAt = hideAt or (GetTime() + 0.6)
         if GetTime() >= hideAt then self:Hide() end
     end)
-    menu:SetScript("OnHide", function() hideAt = nil end)
+    menu:SetScript("OnHide", function() hideAt = nil; CB.Fade() end)
 end
 
 local function MenuButton(i)
@@ -728,11 +752,15 @@ local function MakeButton(cat)
     b.edges = W.Border(b, 1, T.line, "OVERLAY")
     b:SetScript("OnEnter", function(self)
         self.hot = true
+        bar.hover = true
+        CB.Fade()
         W.SetBorder(self.edges, T.glow)
         ShowTooltip(self)
     end)
     b:SetScript("OnLeave", function(self)
         self.hot = false
+        bar.hover = false
+        CB.Fade()
         W.SetBorder(self.edges, self.missing and T.glow or T.line)
         GameTooltip:Hide()
     end)
@@ -748,9 +776,34 @@ end
 --------------------------------------------------------------------------------
 -- Building the bar (out of combat only)
 --------------------------------------------------------------------------------
+-- Docked to Cys's Bags: the bar sits on top of the bag window and opens / closes with it. The bar holds secure
+-- buttons, so it can only move, show or hide out of combat: bags opened or closed in a fight catch up afterwards.
+local function Bags() return _G.CysBagsFrame end
+local function DockedToBags() return DB().dock == "bags" and Bags() ~= nil end
+
+local function Place()
+    if not bar or InCombatLockdown() then return end
+    bar:ClearAllPoints()
+    local bags = Bags()
+    if DB().dock == "bags" and bags then
+        -- on top of the bags; under them when the bags reach the top of the screen
+        local ui = UIParent:GetEffectiveScale()
+        local top = bags:GetTop()
+        local room = top and (UIParent:GetTop() - top * bags:GetEffectiveScale() / ui)
+        local need = bar:GetHeight() * bar:GetEffectiveScale() / ui + 6
+        if room and room < need then bar:SetPoint("TOPLEFT", bags, "BOTTOMLEFT", 0, -4)
+        else bar:SetPoint("BOTTOMLEFT", bags, "TOPLEFT", 0, 4) end
+    else
+        local m = CUI.movers and CUI.movers.consumebar
+        if m and m.mover then bar:SetPoint("CENTER", m.mover, "CENTER", 0, 0)
+        else bar:SetPoint("CENTER", UIParent, "CENTER", 0, 100) end
+    end
+end
+
 local function WantShown()
     local db = DB()
     if not db.enabled or #shown == 0 then return false end
+    if DockedToBags() then return Bags():IsShown() end
     local s = db.show
     if s == "always" then return true end
     if s == "group" then return IsInGroup() end
@@ -807,8 +860,29 @@ local function Layout()
     if CUI.movers and CUI.movers.consumebar then CUI:ApplyLayout("consumebar") end
 end
 
+-- follow Cys's Bags opening and closing
+local hookedBags = false
+local function HookBags()
+    local bags = Bags()
+    if hookedBags or not bags then return end
+    hookedBags = true
+    bags:HookScript("OnShow", function()
+        if not bar or DB().dock ~= "bags" then return end
+        if InCombatLockdown() then pending = true return end
+        Place()
+        bar:SetShown(WantShown())
+        CB.Fade()
+    end)
+    bags:HookScript("OnHide", function()
+        if not bar or DB().dock ~= "bags" then return end
+        if InCombatLockdown() then pending = true return end
+        bar:Hide()
+    end)
+end
+
 function CB.Rebuild()
     if not bar then return end
+    HookBags()
     if InCombatLockdown() then pending = true; ScanBags(); Paint(); return end
     pending = false
     local db = DB()
@@ -849,7 +923,9 @@ function CB.Rebuild()
         end
     end
     Layout()
+    Place()
     bar:SetShown(WantShown())
+    CB.Fade()
     Paint()
 end
 
@@ -865,14 +941,14 @@ local function Build()
     bar = CreateFrame("Frame", "CysConsumeBar", UIParent)
     CB.bar = bar
     bar:SetSize(DB().size + 6, DB().size + 6)
-    bar:SetPoint("CENTER", UIParent, "CENTER", 0, -170)
+    bar:SetPoint("CENTER", UIParent, "CENTER", 0, 100)
     W.Texture(bar, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.75 }):SetAllPoints()
     W.Border(bar, 1, T.line, "BORDER")
-    CUI:RegisterMovable(bar, "consumebar", "Consumable Bar", { point = "CENTER", x = 0, y = -170 })
+    CUI:RegisterMovable(bar, "consumebar", "Consumable Bar", { point = "CENTER", x = 0, y = 100 })
 
     local ev = CreateFrame("Frame")
     for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "BAG_UPDATE_COOLDOWN", "PLAYER_EQUIPMENT_CHANGED",
-                         "PLAYER_REGEN_ENABLED", "ZONE_CHANGED_NEW_AREA", "GROUP_ROSTER_UPDATE", "PLAYER_LEVEL_UP",
+                         "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "ZONE_CHANGED_NEW_AREA", "GROUP_ROSTER_UPDATE", "PLAYER_LEVEL_UP",
                          "GET_ITEM_INFO_RECEIVED", "SPELL_UPDATE_COOLDOWN", "ACTIONBAR_UPDATE_COOLDOWN" }) do
         pcall(ev.RegisterEvent, ev, e)
     end
@@ -886,6 +962,7 @@ local function Build()
             if InCombatLockdown() then Paint() else Queue() end
             return
         end
+        if event == "PLAYER_REGEN_DISABLED" then CB.Fade() return end
         if event == "PLAYER_REGEN_ENABLED" then ReadAuras(); CB.Rebuild() return end
         if event == "GET_ITEM_INFO_RECEIVED" and InCombatLockdown() then return end
         Queue()
@@ -922,6 +999,10 @@ function CB.Settings(page, y, width)
         CB.Enable()
     end):SetPoint("TOPLEFT", 4, y); y = y - 30
     W.Dropdown(page, 300, {
+        { "bags", "Where: On top of Cys's Bags (while they're open)" },
+        { "free", "Where: Its own spot (move it in /cui layout)" },
+    }, function() return db.dock end, function(v) db.dock = v; CB.Rebuild() end):SetPoint("TOPLEFT", 4, y); y = y - 32
+    W.Dropdown(page, 300, {
         { "always", "Show: Always" },
         { "group", "Show: In a group" },
         { "instance", "Show: In dungeons and raids" },
@@ -941,7 +1022,7 @@ function CB.Settings(page, y, width)
         { "on", "Short labels: On the buttons" },
         { "off", "Short labels: Off" },
     }, function() return db.labels end, function(v) db.labels = v; CB.Rebuild() end):SetPoint("TOPLEFT", 4, y); y = y - 36
-    W.Stepper(page, "Button size", function() return db.size end, function(v) db.size = v; CB.Rebuild() end, 24, 44, 2)
+    W.Stepper(page, "Button size", function() return db.size end, function(v) db.size = v; CB.Rebuild() end, 20, 44, 2)
         :SetPoint("TOPLEFT", 4, y); y = y - 32
     W.Stepper(page, "Buttons per row", function() return db.perRow end, function(v) db.perRow = v; CB.Rebuild() end, 2, 20, 1)
         :SetPoint("TOPLEFT", 4, y); y = y - 32
@@ -953,12 +1034,17 @@ function CB.Settings(page, y, width)
         db.gcd = on
         CB.PaintCooldowns()
     end):SetPoint("TOPLEFT", 4, y); y = y - 32
+    W.Checkbox(page, "Fade the bar out of combat (full on mouse-over)", function() return db.fade end, function(on)
+        db.fade = on
+        CB.Fade()
+    end):SetPoint("TOPLEFT", 4, y); y = y - 32
     local notes = W.Notes(page, 4, y, width - 8, "", {
-        { "Top row", "food, weapon stone / oil (main and off hand), flask, one button per stat (a second elixir for the same stat replaces the first on WoW Forever, so one is all you need), and special buffs. A gold edge means you carry it but the buff is missing; dimmed with a timer means it's up." },
-        { "Second row", "runes, rage potions, healthstone / tea / Whipper Root, utility potions and explosives, with their cooldowns." },
+        { "Buff row", "Well Fed food only, weapon stone / oil (main and off hand), flask, one button per stat (a second elixir for the same stat replaces the first on WoW Forever, so one is all you need), and special buffs. A gold edge means you carry it but the buff is missing; dimmed with a timer means it's up." },
+        { "Combat items", "beside the buffs by default (one row): runes, rage potions, healthstone / tea / Whipper Root, utility potions and explosives, with their cooldowns." },
         { "Right-click", "a button to choose which item it uses (saved for this character). Auto goes back to the best one you carry." },
         { "Any potion", "items that aren't in the built-in list are sorted onto the right button by their \"Use:\" text (health / mana potions, regen, stat elixirs, buff food; resistance, speed and other potions go on Util)." },
-        "Clicks work in combat; a button only switches to a different item out of combat. Move the bar in /cui layout.",
+        { "On top of the bags", "the bar opens and closes with Cys's Bags (the Show setting is only for its own spot). Bags opened or closed in a fight update the bar when the fight ends." },
+        "Clicks work in combat; a button only switches to a different item out of combat. On its own spot, move the bar in /cui layout.",
     })
     y = y - ((notes and notes.GetHeight and notes:GetHeight()) or 120) - 16
     return y

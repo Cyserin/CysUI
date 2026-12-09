@@ -420,6 +420,8 @@ SlashCmdList["CYSUI"] = function(msg)
         CUI:Debug()
     elseif msg == "reload" then
         CysUICompat.Reload()
+    elseif msg == "macros debug" or msg == "macros" then
+        if CUI.ClassMacrosDebug then CUI.ClassMacrosDebug() else CUI:Print("Class Macros is switched off.") end
     elseif msg == "ench" then
         if CUI.Skins and CUI.Skins.EnchantProbe then CUI.Skins.EnchantProbe() end
     elseif msg == "shout" then
@@ -522,7 +524,19 @@ if CysChangelog then
         db = function() return CysUIDB end,
         entries = {
             { version = "0.58.57", date = "2026-12-08",
+              added = {
+                  "Class Macros: General macros named after a class (War, Warr, Pally, Sham, Lock... then a space) join that class's list, marked from General on the Macros page. A switch moves them out of General once your character has its own copy, freeing General slots.",
+                  "Class Macros: /cui macros debug shows why a macro still counts as new or changed on this character.",
+                  "Consumable Bar: sits on top of Cys's Bags and opens and closes with them, so it's off your screen the rest of the time. Pick Its own spot on the Consumables page to keep it on screen like before.",
+                  "Consumable Bar: switch to fade the bar out of combat (full again on mouse-over).",
+              },
+              improved = {
+                  "Class Macros: Not now is remembered per macro, so you're only asked again when that macro actually changes. Macros that can't be added (full character tab, name or text too long) say why.",
+                  "Consumable Bar: the Food button only uses food that gives Well Fed. Smaller buttons, one row and no labels by default; buttons can go down to 20 px.",
+                  "Layout: new frames start clear of the Cooldown Manager. Consumable Bar, Totems, Trinkets, Weapon Swap and Kill Tracker now start above the middle of the screen, the CDM buff icons sit above the swing / resource bars, and Combat Timer and Group Threat moved off the CDM and target frame. Frames you already moved stay where they are.",
+              },
               fixed = {
+                  "Class Macros: no more asking every login about the same macros. Macros that show their spell's icon (question-mark icon or #show) no longer count as changed when the icon follows the spell.",
                   "Raid Frames: no more blocked-action errors when someone joins the raid during a fight. All 40 frames are now made ahead of time (before, they were only made when someone joined), and their target / menu clicks are set up the game's secure way.",
                   "Cooldown Manager: after a dual spec swap, talent spells from your other spec (like Bloodthirst) no longer stay on Cys's bars. Each spell is checked against your spellbook, and comes back in the same spot when you swap back. Switch: Only show spells you know in your current talent spec.",
               },

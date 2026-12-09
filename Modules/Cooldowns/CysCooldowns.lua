@@ -1220,7 +1220,7 @@ end
 -- game's own layout - including closing the gaps as buffs come and go.
 --------------------------------------------------------------------------------
 local CARRY = {
-    { key = "buffs",    label = "Cooldowns: buffs",     viewer = "BuffIconCooldownViewer", x = 0,   y = -104, pack = true },
+    { key = "buffs",    label = "Cooldowns: buffs",     viewer = "BuffIconCooldownViewer", x = 0,   y = -76, pack = true },
     { key = "buffbars", label = "Cooldowns: buff bars", viewer = "BuffBarCooldownViewer",  x = 260, y = -104 },
 }
 local carryActive = false

@@ -2329,7 +2329,7 @@ for _, cfg in ipairs(db.windows) do CreateWindow(cfg) end
 --------------------------------------------------------------------------------
 local timer = CreateFrame("Frame", "CysMeterCombatTimer", UIParent)
 timer:SetSize(70, 22)
-timer:SetPoint("CENTER", UIParent, "CENTER", 0, -60)
+timer:SetPoint("CENTER", UIParent, "CENTER", 0, -36)
 timer:SetFrameStrata("MEDIUM")
 W.Texture(timer, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.85 }):SetAllPoints()
 W.Border(timer, 1, T.border, "BORDER")
@@ -2339,7 +2339,7 @@ timer.text:SetPoint("CENTER")
 timer.text:SetTextColor(T.accent[1], T.accent[2], T.accent[3])
 timer.text:SetText("0:00")
 timer:SetAlpha(0)
-CUI:RegisterMovable(timer, "combattimer", "Combat Timer", { point = "CENTER", x = 0, y = -60 })
+CUI:RegisterMovable(timer, "combattimer", "Combat Timer", { point = "CENTER", x = 0, y = -36 })
 local fightStart, fightEnd, tAcc = nil, nil, 0
 local function TimerText(secs)
     timer.text:SetFormattedText("%d:%02d", math.floor(secs / 60), math.floor(secs % 60))

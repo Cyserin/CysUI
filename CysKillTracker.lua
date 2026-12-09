@@ -375,7 +375,7 @@ function KT.Enable()
     DB()
     frame = CreateFrame("Frame", "CysUIKillTrackerFrame", UIParent)
     frame:SetSize(250, 22)
-    frame:SetPoint("CENTER", UIParent, "CENTER", 0, -180)
+    frame:SetPoint("CENTER", UIParent, "CENTER", 0, 290)
     W.Texture(frame, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.85 }):SetAllPoints()
     W.Border(frame, 1, T.border, "BORDER")
 
@@ -383,7 +383,7 @@ function KT.Enable()
     text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "OUTLINE")
     text:SetPoint("CENTER", 0, 0)
 
-    CUI:RegisterMovable(frame, "killtracker", "Kill Tracker", { point = "CENTER", x = 0, y = -180, scalable = true,
+    CUI:RegisterMovable(frame, "killtracker", "Kill Tracker", { point = "CENTER", x = 0, y = 290, scalable = true,
         resizable = true, minW = 120, maxW = 600, minH = 16, maxH = 40 })
 
     frame:RegisterEvent("CHAT_MSG_COMBAT_XP_GAIN")

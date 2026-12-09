@@ -259,7 +259,7 @@ local function BuildList()
     if list then return end
     list = CreateFrame("Frame", "CysThreatListFrame", UIParent)
     list:SetSize(200, 18 + 5 * (ROW_H + 1))
-    list:SetPoint("CENTER", UIParent, "CENTER", 360, -120)
+    list:SetPoint("CENTER", UIParent, "CENTER", 420, -120)
     list:SetFrameStrata("MEDIUM")
     W.Texture(list, "BACKGROUND", { 0.08, 0.085, 0.1, 0.85 }):SetAllPoints()
     W.Border(list, 1, T.border, "BORDER")
@@ -272,7 +272,7 @@ local function BuildList()
     local line = W.Texture(list, "BORDER", T.line)
     line:SetPoint("TOPLEFT", 1, -16); line:SetPoint("TOPRIGHT", -1, -16); line:SetHeight(1)
     list:Hide()
-    CUI:RegisterMovable(list, "threatlist", "Group Threat", { point = "CENTER", x = 360, y = -120, resizable = true, minW = 140 })
+    CUI:RegisterMovable(list, "threatlist", "Group Threat", { point = "CENTER", x = 420, y = -120, resizable = true, minW = 140 })
 end
 
 local function FillRow(r, name, nr, ng, nb, value, secret, tank, mine)

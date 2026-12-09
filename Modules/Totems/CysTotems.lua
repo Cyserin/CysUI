@@ -73,9 +73,9 @@ local function TotemInfo(slot)
     return have, name, start, dur, icon, false
 end
 f:SetSize(264, 42)
-f:SetPoint("CENTER", UIParent, "CENTER", 0, -180)
+f:SetPoint("CENTER", UIParent, "CENTER", 0, 65)
 -- position comes from layout mode (/cui layout)
-CysUI:RegisterMovable(f, "totems", "Totem Tracker", { point = "CENTER", x = 0, y = -180 })
+CysUI:RegisterMovable(f, "totems", "Totem Tracker", { point = "CENTER", x = 0, y = 65 })
 
 -- Theme plate: black backing and the UI's border sit around each box, behind the colored status ring
 local W = CysUI.W

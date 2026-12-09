@@ -423,13 +423,13 @@ local function Build()
     if bar then return end
     bar = CreateFrame("Frame", "CysTrinketBar", UIParent)
     TR.bar = bar
-    bar:SetPoint("CENTER", UIParent, "CENTER", 0, -220)
+    bar:SetPoint("CENTER", UIParent, "CENTER", 260, 70)
     W.Texture(bar, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.85 }):SetAllPoints()
     W.Border(bar, 1, T.line, "BORDER")
     for _, slot in ipairs(SLOTS) do SlotButton(slot) end
     keyOwner = CreateFrame("Frame")
     TR.Layout()
-    CUI:RegisterMovable(bar, "trinkets", "Trinkets", { point = "CENTER", x = 0, y = -220 })
+    CUI:RegisterMovable(bar, "trinkets", "Trinkets", { point = "CENTER", x = 260, y = 70 })
 
     local ev = CreateFrame("Frame")
     for _, e in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "BAG_UPDATE_COOLDOWN", "ACTIONBAR_UPDATE_COOLDOWN",

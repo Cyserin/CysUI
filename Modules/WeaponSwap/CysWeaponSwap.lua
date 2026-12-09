@@ -470,7 +470,7 @@ BuildBox = function()
 
     f:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
     f:SetScript("OnEvent", function(self) self:Paint() end)
-    CUI:RegisterMovable(f, "weaponswap", "Weapon Swap", { point = "CENTER", x = 0, y = -260 })
+    CUI:RegisterMovable(f, "weaponswap", "Weapon Swap", { point = "CENTER", x = -260, y = 70 })
     WS.PaintAll()
 end
 
