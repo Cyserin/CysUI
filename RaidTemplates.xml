@@ -1,6 +1,12 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.blizzard.com/wow/ui/ ..\..\FrameXML\UI.xsd">
     <!-- the unit button the raid frame headers create for each raid member; RaidFrames.lua dresses it up -->
-    <Button name="CysUIRaidUnitTemplate" inherits="SecureUnitButtonTemplate" virtual="true">
+    <!-- the click setup lives here, not in Lua: a header can make a new button mid-fight (someone joins the raid),
+         and Lua SetAttribute / RegisterForClicks on it are blocked in combat. XML attributes are applied securely. -->
+    <Button name="CysUIRaidUnitTemplate" inherits="SecureUnitButtonTemplate" virtual="true" registerForClicks="AnyUp,AnyDown">
+        <Attributes>
+            <Attribute name="*type1" type="string" value="target"/>
+            <Attribute name="*type2" type="string" value="togglemenu"/>
+        </Attributes>
         <Scripts>
             <OnLoad>CysUI_RaidButton_OnLoad(self)</OnLoad>
             <OnAttributeChanged>CysUI_RaidButton_OnAttributeChanged(self, name, value)</OnAttributeChanged>

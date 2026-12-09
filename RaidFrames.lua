@@ -401,9 +401,9 @@ local function LayoutButton(b)
 end
 
 local function BuildButton(b, preview)
-    if not preview then
-        b:SetAttribute("*type1", "target")
-        b:SetAttribute("*type2", "togglemenu")
+    -- target / menu clicks are set in RaidTemplates.xml (safe even when the header makes this button mid-fight).
+    -- Out of combat the clicks are registered here too, in case the XML attribute is ever ignored.
+    if not preview and not InCombatLockdown() then
         b:RegisterForClicks("AnyUp", "AnyDown")
     end
 
@@ -680,14 +680,6 @@ local function Build()
     end
     RF.mode = ChosenMode()
     RF:ApplyMode()
-    -- create all five buttons of every group now, out of combat, so nothing has to be made mid-fight
-    for g = 1, 8 do
-        local hd = RF.headers[g]
-        hd:SetAttribute("startingIndex", -4)
-        hd:SetAttribute("startingIndex", 1)
-    end
-    -- without the snippet the new buttons start unsized; size and lay them out now
-    RF:ApplyMode()
     -- width / height of each player's frame (the same as Width adjust / Height adjust on the Raid Frames page)
     local function Adj(key, label, lo, hi)
         return { label = label, min = lo, max = hi, get = function() return DB()[key] or 0 end,
@@ -696,6 +688,16 @@ local function Build()
     CUI:RegisterMovable(anchor, "raid", "Raid Frames", { point = "LEFT", x = 40, y = 120,
         extras = { Adj("wAdj", "Frame width (+/- px)", -30, 60), Adj("hAdj", "Frame height (+/- px)", -10, 30) } })
     for g = 1, 8 do RF.headers[g]:Show() end
+    -- create all five buttons of every group now, out of combat, so nothing has to be made mid-fight.
+    -- This has to run after Show(): a hidden header ignores the startingIndex trick and makes no buttons.
+    if not InCombatLockdown() then
+        for g = 1, 8 do
+            local hd = RF.headers[g]
+            hd:SetAttribute("startingIndex", -4)
+            hd:SetAttribute("startingIndex", 1)
+        end
+    end
+    -- without the snippet the new buttons start unsized; size and lay them out now
     RF:ApplyMode()
 end
 

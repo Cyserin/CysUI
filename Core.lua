@@ -523,6 +523,7 @@ if CysChangelog then
         entries = {
             { version = "0.58.57", date = "2026-12-08",
               fixed = {
+                  "Raid Frames: no more blocked-action errors when someone joins the raid during a fight. All 40 frames are now made ahead of time (before, they were only made when someone joined), and their target / menu clicks are set up the game's secure way.",
                   "Cooldown Manager: after a dual spec swap, talent spells from your other spec (like Bloodthirst) no longer stay on Cys's bars. Each spell is checked against your spellbook, and comes back in the same spot when you swap back. Switch: Only show spells you know in your current talent spec.",
               },
             },
