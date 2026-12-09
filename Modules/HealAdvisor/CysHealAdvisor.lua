@@ -4,6 +4,7 @@
 -- An on-demand advisor, not a combat popup. Type /cuirank (or /cui -> Class -> General -> Heal Advisor) and a
 -- window shows which rank of your heals to use for what. It never plans for a health total (you heal strangers):
 -- it compares the ranks you know by heal per mana, with the level penalty on bonus healing counted.
+-- The rank numbers and the downrank cut are WoW Forever's, the same ones the ForeverChanges downrank calculator uses.
 --
 -- Scan: pressing Scan (or opening the window the first time) takes a snapshot of your stats and talents (bonus
 -- healing, Intellect, Spirit, mana, and what each healing talent does). The advice keeps using that snapshot, so
@@ -38,45 +39,172 @@ local function CharKey()
     return (UnitName("player") or "?") .. "-" .. (GetRealmName and GetRealmName() or "?")
 end
 
--- Base cast time (seconds, per rank or one number) and the level each rank is learned. Level comes from the game
--- when it can say; these are the fallback.
-local SPELLS = {
-    ["Healing Wave"]        = { cast = { 1.5, 2, 2.5, 3, 3, 3, 3, 3, 3, 3 }, levels = { 1, 6, 12, 18, 24, 32, 40, 48, 56, 60 } },
-    ["Lesser Healing Wave"] = { cast = 1.5, levels = { 20, 28, 36, 44, 52, 60 } },
-    ["Chain Heal"]          = { cast = 2.5, levels = { 40, 46, 54 }, chain = true },
-    ["Lesser Heal"]         = { cast = { 1.5, 2, 2.5 }, levels = { 1, 4, 10 } },
-    ["Heal"]                = { cast = 3, levels = { 16, 22, 28, 34 } },
-    ["Greater Heal"]        = { cast = 3, levels = { 40, 46, 52, 58, 60 } },
-    ["Flash Heal"]          = { cast = 1.5, levels = { 20, 26, 32, 38, 44, 50, 56 } },
-    ["Prayer of Healing"]   = { cast = 3, levels = { 30, 40, 50, 60 }, chain = true },
-    ["Healing Touch"]       = { cast = { 1.5, 2, 2.5, 3, 3, 3, 3, 3, 3, 3, 3 }, levels = { 1, 8, 14, 20, 26, 32, 38, 44, 50, 56, 60 } },
-    ["Regrowth"]            = { cast = 2, levels = { 12, 18, 24, 30, 36, 42, 48, 54, 60 } },
-    ["Holy Light"]          = { cast = 2.5, levels = { 1, 6, 14, 22, 30, 38, 46, 54, 60 } },
-    ["Flash of Light"]      = { cast = 1.5, levels = { 20, 26, 34, 42, 50, 58 } },
-    -- WoW Forever heals with a cooldown or a twist: listed under "Cooldowns and extras", never picked for a row.
-    -- Rank levels from the Forever Spell Scout guides; the game's own level is used when it gives one.
-    ["Riptide"]             = { cast = 0, levels = { 40, 50, 60 } },
-    ["Holy Shock"]          = { cast = 0, levels = { 30, 40, 48, 56 } },
-    ["Penance"]             = { cast = 2, levels = {} },
-    ["Binding Heal"]        = { cast = 1.5, levels = {} },
+-- WoW Forever rank data, the same numbers the ForeverChanges downrank calculator uses
+-- (foreverchanges.pro/downrank-calculator, read 9 Dec 2026). Per rank: spell ID, level learned (lv), level the base
+-- stops growing (max), mana, base cast (sec), and its parts. Per part: b = base heal at lv (middle of the range),
+-- v = spread (low = b * (1 - v/2), high = b * (1 + v/2)), pl = base gained per level after lv (up to max),
+-- c = share of bonus healing per hit or tick, t = ticks, hot = over time, chain/jump = Chain Heal targets.
+local DATA = {
+    ["Healing Wave"] = {
+        { id = 331, lv = 1, max = 5, mana = 25, cast = 1.5, parts = { { b = 39, v = 0.2564, pl = 0.7, c = 0.429 } } },
+        { id = 332, lv = 6, max = 11, mana = 45, cast = 2, parts = { { b = 71, v = 0.1972, pl = 1, c = 0.571 } } },
+        { id = 547, lv = 12, max = 17, mana = 80, cast = 2.5, parts = { { b = 131, v = 0.1831, pl = 1.5, c = 0.714 } } },
+        { id = 913, lv = 18, max = 23, mana = 155, cast = 3, parts = { { b = 256, v = 0.1644, pl = 2.3, c = 0.857 } } },
+        { id = 939, lv = 24, max = 29, mana = 200, cast = 3, parts = { { b = 342, v = 0.1569, pl = 2.7, c = 0.857 } } },
+        { id = 959, lv = 32, max = 37, mana = 265, cast = 3, parts = { { b = 484, v = 0.1485, pl = 3.3, c = 0.857 } } },
+        { id = 8005, lv = 40, max = 45, mana = 340, cast = 3, parts = { { b = 685, v = 0.143, pl = 3.9, c = 0.857 } } },
+        { id = 10395, lv = 48, max = 53, mana = 440, cast = 3, parts = { { b = 972, v = 0.1374, pl = 4.7, c = 0.857 } } },
+        { id = 10396, lv = 56, max = 61, mana = 560, cast = 3, parts = { { b = 1344, v = 0.1325, pl = 5.5, c = 0.857 } } },
+        { id = 25357, lv = 60, max = 65, mana = 620, cast = 3, parts = { { b = 1615, v = 0.1326, pl = 5.5, c = 0.857 } } },
+    },
+    ["Lesser Healing Wave"] = {
+        { id = 8004, lv = 20, max = 25, mana = 105, cast = 1.5, parts = { { b = 153, v = 0.1379, pl = 1.7, c = 0.429 } } },
+        { id = 8008, lv = 28, max = 33, mana = 145, cast = 1.5, parts = { { b = 224, v = 0.1288, pl = 2.1, c = 0.429 } } },
+        { id = 8010, lv = 36, max = 41, mana = 185, cast = 1.5, parts = { { b = 304, v = 0.1226, pl = 2.5, c = 0.429 } } },
+        { id = 10466, lv = 44, max = 49, mana = 235, cast = 1.5, parts = { { b = 426, v = 0.1152, pl = 3, c = 0.429 } } },
+        { id = 10467, lv = 52, max = 57, mana = 305, cast = 1.5, parts = { { b = 608, v = 0.1108, pl = 3.6, c = 0.429 } } },
+        { id = 10468, lv = 60, max = 65, mana = 380, cast = 1.5, parts = { { b = 820, v = 0.1091, pl = 4.2, c = 0.429 } } },
+    },
+    ["Chain Heal"] = {
+        { id = 1064, lv = 40, max = 45, mana = 260, cast = 2.5, parts = { { b = 251, v = 0.1395, pl = 2.5, c = 0.714, chain = 3, jump = 0.5 } } },
+        { id = 10622, lv = 46, max = 51, mana = 315, cast = 2.5, parts = { { b = 335, v = 0.1379, pl = 2.8, c = 0.714, chain = 3, jump = 0.5 } } },
+        { id = 10623, lv = 54, max = 59, mana = 405, cast = 2.5, parts = { { b = 490, v = 0.1322, pl = 3.3, c = 0.714, chain = 3, jump = 0.5 } } },
+    },
+    ["Riptide"] = {
+        { id = 408521, lv = 40, max = 48, mana = 150, cast = 0, parts = { { b = 89, c = 0.1, t = 5, hot = true } } },
+        { id = 1239242, lv = 50, max = 58, mana = 180, cast = 0, parts = { { b = 115, c = 0.1, t = 5, hot = true } } },
+        { id = 1239243, lv = 60, max = 68, mana = 230, cast = 0, parts = { { b = 161, pl = 3.7, c = 0.1, t = 5, hot = true } } },
+    },
+    ["Lesser Heal"] = {
+        { id = 2050, lv = 1, max = 3, mana = 30, cast = 1.5, parts = { { b = 51, v = 0.1961, pl = 0.3, c = 0.429 } } },
+        { id = 2052, lv = 4, max = 9, mana = 45, cast = 2, parts = { { b = 94, v = 0.1795, pl = 0.7, c = 0.571 } } },
+        { id = 2053, lv = 10, max = 15, mana = 75, cast = 2.5, parts = { { b = 163, v = 0.1507, pl = 1.2, c = 0.714 } } },
+    },
+    ["Heal"] = {
+        { id = 2054, lv = 16, max = 21, mana = 155, cast = 3, parts = { { b = 270, v = 0.1447, pl = 2, c = 0.857 } } },
+        { id = 2055, lv = 22, max = 27, mana = 205, cast = 3, parts = { { b = 375, v = 0.1348, pl = 2.9, c = 0.857 } } },
+        { id = 6063, lv = 28, max = 33, mana = 255, cast = 3, parts = { { b = 523, v = 0.1258, pl = 4, c = 0.857 } } },
+        { id = 6064, lv = 34, max = 39, mana = 305, cast = 3, parts = { { b = 651, v = 0.1214, pl = 4.5, c = 0.857 } } },
+    },
+    ["Flash Heal"] = {
+        { id = 2061, lv = 20, max = 25, mana = 125, cast = 1.5, parts = { { b = 194, v = 0.2047, pl = 1.9, c = 0.429 } } },
+        { id = 9472, lv = 26, max = 31, mana = 155, cast = 1.5, parts = { { b = 249, v = 0.1958, pl = 2.2, c = 0.429 } } },
+        { id = 9473, lv = 32, max = 37, mana = 185, cast = 1.5, parts = { { b = 312, v = 0.1833, pl = 2.5, c = 0.429 } } },
+        { id = 9474, lv = 38, max = 43, mana = 215, cast = 1.5, parts = { { b = 383, v = 0.1777, pl = 2.8, c = 0.429 } } },
+        { id = 10915, lv = 44, max = 49, mana = 265, cast = 1.5, parts = { { b = 507, v = 0.1728, pl = 3.3, c = 0.429 } } },
+        { id = 10916, lv = 50, max = 55, mana = 315, cast = 1.5, parts = { { b = 644, v = 0.1705, pl = 3.7, c = 0.429 } } },
+        { id = 10917, lv = 56, max = 61, mana = 380, cast = 1.5, parts = { { b = 825, v = 0.165, pl = 4.2, c = 0.429 } } },
+    },
+    ["Prayer of Healing"] = {
+        { id = 596, lv = 30, max = 39, mana = 410, cast = 3, parts = { { b = 178, v = 0.0643, pl = 0.8, c = 0.286 } } },
+        { id = 996, lv = 40, max = 49, mana = 560, cast = 3, parts = { { b = 265, v = 0.0611, pl = 1, c = 0.286 } } },
+        { id = 10960, lv = 50, max = 59, mana = 770, cast = 3, parts = { { b = 401, v = 0.0562, pl = 1.3, c = 0.286 } } },
+        { id = 10961, lv = 60, max = 69, mana = 1030, cast = 3, parts = { { b = 583, v = 0.0539, pl = 1.5, c = 0.286 } } },
+        { id = 25316, lv = 60, max = 69, mana = 1070, cast = 3, parts = { { b = 649, v = 0.0542, pl = 1.6, c = 0.286 } } },
+    },
+    ["Greater Heal"] = {
+        { id = 2060, lv = 40, max = 45, mana = 370, cast = 3, parts = { { b = 844, v = 0.1192, pl = 5.1, c = 0.857 } } },
+        { id = 10963, lv = 46, max = 51, mana = 455, cast = 3, parts = { { b = 1099, v = 0.1148, pl = 5.8, c = 0.857 } } },
+        { id = 10964, lv = 52, max = 57, mana = 545, cast = 3, parts = { { b = 1403, v = 0.1129, pl = 6.6, c = 0.857 } } },
+        { id = 10965, lv = 58, max = 63, mana = 655, cast = 3, parts = { { b = 1782, v = 0.1094, pl = 7.5, c = 0.857 } } },
+        { id = 25314, lv = 60, max = 65, mana = 710, cast = 3, parts = { { b = 1960, v = 0.1096, pl = 8.1, c = 0.857 } } },
+    },
+    ["Healing Touch"] = {
+        { id = 5185, lv = 1, max = 5, mana = 25, cast = 1.5, parts = { { b = 44, v = 0.3182, pl = 0.8, c = 0.429 } } },
+        { id = 5186, lv = 8, max = 13, mana = 55, cast = 2, parts = { { b = 100, v = 0.24, pl = 1.3, c = 0.571 } } },
+        { id = 5187, lv = 14, max = 19, mana = 110, cast = 2.5, parts = { { b = 201, v = 0.2192, pl = 1.9, c = 0.714 } } },
+        { id = 5188, lv = 20, max = 25, mana = 190, cast = 3, parts = { { b = 362, v = 0.203, pl = 2.7, c = 0.857 } } },
+        { id = 5189, lv = 26, max = 31, mana = 280, cast = 3.5, parts = { { b = 546, v = 0.1927, pl = 3.5, c = 1 } } },
+        { id = 6778, lv = 32, max = 37, mana = 350, cast = 3.5, parts = { { b = 707, v = 0.1858, pl = 4, c = 1 } } },
+        { id = 8903, lv = 38, max = 43, mana = 425, cast = 3.5, parts = { { b = 898, v = 0.179, pl = 4.5, c = 1 } } },
+        { id = 9758, lv = 44, max = 49, mana = 520, cast = 3.5, parts = { { b = 1173, v = 0.1736, pl = 5.2, c = 1 } } },
+        { id = 9888, lv = 50, max = 55, mana = 630, cast = 3.5, parts = { { b = 1516, v = 0.1691, pl = 5.9, c = 1 } } },
+        { id = 9889, lv = 56, max = 61, mana = 755, cast = 3.5, parts = { { b = 1920, v = 0.165, pl = 6.6, c = 1 } } },
+        { id = 25297, lv = 60, max = 65, mana = 840, cast = 3.5, parts = { { b = 2332, v = 0.1659, pl = 7.3, c = 1 } } },
+    },
+    ["Regrowth"] = {
+        { id = 8936, lv = 12, max = 17, mana = 70, cast = 2, parts = { { b = 87, v = 0.1538, pl = 1.8, c = 0.286 }, { b = 13, c = 0.071, t = 7, hot = true } } },
+        { id = 8938, lv = 18, max = 23, mana = 125, cast = 2, parts = { { b = 164, v = 0.1364, pl = 2.5, c = 0.286 }, { b = 22, c = 0.071, t = 7, hot = true } } },
+        { id = 8939, lv = 24, max = 29, mana = 170, cast = 2, parts = { { b = 235, v = 0.1323, pl = 3.1, c = 0.286 }, { b = 32, c = 0.071, t = 7, hot = true } } },
+        { id = 8940, lv = 30, max = 35, mana = 210, cast = 2, parts = { { b = 311, v = 0.1239, pl = 3.6, c = 0.286 }, { b = 42, c = 0.071, t = 7, hot = true } } },
+        { id = 8941, lv = 36, max = 41, mana = 250, cast = 2, parts = { { b = 394, v = 0.1206, pl = 4.1, c = 0.286 }, { b = 52, c = 0.071, t = 7, hot = true } } },
+        { id = 9750, lv = 42, max = 47, mana = 305, cast = 2, parts = { { b = 504, v = 0.1179, pl = 4.7, c = 0.286 }, { b = 68, c = 0.071, t = 7, hot = true } } },
+        { id = 9856, lv = 48, max = 53, mana = 370, cast = 2, parts = { { b = 645, v = 0.1139, pl = 5.3, c = 0.286 }, { b = 88, c = 0.071, t = 7, hot = true } } },
+        { id = 9857, lv = 54, max = 59, mana = 445, cast = 2, parts = { { b = 817, v = 0.112, pl = 6, c = 0.286 }, { b = 113, c = 0.071, t = 7, hot = true } } },
+        { id = 9858, lv = 60, max = 65, mana = 525, cast = 2, parts = { { b = 1021, v = 0.1093, pl = 6.8, c = 0.286 }, { b = 142, c = 0.071, t = 7, hot = true } } },
+    },
+    ["Holy Light"] = {
+        { id = 635, lv = 1, max = 5, mana = 35, cast = 2.5, parts = { { b = 43, v = 0.186, pl = 0.8, c = 0.714 } } },
+        { id = 639, lv = 6, max = 11, mana = 60, cast = 2.5, parts = { { b = 83, v = 0.1687, pl = 1.1, c = 0.714 } } },
+        { id = 647, lv = 14, max = 19, mana = 110, cast = 2.5, parts = { { b = 155, v = 0.1618, pl = 1.7, c = 0.714 } } },
+        { id = 1026, lv = 22, max = 27, mana = 190, cast = 2.5, parts = { { b = 287, v = 0.1381, pl = 2.4, c = 0.714 } } },
+        { id = 1042, lv = 30, max = 35, mana = 275, cast = 2.5, parts = { { b = 452, v = 0.1188, pl = 3.1, c = 0.714 } } },
+        { id = 3472, lv = 38, max = 43, mana = 365, cast = 2.5, parts = { { b = 646, v = 0.111, pl = 3.8, c = 0.714 } } },
+        { id = 10328, lv = 46, max = 51, mana = 465, cast = 2.5, parts = { { b = 899, v = 0.1081, pl = 4.6, c = 0.714 } } },
+        { id = 10329, lv = 54, max = 59, mana = 580, cast = 2.5, parts = { { b = 1217, v = 0.1078, pl = 5.2, c = 0.714 } } },
+        { id = 25292, lv = 60, max = 65, mana = 660, cast = 2.5, parts = { { b = 1580, v = 0.1071, pl = 5.8, c = 0.714 } } },
+    },
+    ["Flash of Light"] = {
+        { id = 19750, lv = 20, max = 25, mana = 35, cast = 1.5, parts = { { b = 46, v = 0.1493, pl = 1, c = 0.429 } } },
+        { id = 19939, lv = 26, max = 31, mana = 50, cast = 1.5, parts = { { b = 66, v = 0.1359, pl = 1.3, c = 0.429 } } },
+        { id = 19940, lv = 34, max = 39, mana = 70, cast = 1.5, parts = { { b = 101, v = 0.1169, pl = 1.6, c = 0.429 } } },
+        { id = 19941, lv = 42, max = 47, mana = 90, cast = 1.5, parts = { { b = 151, v = 0.1148, pl = 1.9, c = 0.429 } } },
+        { id = 19942, lv = 50, max = 55, mana = 115, cast = 1.5, parts = { { b = 223, v = 0.1131, pl = 2.2, c = 0.429 } } },
+        { id = 19943, lv = 58, max = 63, mana = 140, cast = 1.5, parts = { { b = 303, v = 0.1102, pl = 2.6, c = 0.429 } } },
+    },
 }
 
--- Spell ID of each rank (the original 1.x IDs, which WoW Forever keeps), used to find ranks the spellbook hides.
--- Each ID is only trusted when the game gives the same spell name for it.
-local RANK_IDS = {
-    ["Healing Wave"]        = { 331, 332, 547, 913, 939, 959, 8005, 10395, 10396, 25357 },
-    ["Lesser Healing Wave"] = { 8004, 8008, 8010, 10466, 10467, 10468 },
-    ["Chain Heal"]          = { 1064, 10622, 10623 },
-    ["Lesser Heal"]         = { 2050, 2052, 2053 },
-    ["Heal"]                = { 2054, 2055, 6063, 6064 },
-    ["Greater Heal"]        = { 2060, 10963, 10964, 10965, 25314 },
-    ["Flash Heal"]          = { 2061, 9472, 9473, 9474, 10915, 10916, 10917 },
-    ["Prayer of Healing"]   = { 596, 996, 10960, 10961, 25316 },
-    ["Healing Touch"]       = { 5185, 5186, 5187, 5188, 5189, 6778, 8903, 9758, 9888, 9889, 25297 },
-    ["Regrowth"]            = { 8936, 8938, 8939, 8940, 8941, 9750, 9856, 9857, 9858 },
-    ["Holy Light"]          = { 635, 639, 647, 1026, 1042, 3472, 10328, 10329, 25292 },
-    ["Flash of Light"]      = { 19750, 19939, 19940, 19941, 19942, 19943 },
+-- WoW Forever's downrank cut (same as the calculator): a rank keeps its full share of bonus healing for 17 levels
+-- after you learn it, then loses 5% a level, down to 10% (35 levels after). No extra cut for ranks under level 20.
+local CUT = { grace = 17, step = 0.05, floor = 0.10 }
+local function Share(learned, level)
+    if not learned or learned <= 0 then return 1 end
+    return math.max(CUT.floor, math.min(1, 1 - (level - CUT.grace - learned) * CUT.step))
+end
+
+-- One rank at your level: direct heal, over-time heal (all ticks), bonus share, the extra Chain Heal targets.
+-- Same math as the calculator: base grows by pl a level from lv up to max (whole points), bonus = c x ticks x share.
+local function RankNumbers(d, level, bonus, share)
+    local at = (d.max and d.max > 0 and level > d.max) and d.max or math.max(level, d.lv)
+    local out = { direct = 0, hot = 0, low = 0, high = 0, coef = 0 }
+    for _, p in ipairs(d.parts) do
+        local n = p.t or 1
+        local base = (p.b or 0) + math.floor((at - d.lv) * (p.pl or 0))
+        local add = (p.c or 0) * n * share * bonus
+        if p.hot then
+            out.hot = out.hot + base * n + add
+        else
+            out.direct = out.direct + base + add
+            out.low = out.low + base * (1 - (p.v or 0) / 2) + add
+            out.high = out.high + base * (1 + (p.v or 0) / 2) + add
+            if p.chain then out.chain, out.jump = p.chain, p.jump end
+        end
+        out.coef = out.coef + (p.c or 0) * n
+    end
+    return out
+end
+
+-- Base cast time and the level each rank is learned: from DATA, plus the Forever heals it does not cover
+-- (listed under "Cooldowns and extras", never picked for a row; their numbers come from the spell text).
+local SPELLS = {
+    ["Holy Shock"]   = { cast = 0, levels = { 30, 40, 48, 56 } },
+    ["Penance"]      = { cast = 2, levels = {} },
+    ["Binding Heal"] = { cast = 1.5, levels = {} },
 }
+-- Spell ID of each rank, used to find ranks the spellbook hides. Each ID is only trusted when the game gives the
+-- same spell name for it.
+local RANK_IDS, DATA_BY_ID = {}, {}
+for name, ranks in pairs(DATA) do
+    local sp = { cast = {}, levels = {} }
+    RANK_IDS[name] = {}
+    for i, d in ipairs(ranks) do
+        sp.cast[i], sp.levels[i], RANK_IDS[name][i] = d.cast, d.lv, d.id
+        DATA_BY_ID[d.id] = d
+        if d.parts[1] and d.parts[1].chain then sp.chain = true end
+    end
+    if name == "Prayer of Healing" then sp.chain = true end
+    SPELLS[name] = sp
+end
 
 -- main = the heals compared for everyday use; fast = the quick expensive heal; group = the group heal
 local FAMILY = {
@@ -488,14 +616,6 @@ local function PVBook()
     end
     return out
 end
--- sample numbers that look like the real thing: bigger ranks heal more and cost more
-local function PVNumbers(name, rank)
-    local sp = SPELLS[name]
-    local lv = sp.levels[rank]
-    local cast = type(sp.cast) == "table" and (sp.cast[rank] or sp.cast[#sp.cast]) or sp.cast
-    local f = math.max(cast, 1.5) / 3
-    return (40 + lv * lv * 0.62) * f * (sp.chain and 0.8 or 1), (18 + lv * 6.2) * f * (cast <= 1.5 and 1.6 or 1), lv
-end
 local function PVSnap()
     local first = MYFAM.main[1]
     local scope = {}
@@ -529,22 +649,11 @@ local function Analyze(snap)
                 local list = {}
                 local sp = SPELLS[name]
                 for rank, id in pairs(book[name] or {}) do
-                    local base, cost, apiLevel
-                    if PV then
-                        base, cost, apiLevel = PVNumbers(name, rank)
-                    else
-                        base = ParseHeal(id)
-                        cost = ManaCost(id)
-                        apiLevel = GetSpellLevelLearned and GetSpellLevelLearned(id) or 0
-                    end
-                    local learned = (apiLevel and apiLevel > 0) and apiLevel or (sp.levels[rank] or 0)
+                    local d = DATA_BY_ID[id] or (DATA[name] and DATA[name][rank])
                     local cast = type(sp.cast) == "table" and (sp.cast[rank] or sp.cast[#sp.cast]) or sp.cast
-                    local fullCoef = math.min(1, math.max(1.5, cast) / 3.5)
-                    local coef = fullCoef
-                    if learned > 0 then
-                        if learned < 20 then coef = coef * (1 - (20 - learned) * 0.0375) end
-                        coef = coef * math.min(1, (learned + 6) / math.max(level, 1))
-                    end
+                    local apiLevel = (not PV and GetSpellLevelLearned) and GetSpellLevelLearned(id) or 0
+                    local learned = (d and d.lv) or ((apiLevel and apiLevel > 0) and apiLevel) or (sp.levels[rank] or 0)
+                    local share = Share(learned, level)
                     -- talents that change this spell; the game's own cast time already holds the cast-time talents
                     local gameCast = (not PV) and GameCast(id) or nil
                     local effCast, mult = gameCast or cast, 1
@@ -555,13 +664,33 @@ local function Analyze(snap)
                         end
                     end
                     effCast = (cast == 0 and not gameCast) and 0 or math.max(1, effCast)
-                    local added = (DB().descBonus and not PV) and 0 or snap.bonus * coef
-                    local heal = base and ((base + added) * mult) or nil
+                    -- mana: the game's cost (cost talents included), else the rank's listed cost
+                    local cost = (not PV) and ManaCost(id) or nil
+                    if not cost and d then cost = d.mana end
+                    local heal, hot, chainTotal
+                    if d then
+                        -- the calculator's numbers: base at your level + bonus x coefficient x the downrank cut
+                        local n = RankNumbers(d, level, snap.bonus or 0, share)
+                        local direct = n.direct > 0
+                        heal = (direct and n.direct or n.hot) * mult
+                        hot = (direct and n.hot > 0) and n.hot * mult or nil
+                        if n.chain then
+                            local sum = 0
+                            for k = 0, n.chain - 1 do sum = sum + (n.jump or 1) ^ k end
+                            chainTotal = heal * sum
+                        end
+                    else
+                        -- a Forever heal the data does not cover: the spell's own text + cast time / 3.5
+                        local base = PV and nil or ParseHeal(id)
+                        local coef = math.min(1, math.max(1.5, cast) / 3.5) * share
+                        local added = DB().descBonus and 0 or (snap.bonus or 0) * coef
+                        heal = base and ((base + added) * mult) or nil
+                    end
                     list[#list + 1] = {
                         spell = name, rank = rank, id = id, heal = heal, cost = cost, cast = effCast,
                         hpm = (heal and cost and cost > 0) and heal / cost or nil,
                         casts = (cost and cost > 0) and math.floor(snap.mana / cost) or nil,
-                        keep = fullCoef > 0 and math.min(1, coef / fullCoef) or 1,
+                        keep = share, learned = learned, hot = hot, chainTotal = chainTotal, data = d ~= nil,
                     }
                 end
                 table.sort(list, function(a, b) return a.rank < b.rank end)
@@ -894,6 +1023,14 @@ local function RankRow(y, r0, best, striped)
         { "Casts from full mana", r0.casts and tostring(r0.casts) or "?" },
         { "Bonus healing kept", math.floor(100 * r0.keep + 0.5) .. "%" },
     }
+    local tip = r.tipLines
+    if r0.learned and r0.learned > 0 then
+        local full, floor = r0.learned + CUT.grace, r0.learned + CUT.grace + math.floor((1 - CUT.floor) / CUT.step + 0.5)
+        tip[#tip + 1] = { "Full bonus until", "level " .. full }
+        if r0.keep < 1 then tip[#tip + 1] = { "Down to 10% at", "level " .. floor } end
+    end
+    if r0.hot then tip[#tip + 1] = { "Plus over time", Fmt(r0.hot) } end
+    if r0.chainTotal then tip[#tip + 1] = { "All targets", Fmt(r0.chainTotal) } end
     return 16
 end
 
@@ -988,8 +1125,8 @@ local function Refresh(fresh)
         or ("Scanned " .. (snap.time or "?") .. ". Scan again after changing gear.")
     local regen = snap.regenOut or snap.regenIn
     SetChip(win.chips[1], "Healing", Fmt(snap.bonus), "Bonus healing", {
-        "From your last scan. Low ranks and ranks learned under level 20 keep less of it (see the Ranks tab).",
-        DB().descBonus and "The game's spell text already includes it, so it is not added again." or nil,
+        "From your last scan. A rank gets all of it for 17 levels after you learn it, then 5% less each level, down to 10% (see the Ranks tab).",
+        DB().descBonus and "The game's spell text already includes it, so it is not added again for spells read from their text." or nil,
     })
     SetChip(win.chips[2], "Mana", Fmt(snap.mana), "Mana", { { "Intellect", Fmt(snap.int) }, { "Spirit", Fmt(snap.spirit) } })
     if regen then
@@ -1328,7 +1465,7 @@ function CUI.HealAdvisorReport()
         add(string.format("- %s %s/%s [%s %s] %s", tl.name, tl.rank, tostring(tl.max), tl.kind, tostring(tl.value), (tl.text or ""):sub(1, 100)))
     end
     add("")
-    add("Ranks (spell, rank, id, learned-level from game, advisor heal, mana cost, heal test, raw description):")
+    add("Ranks (spell, rank, id, learned-level from game, advisor heal, mana cost, cast, bonus share, Forever data or not, number in spell text, raw description):")
     local spells = Analyze(snap)
     local getDesc = GetSpellDescription or (C_Spell and C_Spell.GetSpellDescription)
     for _, group in ipairs(FamLists(MYFAM)) do
@@ -1347,7 +1484,8 @@ function CUI.HealAdvisorReport()
                         castTxt = string.format(" cast game %.1f adv %s", castMs / 1000, Fmt1(r.cast))
                     end
                 end
-                local test = castTxt
+                local test = castTxt .. string.format(" share %d%% %s text %s", math.floor(100 * (r.keep or 1) + 0.5),
+                    r.data and "data" or "no-data", Fmt(ParseHeal(r.id)))
                 add(string.format("- %s rank %s id %s lvl %s heal %s cost %s%s | %s", name, r.rank, tostring(r.id), tostring(lv), Fmt(r.heal), Fmt(r.cost), test, raw))
             end
         end
@@ -1529,6 +1667,7 @@ CUI:RegisterPage("Heal Advisor", function(page)
         { "/cuirank", "opens or closes the window; /cuirank scan takes a new scan. Advice shows which rank for what (hover a row for why), Ranks shows every rank with a heal-per-mana bar, Talents shows what your healing talents do." },
         { "Scan", "saves your bonus healing, Intellect, Spirit, mana and healing talents. The advice keeps using that scan, so changing gear does not move it until you press Scan." },
         { "Talents", "each healing talent you have points in is read from its own tooltip in the talent tree. Healing-bonus talents change the numbers; cast times come straight from the game, so cast-time talents are already in them; mana-cost talents are already in the game's mana costs; crit and chance talents are listed but not counted." },
+        { "Numbers", "Heals, mana costs, bonus healing shares and learn levels are WoW Forever's, the same as the ForeverChanges downrank calculator. Bonus healing: a rank gets all of it for 17 levels after you learn it, then 5% less each level, down to 10%. Your real mana costs and cast times (with talents) come from the game." },
         { "How it picks", "Heavy damage is your biggest heal that is still within 10% of your best heal per mana. General healing is the next size down that is also within 10%, which is faster and wastes less on normal tank damage. Topping off is the smallest rank within 20% of your best that still heals at least a fifth of your heavy heal. Emergency is the biggest rank of your fast heal (like Flash Heal or Lesser Healing Wave); before you learn one, it is the rank that heals the most per second of casting. It never needs a health number, and only spells you know are named." },
         { "Popup", "when you learn a spell or level up and the advice would be different, a small popup shows what changed." },
         { "Classes", "Shaman, Priest, Druid and Paladin heals. Riptide, Holy Shock and Penance (cooldowns) and Binding Heal (heals your target and you) are listed with their numbers but never picked for a row. Priest, Druid and Paladin are still unchecked in game, so send a report if a number looks off." },

@@ -534,6 +534,10 @@ if CysChangelog then
                   "Skins: Guild & Communities - clicking a guild member opens their details popup again (and right-click works). The skin was moving the member list, which made the game block those clicks.",
                   "Nameplates: enemy and friendly players are class colored again in PvP. Plates no longer turn into blank white bars with no name when the game locks a player's info in combat, and threat coloring no longer paints players orange.",
               },
+              improved = {
+                  "Heal Advisor: runs on WoW Forever's own rank data, the same numbers as the ForeverChanges downrank calculator: base heals, mana, learn levels and each rank's share of bonus healing. Downranking now follows Forever's rule: a rank keeps all its bonus healing for 17 levels after you learn it, then loses 5% a level, down to 10%. The old Classic level-20 penalty is gone, and Regrowth, Prayer of Healing and Healing Touch's top ranks use their correct shares.",
+                  "Heal Advisor: the Ranks tab tooltips show the level each rank stops getting full bonus healing, Regrowth's heal over time and Chain Heal's total across all targets.",
+              },
             },
             { version = "0.58.57", date = "2026-12-08",
               added = {
