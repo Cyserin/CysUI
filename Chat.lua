@@ -583,6 +583,29 @@ end
 --------------------------------------------------------------------------------
 -- Start-up
 --------------------------------------------------------------------------------
+-- Battlegrounds: "Name has joined the battle." / "Name has left the battle." can repeat nonstop (the same player
+-- dropping and rejoining). Hidden while the switch is on (default). The game's own text is used where it has it.
+local BG_SPAM = {}
+local function AddPattern(fmt)
+    if type(fmt) ~= "string" or fmt == "" then return end
+    local pat = fmt:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%s", ".+"):gsub("%%d", "%%d+")
+    BG_SPAM[#BG_SPAM + 1] = "^" .. pat .. "$"
+end
+for _, key in ipairs({ "ERR_BG_PLAYER_JOINED_SS", "ERR_BG_PLAYER_LEFT_S", "ERR_PLAYER_JOINED_BATTLE_D", "ERR_PLAYER_LEFT_BATTLE_D" }) do
+    AddPattern(_G[key])
+end
+BG_SPAM[#BG_SPAM + 1] = "^.+ has joined the battle%.?$"
+BG_SPAM[#BG_SPAM + 1] = "^.+ has left the battle%.?$"
+
+local function BGSpamFilter(_, _, msg)
+    if DB().hideBGJoins == false then return false end
+    if CysUICompat.Secret(msg) or type(msg) ~= "string" then return false end
+    for _, pat in ipairs(BG_SPAM) do
+        if msg:find(pat) then return true end
+    end
+    return false
+end
+
 function Chat.Enable()
     local db = DB()
     for i = 1, NUM_WINDOWS do Guarded("window " .. i, SkinWindow, i) end
@@ -600,6 +623,11 @@ function Chat.Enable()
     if db.timestamps then Guarded("timestamps", Chat.ApplyTimestamps, Chat) end
     Guarded("layout", SetupMover)
     if db.toastSkin ~= false then Guarded("toast skin", Chat.SkinToasts) end
+    if ChatFrame_AddMessageEventFilter then
+        for _, ev in ipairs({ "CHAT_MSG_BG_SYSTEM_NEUTRAL", "CHAT_MSG_BG_SYSTEM_ALLIANCE", "CHAT_MSG_BG_SYSTEM_HORDE", "CHAT_MSG_SYSTEM" }) do
+            pcall(ChatFrame_AddMessageEventFilter, ev, BGSpamFilter)
+        end
+    end
 end
 
 CUI:RegisterModule({
@@ -641,12 +669,15 @@ CUI:RegisterPage("Chat", function(page)
     local toast = W.Checkbox(page, "Battle.net pop-ups in the Cys look", function() return db.toastSkin ~= false end,
         function(on) db.toastSkin = on end)
     toast:SetPoint("TOPLEFT", 4, -292)
+    local bg = W.Checkbox(page, "Hide \"has joined / left the battle\" messages in battlegrounds", function() return db.hideBGJoins ~= false end,
+        function(on) db.hideBGJoins = on end)
+    bg:SetPoint("TOPLEFT", 4, -318)
 
     local copy = W.Button(page, 110, 22, "Copy chat")
-    copy:SetPoint("TOPLEFT", 4, -332)
+    copy:SetPoint("TOPLEFT", 4, -358)
     copy:SetScript("OnClick", function() Chat:ShowCopy(1) end)
 
-    local note = W.Notes(page, 4, -370, width, "", {
+    local note = W.Notes(page, 4, -396, width, "", {
             "Chat window 1 can be moved and resized in layout mode.",
             "Every chat window also has a small Copy button in its top-right corner.",
             "If anything looks off, untick Chat under Modules and reload: the game's own chat comes straight back.",

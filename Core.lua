@@ -528,6 +528,7 @@ if CysChangelog then
                   "Guild Recruiter: players it couldn't whisper no longer come back on every /who, so the same names stop cycling. Failed whispers show in red in the window, the first one says why in chat, and the recruiter stops after 10 failures in a row.",
                   "Guild Recruiter: two-part names are tried again as Name-Surname when the game rejects the first spelling.",
                   "Guild Recruiter: your own name no longer shows under Also recruiting.",
+                  "Chat: battlegrounds no longer flood chat with \"has joined the battle\" / \"has left the battle\" lines. Switch under /cui > Chat if you want them back.",
                   "Nameplates: enemy and friendly players are class colored again in PvP. Plates no longer turn into blank white bars with no name when the game locks a player's info in combat, and threat coloring no longer paints players orange.",
               },
             },
