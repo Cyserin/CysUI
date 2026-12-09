@@ -520,9 +520,17 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.57",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.58",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.58", date = "2026-12-09",
+              fixed = {
+                  "Guild Recruiter: players it couldn't whisper no longer come back on every /who, so the same names stop cycling. Failed whispers show in red in the window, the first one says why in chat, and the recruiter stops after 10 failures in a row.",
+                  "Guild Recruiter: two-part names are tried again as Name-Surname when the game rejects the first spelling.",
+                  "Guild Recruiter: your own name no longer shows under Also recruiting.",
+                  "Nameplates: enemy and friendly players are class colored again in PvP. Plates no longer turn into blank white bars with no name when the game locks a player's info in combat, and threat coloring no longer paints players orange.",
+              },
+            },
             { version = "0.58.57", date = "2026-12-08",
               added = {
                   "Class Macros: General macros named after a class (War, Warr, Pally, Sham, Lock... then a space) join that class's list, marked from General on the Macros page. A switch moves them out of General once your character has its own copy, freeing General slots.",

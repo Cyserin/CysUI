@@ -98,6 +98,15 @@ local function Key(name) return (name or ""):lower() end
 local function Short(name) return Ambiguate and Ambiguate(name or "", "none") or (name or "") end
 local function Secret(v) return CysUICompat and CysUICompat.Secret and CysUICompat.Secret(v) end
 local function Print(msg) DEFAULT_CHAT_FRAME:AddMessage("|cFFFFD100Cys's UI|r " .. msg) end
+-- names compared without spaces or dashes, so "Cys Valorguard", "Cys-Valorguard" and "Cys" + realm all match
+local function Norm(name) return type(name) == "string" and (name:lower():gsub("[%s%-]", "")) or "" end
+local function IsMe(name)
+    if type(name) ~= "string" or name == "" or Secret(name) then return false end
+    local n, me = Norm(name), UnitName("player") or ""
+    if n == Norm(me) then return true end
+    if GetUnitName and n == Norm(GetUnitName("player", true)) then return true end
+    return n == Norm(me .. (GetRealmName() or ""))
+end
 local function MaxLevel()
     local m = GetMaxLevelForPlayerExpansion and GetMaxLevelForPlayerExpansion()
     return (type(m) == "number" and m >= 60) and m or 60
@@ -128,7 +137,11 @@ local searchIdx = 0
 local foundThisSweep = 0
 local nextWho, nextWhisper = 0, 0
 local inFlight          -- the /who we are waiting on: { filter, class, sent = GetTime() }
-local session = { whispered = 0, replies = 0, joined = 0 }
+local session = { whispered = 0, replies = 0, joined = 0, failed = 0 }
+local skip = {}         -- [lower name] = true: a whisper to them failed this session, don't queue them again
+local errShown          -- the first failed whisper of the session is explained in chat once
+local whisperBlocked    -- set when the game blocks our whisper while it is being sent
+local failStreak = 0     -- failed whispers since the last one that went out
 local sentText = {}     -- [lower name] = { text, t } for hiding our own whispers
 local pendingWelcome    -- { name } waiting for the next key press
 local welcomeTimers = {} -- [lower name] = cancelled flag table
@@ -183,9 +196,9 @@ end
 
 local function Eligible(name)
     if not name or name == "" or Secret(name) then return false end
-    if Key(name) == Key(UnitName("player")) then return false end
+    if IsMe(name) then return false end
     if not name:find("%a") then return false end -- names only in another alphabet are passed by
-    if queued[Key(name)] or Recent(name) or InBox(name) then return false end
+    if queued[Key(name)] or skip[Key(name)] or Recent(name) or InBox(name) then return false end
     return true
 end
 
@@ -327,6 +340,21 @@ local function SendChat(text, kind, target)
     return pcall(SendChatMessage, text, kind, nil, target)
 end
 
+-- Whisper one player. Returns true, or false and why. Two-part names ("Name Surname") are tried as written,
+-- then as Name-Surname, since the game can reject a whisper target with a space.
+local function Whisper(text, name)
+    local tries = { name }
+    if name:find(" ", 1, true) then tries[2] = (name:gsub(" +", "-")) end
+    local why
+    for _, target in ipairs(tries) do
+        whisperBlocked = nil
+        local ok, err = SendChat(text, "WHISPER", target)
+        if ok and not whisperBlocked then return true end
+        why = whisperBlocked and "the game blocked it" or tostring(err or "unknown error")
+    end
+    return false, why
+end
+
 local UpdateListeners -- defined below (Step needs it)
 
 function R.Step()
@@ -351,17 +379,28 @@ function R.Step()
         if Recent(p.name) or InBox(p.name) then return R.Step() end
         local text = Fill(db.msg, p.name)
         if text == "" then R.Stop("Your message is empty"); return end
-        local ok = SendChat(text, "WHISPER", p.name)
+        local ok, why = Whisper(text, p.name)
         if ok then
             Contacted()[Key(p.name)] = time()
             sentText[Key(p.name)] = { text = text, t = now }
             session.whispered = session.whispered + 1
             lastNote = "Whispered " .. p.name
             nextWhisper = now + db.gap
+            failStreak = 0
             if session.whispered >= db.cap then R.Stop("Reached " .. db.cap .. " whispers this session") end
         else
-            lastNote = "The game refused the whisper"
-            nextWhisper = now + db.gap
+            -- don't let a failed player come back on every /who (that kept the same names cycling)
+            skip[Key(p.name)] = true
+            session.failed = session.failed + 1
+            why = (why or ""):gsub("^.-:%d+: ", "")
+            lastNote = "Couldn't whisper " .. p.name
+            nextWhisper = now + 2
+            if not errShown then
+                errShown = true
+                Print("Guild Recruiter: a whisper to " .. p.name .. " didn't go out (" .. why .. "). Players it can't whisper are skipped for this session.")
+            end
+            failStreak = failStreak + 1
+            if failStreak >= 10 then R.Stop("10 whispers in a row didn't go out (" .. why .. ")") end
         end
         if R.Refresh then R.Refresh() end
         return
@@ -813,6 +852,7 @@ local function StatusText()
     if R.running then
         local s = "|cFF33FF66Recruiting|r"
         return s .. "  |cFF999999" .. session.whispered .. " whispered, " .. session.replies .. " replies, " .. session.joined .. " joined|r"
+            .. (session.failed > 0 and ("  |cFFFF7373" .. session.failed .. " failed|r") or "")
     end
     return "|cFF999999Stopped|r  |cFF999999" .. session.whispered .. " whispered this session|r"
 end
@@ -1194,7 +1234,7 @@ ev:SetScript("OnEvent", function(_, e, a1, a2, a3, a4)
             local k = a2:match("^W:(.+)$")
             if k then welcomeTimers[k] = nil end -- someone else is welcoming them
             local who = type(a4) == "string" and not Secret(a4) and Short(a4) or nil
-            if who and who ~= "" and Key(who) ~= Key(UnitName("player")) then
+            if who and who ~= "" and not IsMe(who) then
                 local lo, hi = a2:match("^R:(%d+):(%d+)$")
                 if lo then
                     others[who] = { lo = tonumber(lo), hi = tonumber(hi), t = GetTime() }
@@ -1220,7 +1260,10 @@ ev:SetScript("OnEvent", function(_, e, a1, a2, a3, a4)
     elseif e == "PLAYER_GUILD_UPDATE" then
         if R.running and not IsInGuild() then R.Stop("You left your guild") end
     elseif e == "ADDON_ACTION_FORBIDDEN" or e == "ADDON_ACTION_BLOCKED" then
-        if a1 == "CysUI" and type(a2) == "string" and a2:find("SendWho") then lastNote = "The game refused the search" end
+        if a1 == "CysUI" and type(a2) == "string" then
+            if a2:find("SendWho") then lastNote = "The game refused the search"
+            elseif a2:find("SendChatMessage") then whisperBlocked = true end
+        end
     end
 end)
 

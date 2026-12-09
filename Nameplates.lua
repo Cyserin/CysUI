@@ -74,19 +74,60 @@ local CAST_EVENTS = { "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELL
 --------------------------------------------------------------------------------
 -- Colors
 --------------------------------------------------------------------------------
-local function BaseColor(unit)
-    if UnitIsPlayer(unit) and DB().classColors then
-        local _, class = UnitClass(unit)
-        local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
-        if c then return c.r, c.g, c.b end
+local Flag, Plain = CysUICompat.Flag, CysUICompat.Plain -- a locked true/false counts as false; a locked value as nil
+
+-- Is this a player? WoW Forever can lock the answer (PvP): then the GUID says it ("Player-...")
+local function IsPlayerUnit(unit)
+    local ok, v = pcall(UnitIsPlayer, unit)
+    if ok and not Secret(v) then return v and true or false end
+    local okG, guid = pcall(UnitGUID, unit)
+    guid = okG and Plain(guid)
+    return type(guid) == "string" and guid:find("^Player") ~= nil
+end
+
+-- A player's class color. If the class itself is locked, the game's own class color lookup is handed it
+-- (the color may come back locked too: the caller paints it inside a pcall)
+local function ClassColor(unit)
+    local ok, _, class = pcall(UnitClass, unit)
+    if not ok then return end
+    if Secret(class) then
+        if C_ClassColor and C_ClassColor.GetClassColor then
+            local okC, c = pcall(C_ClassColor.GetClassColor, class)
+            if okC and c then return c.r, c.g, c.b end
+        end
+        return
     end
-    if UnitIsDeadOrGhost and UnitIsDeadOrGhost(unit) then return 0.5, 0.5, 0.5 end
-    if UnitIsTapDenied and UnitIsTapDenied(unit) and not UnitPlayerControlled(unit) then return 0.55, 0.55, 0.55 end
+    local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    if c then return c.r, c.g, c.b end
+end
+
+-- red / yellow / green by reaction; a locked reaction falls back to attackable / friendly
+local function ReactionColor(unit)
     local reaction = UnitReaction(unit, "player")
+    if Secret(reaction) then
+        if UnitCanAttack and Flag(UnitCanAttack("player", unit)) then return 0.85, 0.2, 0.2 end
+        if UnitIsFriend and Flag(UnitIsFriend("player", unit)) then return 0.3, 0.85, 0.4 end
+        return 1, 0.82, 0
+    end
     if not reaction then return 0.8, 0.8, 0.8 end
     if reaction <= 2 then return 0.85, 0.2, 0.2 end
     if reaction <= 4 then return 1, 0.82, 0 end
     return 0.3, 0.85, 0.4
+end
+
+local function BaseColor(unit)
+    if UnitIsDeadOrGhost and Flag(UnitIsDeadOrGhost(unit)) then return 0.5, 0.5, 0.5 end
+    if DB().classColors and IsPlayerUnit(unit) then
+        local r, g, b = ClassColor(unit)
+        if r then return r, g, b end
+    end
+    if UnitIsTapDenied and Flag(UnitIsTapDenied(unit)) and not Flag(UnitPlayerControlled(unit)) then return 0.55, 0.55, 0.55 end
+    return ReactionColor(unit)
+end
+
+-- paint a bar / text; a locked color the widget won't take falls back to the reaction color
+local function PaintColor(obj, method, unit, r, g, b)
+    if not pcall(obj[method], obj, r, g, b) then pcall(obj[method], obj, ReactionColor(unit)) end
 end
 
 -- Does this mob have you? The threat API isn't on every Classic client, so when it's
@@ -246,7 +287,8 @@ local function ThreatColor(unit)
     local mode = DB().threat
     if mode == "auto" then mode = NP.autoRole or "dps" end
     if mode == "off" then return end
-    if not UnitAffectingCombat("player") or not UnitCanAttack("player", unit) or not UnitAffectingCombat(unit) then return end
+    if IsPlayerUnit(unit) then return end -- players (PvP) always keep their class / reaction color
+    if not UnitAffectingCombat("player") or not Flag(UnitCanAttack("player", unit)) or not Flag(UnitAffectingCombat(unit)) then return end
     local aggro = HasAggro(unit)
     if mode == "dps" then
         if aggro then return 1, 0.5, 0 end -- it's on you
@@ -515,7 +557,7 @@ end
 
 -- Returns an RGB color table for unit level difficulty relative to the player
 local function GetLevelColor(unit)
-    local unitLevel = UnitLevel(unit)
+    local unitLevel = Plain(UnitLevel(unit))
     if not unitLevel or unitLevel <= 0 then
         return { 0.8, 0.8, 0.8 } -- Boss / unknown
     end
@@ -568,8 +610,7 @@ function NP:Update(p)
         p.health:SetValue(cur)
     end
     local r, g, b = ThreatColor(unit)
-    if not r then r, g, b = BaseColor(unit) end
-    p.health:SetStatusBarColor(r, g, b)
+    if r then p.health:SetStatusBarColor(r, g, b) else PaintColor(p.health, "SetStatusBarColor", unit, BaseColor(unit)) end
 
     -- health text: percent, value, both or none (older saves: healthText off = none)
     local hm = db.healthMode or (db.healthText == false and "none") or "percent"
@@ -634,7 +675,7 @@ function NP:Update(p)
         name = FitName(p.name, name, avail)
     end
     if name and db.showLevel and not split then
-        local level = UnitLevel(unit)
+        local level = Plain(UnitLevel(unit))
         if level and level > 0 then
             local lc = GetLevelColor(unit)
             local hex = format("%02x%02x%02x", math.floor(lc[1] * 255 + 0.5), math.floor(lc[2] * 255 + 0.5), math.floor(lc[3] * 255 + 0.5))
@@ -644,8 +685,7 @@ function NP:Update(p)
         end
     end
     if name then p.name:SetText(name) end
-    local nr, ng, nb = BaseColor(unit)
-    p.name:SetTextColor(nr, ng, nb)
+    PaintColor(p.name, "SetTextColor", unit, BaseColor(unit))
 
     -- the target gets a gold frame, gold side marks and a little extra size; other plates fade a little
     local onTarget = UnitIsUnit(unit, "target")
@@ -854,7 +894,7 @@ local function NotACreature(unit)
         local ok, v = pcall(UnitNameplateShowsWidgetsOnly, unit)
         if ok and not Secret(v) and v then return true end
     end
-    if not UnitIsPlayer(unit) then
+    if not IsPlayerUnit(unit) then
         local ok, mx = pcall(UnitHealthMax, unit)
         if ok and type(mx) == "number" and not Secret(mx) and mx <= 0 then return true end
     end
