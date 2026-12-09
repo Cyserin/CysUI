@@ -347,7 +347,7 @@ end
 local function UpdateCast(p)
     local bar = p.cast
     if CUI.Kick then CUI.Kick.Clear(bar) end
-    if not DB().castBar then bar:Hide(); bar:SetScript("OnUpdate", nil); return end
+    if p.nameOnly or not DB().castBar then bar:Hide(); bar:SetScript("OnUpdate", nil); return end
     bar.time:SetShown(DB().castTime ~= false)
     bar.time:SetText("")
     local unit = p.unit
@@ -404,7 +404,13 @@ function NP:ApplySize(p)
     p.cast.icon:SetSize(ch + 2, ch + 2)
     -- name on the left and level on the right above the bar, or both centred (the older look)
     p.name:ClearAllPoints()
-    if db.nameStyle == "center" then
+    if p.nameOnly then
+        -- friendly NPC: just the name, where the bar would be
+        p.name:SetPoint("CENTER", p, "CENTER", 0, 0)
+        p.name:SetWidth(180)
+        p.name:SetJustifyH("CENTER")
+        p.level:Hide()
+    elseif db.nameStyle == "center" then
         p.name:SetPoint("BOTTOM", p, "TOP", 0, 3)
         p.name:SetWidth(180)
         p.name:SetJustifyH("CENTER")
@@ -448,7 +454,8 @@ local function CreatePlate(base)
     p.base = base
     p:SetPoint("CENTER", base, "CENTER", 0, 0)
     p.border = W.Border(p, 1, { 0, 0, 0, 1 }, "BORDER")
-    W.Texture(p, "BACKGROUND", { 0, 0, 0, 0.7 }):SetAllPoints()
+    p.bg = W.Texture(p, "BACKGROUND", { 0, 0, 0, 0.7 })
+    p.bg:SetAllPoints()
 
     p.health = CreateFrame("StatusBar", nil, p)
     p.health:SetStatusBarTexture(FLAT)
@@ -579,6 +586,73 @@ local function GetLevelColor(unit)
     end
 end
 
+-- Friendly NPCs (quest givers, vendors, guards you can't attack) don't need a health bar: just their name.
+-- A locked answer counts as attackable, so a mob never loses its bar by mistake.
+local function IsFriendlyNPC(unit)
+    if IsPlayerUnit(unit) then return false end
+    local ok, can = pcall(UnitCanAttack, "player", unit)
+    if not ok or Secret(can) then return false end
+    return not can
+end
+
+-- Friendly players you can't attack (setting "Friendly players" on the Nameplates page). Hidden plates still
+-- exist, so addons that read nameplates (Manners and the like) keep finding those players.
+-- A locked answer counts as not friendly, so an enemy plate never disappears by mistake.
+local function IsFriendlyPlayer(unit)
+    if not IsPlayerUnit(unit) or UnitIsUnit(unit, "player") then return false end
+    local ok, can = pcall(UnitCanAttack, "player", unit)
+    if not ok or Secret(can) then return false end
+    return not can
+end
+
+-- invisible plates shouldn't catch your clicks either: friendly plates go click-through while they're hidden
+function NP.ApplyFriendlyClicks()
+    if not (C_NamePlate and C_NamePlate.SetNamePlateFriendlyClickThrough) then return end
+    if InCombatLockdown() then NP.clickPending = true return end
+    NP.clickPending = false
+    local want = DB().friendlyPlayers == "hide"
+    if want then
+        pcall(C_NamePlate.SetNamePlateFriendlyClickThrough, true)
+        NP.clickSet = true
+    elseif NP.clickSet then -- only undo what we set
+        pcall(C_NamePlate.SetNamePlateFriendlyClickThrough, false)
+        NP.clickSet = nil
+    end
+end
+
+local function SetNameOnly(p, on)
+    on = on and true or false
+    if p.nameOnly == on then return end
+    p.nameOnly = on
+    p.health:SetShown(not on)
+    p.bg:SetShown(not on)
+    p.healthText:SetShown(not on)
+    for _, e in ipairs(p.border) do e:SetShown(not on) end
+    if on then
+        p.exec:Hide()
+        for _, m in ipairs(p.marks) do m:Hide() end
+        p.cast:Hide()
+        p.cast:SetScript("OnUpdate", nil)
+    end
+    NP:ApplySize(p) -- moves the name onto the bar's spot, or back above it
+end
+
+local function UpdateRaidIcon(p, unit)
+    local index = GetRaidTargetIndex and GetRaidTargetIndex(unit)
+    if index and SetRaidTargetIconTexture then
+        p.raid:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
+        SetRaidTargetIconTexture(p.raid, index)
+        p.raid:Show()
+    else
+        p.raid:Hide()
+    end
+end
+
+local function FadeAlpha(db, onTarget)
+    if db.fadeOthers ~= false and not onTarget and UnitExists("target") then return (db.fadeAlpha or 70) / 100 end
+    return 1
+end
+
 function NP:Update(p)
     local unit = p.unit
     if not (unit and UnitExists(unit)) then return end
@@ -598,6 +672,32 @@ function NP:Update(p)
 
     -- keep Blizzard's own plate art invisible
     if p.base.UnitFrame then p.base.UnitFrame:SetAlpha(0) end
+
+    -- friendly players: hidden when picked (the plate stays for other addons, we just don't draw it)
+    if db.friendlyPlayers == "hide" and IsFriendlyPlayer(unit) then
+        p.friendHidden = true
+        p.cast:Hide()
+        p.cast:SetScript("OnUpdate", nil)
+        p:Hide()
+        return
+    elseif p.friendHidden then
+        p.friendHidden = nil
+        p:Show()
+    end
+
+    -- friendly NPCs: name only (setting "Friendly NPCs" on the Nameplates page)
+    local nameOnly = db.friendlyStyle ~= "full" and IsFriendlyNPC(unit)
+    SetNameOnly(p, nameOnly)
+    if nameOnly then
+        p.name:SetText(UnitName(unit) or "")
+        PaintColor(p.name, "SetTextColor", unit, BaseColor(unit))
+        local onTarget = UnitIsUnit(unit, "target")
+        if Secret(onTarget) then onTarget = false end
+        p:SetScale(1)
+        p:SetAlpha(FadeAlpha(db, onTarget))
+        UpdateRaidIcon(p, unit)
+        return
+    end
 
     local cur, mx = UnitHealth(unit), UnitHealthMax(unit)
     -- WoW Forever: other units' health is locked. The bar can still show it; the percent text can't be worked out.
@@ -698,18 +798,8 @@ function NP:Update(p)
         if marks then for _, t in ipairs(m.parts) do t:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 1) end end
         m:SetShown(marks)
     end
-    local alpha = 1
-    if db.fadeOthers ~= false and not onTarget and UnitExists("target") then alpha = (db.fadeAlpha or 70) / 100 end
-    p:SetAlpha(alpha)
-
-    local index = GetRaidTargetIndex and GetRaidTargetIndex(unit)
-    if index and SetRaidTargetIconTexture then
-        p.raid:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
-        SetRaidTargetIconTexture(p.raid, index)
-        p.raid:Show()
-    else
-        p.raid:Hide()
-    end
+    p:SetAlpha(FadeAlpha(db, onTarget))
+    UpdateRaidIcon(p, unit)
 end
 NP.Update = Guard("Nameplates", NP.Update) -- WoW Forever: a locked value skips one update instead of erroring
 
@@ -967,6 +1057,7 @@ end
 
 function NP:ApplyAll()
     NP.ApplyFriendlyNPC()
+    NP.ApplyFriendlyClicks()
     for _, p in pairs(self.plates) do
         self:ApplySize(p)
         if p.unit then self:Update(p) end
@@ -1011,6 +1102,8 @@ function NP.Enable()
     end
     local npcQueued
     npc:SetScript("OnEvent", function(_, event, name)
+        if event == "PLAYER_REGEN_ENABLED" and NP.clickPending then NP.ApplyFriendlyClicks() end
+        if event == "PLAYER_ENTERING_WORLD" then NP.ApplyFriendlyClicks() end
         if event == "PLAYER_REGEN_ENABLED" and not NP.npcPending then return end
         if event == "CVAR_UPDATE" and not (type(name) == "string" and name:lower() == "nameplateshowfriendlynpcs") then return end
         if npcQueued then return end
@@ -1188,9 +1281,27 @@ CUI:RegisterPage("Nameplates", function(page)
     local frow = Choices(lrow, "Friendly NPC plates", "friendlyNPCs",
         { { "game", "Game setting" }, { "off", "Always off" }, { "on", "Always on" } }, "game")
 
+    local flab = W.Text(page, 12, T.accent)
+    flab:SetPoint("TOPLEFT", frow, "BOTTOMLEFT", 0, -16)
+    flab:SetText("Friendly NPCs (ones you can't attack)")
+    local fdd = W.Dropdown(page, 200, { { "name", "Name only" }, { "full", "Full plate with health" } },
+        function() return db.friendlyStyle or "name" end,
+        function(v) db.friendlyStyle = v; NP:ApplyAll() end)
+    fdd:SetPoint("TOPLEFT", flab, "BOTTOMLEFT", 0, -6)
+    fdd:Refresh()
+
+    local plab = W.Text(page, 12, T.accent)
+    plab:SetPoint("TOPLEFT", fdd, "BOTTOMLEFT", 0, -16)
+    plab:SetText("Friendly players")
+    local pdd = W.Dropdown(page, 200, { { "show", "Show" }, { "hide", "Hide (addons still see them)" } },
+        function() return db.friendlyPlayers or "show" end,
+        function(v) db.friendlyPlayers = v; NP:ApplyAll() end)
+    pdd:SetPoint("TOPLEFT", plab, "BOTTOMLEFT", 0, -6)
+    pdd:Refresh()
+
     local w = W.Stepper(page, "Plate width", function() return db.width end,
         function(v) db.width = v; NP:ApplyAll() end, 60, 220, 4)
-    w:SetPoint("TOPLEFT", frow, "BOTTOMLEFT", 0, -16)
+    w:SetPoint("TOPLEFT", pdd, "BOTTOMLEFT", 0, -16)
     local h = W.Stepper(page, "Plate height", function() return db.height end,
         function(v) db.height = v; NP:ApplyAll() end, 4, 24, 1)
     h:SetPoint("TOPLEFT", w, "BOTTOMLEFT", 0, -6)
