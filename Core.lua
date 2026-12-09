@@ -525,6 +525,7 @@ if CysChangelog then
         entries = {
             { version = "0.58.58", date = "2026-12-09",
               fixed = {
+                  "Bags: the bag key opens and closes Cys's Bags in combat again. Before, the game blocked it (\"CysUI tried to call the protected function CysBagsFrame:Show()\"), and dying in combat or pressing Esc could throw the same error for Hide. In combat, Esc and the bag bar buttons leave the bags as they are; use the bag key.",
                   "Guild Recruiter: when the game refuses whispers sent by addons (\"Chat message limits exceeded\"), you send them yourself instead: click \"Click to whisper Name\" in the window and the whisper is typed into your chat, press Enter. Before, those players were dropped and found again on every /who, which is why the same names kept cycling. Every 10 minutes it tries sending by itself again.",
                   "Guild Recruiter: new setups wait 20 seconds between whispers (was 10).",
                   "Guild Recruiter: players it can't whisper for another reason are skipped for the session. The count shows in red in the window, the first one says why in chat, and the recruiter stops after 10 in a row.",

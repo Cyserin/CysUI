@@ -1527,15 +1527,81 @@ function CysBags:RefreshHighlights()
 end
 
 function CysBags:IsShown() return frame and frame:IsShown() or false end
+-- WoW Forever: the item buttons are protected, which makes the whole window protected. In combat addon
+-- code can't show or hide it then (the game blocks it and blames CysUI); the bag key still works in
+-- combat through the secure toggle below, so the other ways in (bag bar clicks, vendor...) just wait.
+local function Locked()
+    return frame and InCombatLockdown() and frame:IsProtected() and true or false
+end
+local combatNoted = false
+local function CombatNote()
+    if combatNoted then return end
+    combatNoted = true
+    print("|cFFFFD100Cys's Bags|r: in combat the bags open and close with your bag key only.")
+end
 function CysBags:Open()
-    if frame and not frame:IsShown() then frame:Show() end
+    if not frame or frame:IsShown() then return end
+    if Locked() then CombatNote() return end
+    frame:Show()
 end
 function CysBags:Close()
-    if frame and frame:IsShown() then frame:Hide() end
+    if not frame or not frame:IsShown() then return end
+    if Locked() then return end
+    frame:Hide()
 end
 function CysBags:Toggle()
     if not frame then return end
+    if Locked() then CombatNote() return end
     if frame:IsShown() then frame:Hide() else frame:Show() end
+end
+
+-- The bag key (Open All Bags / Toggle Backpack) clicks a secure button that shows or hides the window,
+-- so it works in combat too. Bindings can only change out of combat.
+local secureToggle, bindPending
+local function SetupSecureToggle()
+    if secureToggle or not frame or InCombatLockdown() then return end
+    secureToggle = CreateFrame("Button", "CysBagsSecureToggle", UIParent, "SecureHandlerClickTemplate")
+    secureToggle:RegisterForClicks("AnyDown")
+    SecureHandlerSetFrameRef(secureToggle, "bags", frame)
+    secureToggle:SetAttribute("_onclick", [=[
+        local bags = self:GetFrameRef("bags")
+        if bags:IsShown() then bags:Hide() else bags:Show() end
+    ]=])
+end
+function CysBags:BindBagKeys()
+    if InCombatLockdown() then bindPending = true return end
+    bindPending = false
+    SetupSecureToggle()
+    if not secureToggle then return end
+    ClearOverrideBindings(secureToggle)
+    -- a plain (unprotected) window toggles fine from Lua in combat: leave the keys alone then
+    if not (frame:IsProtected() or CysBags.buttonsProtected) then return end
+    for _, action in ipairs({ "OPENALLBAGS", "TOGGLEBACKPACK" }) do
+        for _, key in ipairs({ GetBindingKey(action) }) do
+            SetOverrideBindingClick(secureToggle, false, key, "CysBagsSecureToggle", "LeftButton")
+        end
+    end
+end
+
+-- Esc closes the bags through UISpecialFrames. In combat the game's Esc / death code can't hide the
+-- protected window and blames CysUI, so our entry points at a name that doesn't exist until combat ends.
+-- (Only our own slot is rewritten; the list is never shifted.)
+local function SetEscEntry(active)
+    for i = 1, #UISpecialFrames do
+        local n = UISpecialFrames[i]
+        if n == "CysBagsFrame" or n == "CysBagsFrameInCombat" then
+            UISpecialFrames[i] = active and "CysBagsFrame" or "CysBagsFrameInCombat"
+            return
+        end
+    end
+end
+function CysBags:CombatStart()
+    if frame and (frame:IsProtected() or CysBags.buttonsProtected) then SetEscEntry(false) end
+end
+function CysBags:CombatEnd()
+    SetEscEntry(true)
+    combatNoted = false
+    if bindPending then self:BindBagKeys() end
 end
 
 --------------------------------------------------------------------------------
@@ -3029,6 +3095,9 @@ events:SetScript("OnEvent", function(_, event, arg1)
         CysBags:CreateFrames()
         events:RegisterEvent("PLAYER_LOGIN")
         events:RegisterEvent("PLAYER_ENTERING_WORLD")
+        events:RegisterEvent("PLAYER_REGEN_DISABLED")
+        events:RegisterEvent("PLAYER_REGEN_ENABLED")
+        events:RegisterEvent("UPDATE_BINDINGS")
         events:RegisterEvent("BAG_UPDATE")
         events:RegisterEvent("BAG_UPDATE_COOLDOWN")
         events:RegisterEvent("PLAYER_MONEY")
@@ -3042,7 +3111,17 @@ events:SetScript("OnEvent", function(_, event, arg1)
 
     elseif event == "PLAYER_ENTERING_WORLD" then
         CysBags:PreCreateButtons()
+        CysBags:BindBagKeys()
         CysBags.dirty = true
+
+    elseif event == "UPDATE_BINDINGS" then
+        CysBags:BindBagKeys()
+
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        CysBags:CombatStart()
+
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        CysBags:CombatEnd()
         C_Timer.After(3, function() if not seenCounts then CysBags:ClearRecent() end end) -- New Items baseline
 
     elseif event == "BAG_UPDATE" then
