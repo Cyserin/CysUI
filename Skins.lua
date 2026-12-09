@@ -1636,8 +1636,10 @@ local function SkinCommunities()
                 if w.ScrollBar then Safe(SkinMinimalScrollBar, w.ScrollBar) end
             end
         end
-        for _, k in ipairs({ "MemberList", "CommunitiesList" }) do
-            -- keep the scrolling rows inside the new border instead of running under it
+        -- keep the community rows inside the new border instead of running under it. Never the MemberList:
+        -- its rows are sized from the ScrollBox in the same pass that builds them, so moving it taints the
+        -- rows and Blizzard then blocks clicking a member (no member detail popup, no right-click menu).
+        for _, k in ipairs({ "CommunitiesList" }) do
             local w = f[k]
             local sbx = w and w.ScrollBox
             if sbx and not sbx.cysInset then
