@@ -80,7 +80,7 @@ local buttons = {
     end, secure = "QuickJoinToastButton", unlessOurs = FriendsOurs },
     { text = "Guild",     func = function() ToggleGuildFrame() end, secure = "GuildMicroButton" },
     { text = "Bags",      func = OpenBags },
-    { text = "Menu",      func = OpenMenu },
+    { text = "Menu",      func = OpenMenu,    secure = "MainMenuMicroButton" },
 }
 
 -- Blizzard's own micro buttons (Character, Spellbook, Talents, Quests, Social, Guild / Communities,

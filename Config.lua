@@ -1524,7 +1524,8 @@ do
     local function OpenFromMenu()
         -- a plain Hide: HideUIPanel from addon code taints Blizzard's window manager (on WoW Forever the map's
         -- quest pins then get blocked the next time it opens)
-        if GameMenuFrame and GameMenuFrame:IsShown() then GameMenuFrame:Hide() end
+        -- (only reached in combat, or with no Menu micro button: the secure button above handles the rest)
+        if not _G.MainMenuMicroButton and GameMenuFrame and GameMenuFrame:IsShown() then GameMenuFrame:Hide() end
         CUI:OpenConfig()
     end
     local done
@@ -1543,6 +1544,24 @@ do
             btn:SetFrameStrata("DIALOG")
             btn:Hide()
             btn:SetScript("OnClick", OpenFromMenu)
+            -- Closing the menu from our code (even a plain Hide) still ran its OnHide as CysUI and tainted the
+            -- window manager (the map's quest pins then got blocked). Out of combat a secure button lies over
+            -- ours and clicks Blizzard's own (hidden) Menu micro button, which closes the menu the game's way;
+            -- then our settings open. In combat it can't be placed: ours opens the settings, the menu stays.
+            local sec
+            local micro = _G.MainMenuMicroButton
+            if micro then
+                sec = CreateFrame("Button", "CysUIGameMenuSecure", UIParent, "SecureActionButtonTemplate")
+                sec:RegisterForClicks("AnyUp")
+                sec:SetAttribute("useOnKeyDown", false)
+                sec:SetAttribute("type", "click")
+                sec:SetAttribute("clickbutton", micro)
+                sec:SetFrameStrata("DIALOG")
+                sec:Hide()
+                sec:SetScript("PostClick", function() CUI:OpenConfig() end)
+                sec:SetScript("OnEnter", function() local f = btn:GetScript("OnEnter"); if f then f(btn) end end)
+                sec:SetScript("OnLeave", function() local f = btn:GetScript("OnLeave"); if f then f(btn) end end)
+            end
             local function Place()
                 local w, h
                 for b in gm.buttonPool:EnumerateActive() do
@@ -1555,9 +1574,18 @@ do
                 btn:SetPoint("TOP", gm, "BOTTOM", 0, -6)
                 btn:SetLabel(MenuLabel())
                 btn:Show()
+                if sec and not InCombatLockdown() then
+                    sec:ClearAllPoints()
+                    sec:SetAllPoints(btn)
+                    sec:SetFrameLevel(btn:GetFrameLevel() + 2)
+                    sec:Show()
+                end
             end
             gm:HookScript("OnShow", function() pcall(Place) end)
-            gm:HookScript("OnHide", function() btn:Hide() end)
+            gm:HookScript("OnHide", function()
+                btn:Hide()
+                if sec and not InCombatLockdown() then sec:Hide() end
+            end)
             if gm:IsShown() then pcall(Place) end
         elseif _G.GameMenuButtonAddons then
             local addons = GameMenuButtonAddons
