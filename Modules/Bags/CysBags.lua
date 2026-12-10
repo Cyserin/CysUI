@@ -2698,7 +2698,8 @@ function CysBags:CreateFrames()
     end)
     frame:SetScript("OnHide", function()
         if SOUNDKIT and SOUNDKIT.IG_BACKPACK_CLOSE then PlaySound(SOUNDKIT.IG_BACKPACK_CLOSE) end
-        frame:StopMovingOrSizing()
+        -- protected while the frame is secure in combat (the secure bag-toggle hides it then)
+        if not (InCombatLockdown() and frame:IsProtected()) then frame:StopMovingOrSizing() end
         sb:ClearFocus()
         if sb:GetText() ~= "" then sb:SetText("") end -- reopen with no search (clears the game's bag search too)
         CysBags.bagFilter = nil -- reopen showing every bag

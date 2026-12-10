@@ -593,8 +593,9 @@ end
 local function ShowTooltip(b)
     local cat = b.cat
     GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
-    local bag, slot = b.pickId and FindInBags(b.pickId)
-    if bag then GameTooltip:SetBagItem(bag, slot)
+    local bag, slot
+    if b.pickId then bag, slot = FindInBags(b.pickId) end -- (x and f()) keeps only f's first return
+    if bag and slot then GameTooltip:SetBagItem(bag, slot)
     else
         GameTooltip:SetText(cat.label, 1, 1, 1)
         GameTooltip:AddLine("Nothing for this in your bags", T.dim[1], T.dim[2], T.dim[3])
