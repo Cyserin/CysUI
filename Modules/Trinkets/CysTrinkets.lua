@@ -429,7 +429,9 @@ local function Build()
     for _, slot in ipairs(SLOTS) do SlotButton(slot) end
     keyOwner = CreateFrame("Frame")
     TR.Layout()
-    CUI:RegisterMovable(bar, "trinkets", "Trinkets", { point = "CENTER", x = 260, y = 70 })
+    -- pinOutOfCombat: the buttons are secure, so the bar can be attached to another element but only moves
+    -- with it out of combat (it catches up after a fight)
+    CUI:RegisterMovable(bar, "trinkets", "Trinkets", { point = "CENTER", x = 260, y = 70, pinOutOfCombat = true })
 
     local ev = CreateFrame("Frame")
     for _, e in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "BAG_UPDATE_COOLDOWN", "ACTIONBAR_UPDATE_COOLDOWN",
@@ -538,6 +540,22 @@ CUI:RegisterPage("Trinkets", function(page)
         local c = W.Checkbox(page, label, function() return db[key] end, function(on) db[key] = on; Paint() end)
         c:SetPoint("TOPLEFT", 4, y); y = y - 26
     end
+    -- Attach to: the same pin as Layout mode's "Attach to", set from here
+    if CUI.AttachTargets and CUI.movers and CUI.movers.trinkets then
+        local targets = {}
+        for _, o in ipairs(CUI:AttachTargets()) do
+            if o[1] ~= "trinkets" then targets[#targets + 1] = { o[1], o[1] == "none" and "Attach to: Nothing (its own spot)" or ("Attach to: " .. o[2]) } end
+        end
+        local spotBox
+        W.Dropdown(page, 320, targets, function() return (CUI:GetAttach("trinkets")) end,
+            function(v) CUI:SetAttach("trinkets", v); if spotBox and spotBox.Refresh then spotBox:Refresh() end end)
+            :SetPoint("TOPLEFT", 4, y)
+        y = y - 36
+        spotBox = W.Dropdown(page, 320, CUI:AttachSpots(), function() local _, spot = CUI:GetAttach("trinkets"); return spot end,
+            function(v) CUI:SetAttach("trinkets", nil, v) end)
+        spotBox:SetPoint("TOPLEFT", 4, y)
+        y = y - 40
+    end
     Check("Only list trinkets with a Use effect", "useOnly")
     Check("Show cooldown numbers", "numbers")
     y = y - 10
@@ -549,6 +567,7 @@ CUI:RegisterPage("Trinkets", function(page)
         "In the list: left-click puts the trinket in the slot you opened it from, right-click puts it in the other slot, shift-click links it in chat. Your other worn trinket is outlined; trinkets with no Use effect show grey.",
         "In combat or while dead the swap waits: the trinket shows small in the slot's corner and goes on when the fight ends. Right-click the slot to cancel it.",
         "A trinket that isn't soulbound yet asks before it goes on, like the game does.",
-        "Move the buttons in /cui layout. Turn off Forever Trinket Menu if you use this, so both don't swap at once.",
+        "Move the buttons in /cui layout, or attach them to another element above (a cooldown bar, your player frame, an action bar...) so they move with it. The buttons are secure, so if that element moves during a fight the trinkets catch up when it ends. Fine-tune the gap in Layout mode (X / Y).",
+        "Turn off Forever Trinket Menu if you use this, so both don't swap at once.",
     })
 end)

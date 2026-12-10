@@ -25,7 +25,7 @@ local db = CysUIDB.cooldowns
 local DEFAULTS = { look = true, bars = true, timerBig = 18, timerSmall = 12, stacks = 12, gap = 2, shade = true,
     own = false, grey = true, gcd = false, tips = false, carry = false, pack = true, range = true,
     stance = false, stanceAll = false, stanceSize = 32, auraTime = true, auraSize = 12, auraStyle = "auto",
-    extraAura = true, shoutAny = true, talentCheck = true }
+    extraAura = true, shoutAny = true, talentCheck = true, buffIdle = "full" }
 for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
 
 local FLAT = "Interface\\Buttons\\WHITE8X8"
@@ -421,17 +421,27 @@ local function UpdateIcon(f)
         return
     end
     if e.buff then
-        -- a buff or debuff added by ID: no cooldown of its own. The picture stays dim; while the effect is up the
-        -- game's aura slot (AttachAuras) lays a full-color copy over it with the time left.
+        -- a buff or debuff added by ID: no cooldown of its own. While the effect is down the picture shows as set in
+        -- "Buffs added by ID while not up" (full color, faded or dim); while it is up the game's aura slot
+        -- (AttachAuras) lays a full-color copy over it with the time left.
         local tex = C_Spell.GetSpellTexture(e.spell)
         if tex then f.tex:SetTexture(tex) end
         f.cd:Clear()
         f.count:SetText("")
-        f.tex:SetDesaturation(1)
-        f.tex:SetVertexColor(0.55, 0.55, 0.55)
+        local idle = db.buffIdle
+        if idle == "dim" then
+            f.tex:SetDesaturation(1)
+            f.tex:SetVertexColor(0.55, 0.55, 0.55)
+            f.tex:SetAlpha(1)
+        else
+            f.tex:SetDesaturation(0)
+            f.tex:SetVertexColor(1, 1, 1)
+            f.tex:SetAlpha(idle == "faded" and 0.4 or 1)
+        end
         if f.midAura then pcall(f.num.Clear, f.num) end
         return
     end
+    f.tex:SetAlpha(1) -- (a buff added by ID may have faded this icon before it was reused)
     local item = ItemOf(e)
     if item then return UpdateItemIcon(f, e, item) end
     local spell = e.spell
@@ -572,7 +582,7 @@ end
 -- a tiny one-slot aura container (the game's own widget) limited to that ability's spells. It only shows your own
 -- effects: helpful ones on you, harmful ones on your target. We never read a value from it.
 --------------------------------------------------------------------------------
-local auraHosts = {} -- [base spell] = { frame, size, bar, containers }
+local auraHosts = {} -- [bar key .. ":" .. base spell] = { frame, size, bar, containers } (one per icon, also when a spell is on two bars)
 -- Classic ranks are separate spells: the effect on a unit carries the rank you cast, which may not be the one the
 -- game lists (Demoralizing Shout rank 1 vs the rank you know). Add your highest known rank of the same name.
 local function AddRanks(ids, id)
@@ -727,7 +737,7 @@ function AttachAuras(bar, shown, size)
         -- on a Buffs bar every spell gets its effect slot, also one added by ID without effect time switched on
         local aura = e and (e.aura or (buffBar and (function() e.buffAura = e.buffAura or AuraIDs({}, e.base, e.spell); return e.buffAura end)()))
         if can and e and aura and (db.auraTime or e.buff or buffBar) then
-            local ok, host = pcall(AuraHost, e, aura, size, m, font, (buffBar and "b:" or "") .. e.base, buffBar)
+            local ok, host = pcall(AuraHost, e, aura, size, m, font, bar.def.key .. ":" .. e.base, buffBar)
             if ok and host then h = host end
         end
         if h then
@@ -1004,16 +1014,11 @@ function SaveOrder(bar)
     mine[key] = ids
 end
 
--- trackable spells that are on none of your bars: the ones you know first, then the ones not learned yet
--- (only bars of the same type count: a spell on a cooldown bar can still go on a Buffs bar, and back)
+-- trackable spells that are not on this bar yet: the ones you know first, then the ones not learned yet.
+-- A spell can sit on as many bars as you like (its cooldown on one, its buff on another...), once per bar.
 function Unplaced(bar)
-    local buff = IsBuffBar(bar and bar.def)
     local on = {}
-    for _, def in ipairs(OWN) do
-        if IsBuffBar(def) == buff then
-            for _, id in ipairs(mine[def.key] or {}) do on[id] = true end
-        end
-    end
+    for _, id in ipairs(mine[bar.def.key] or {}) do on[id] = true end
     local free = {}
     for id, e in pairs(universe) do
         if not on[id] then free[#free + 1] = e end
@@ -1756,8 +1761,7 @@ CUI:RegisterPage("Cooldown Manager", function(page)
         menu.note:SetPoint("TOPLEFT", 8, my)
         menu.note:SetWidth(200)
         if #free == 0 then
-            menu.note:SetText(buffBar and "Every spell the game can track for your class is already on a Buffs bar."
-                or "Every spell the game can track for your class is already on a bar.")
+            menu.note:SetText("Every spell the game can track for your class is already on this bar.")
         else
             menu.note:SetText(buffBar and "Shows only while its buff is up. Greyed = not learned yet (it appears once you learn it)."
                 or "Greyed = not learned yet. It can be added now and appears once you learn it.")
@@ -1823,7 +1827,7 @@ CUI:RegisterPage("Cooldown Manager", function(page)
                 GameTooltip:SetText("Add a spell or item by its ID", 1, 1, 1)
                 GameTooltip:AddLine("For spells the game's list leaves out, such as racials. The ID is the number at the end of the spell's Wowhead address.", T.accent[1], T.accent[2], T.accent[3], true)
                 GameTooltip:AddLine("With spell ranks, each rank has its own ID: use the rank you cast.", 0.8, 0.8, 0.8, true)
-                GameTooltip:AddLine("Buffs and procs (Flurry, Enrage, a trinket's proc): pick Buff on me below and type the buff's own ID. Debuff on my target works the same for your debuffs. On a cooldown bar the icon stays dim and lights up with the time left while the effect is up; on a Buffs bar it only shows while the effect is up.", 0.8, 0.8, 0.8, true)
+                GameTooltip:AddLine("Buffs and procs (Flurry, Enrage, a trinket's proc): pick Buff on me below and type the buff's own ID. Debuff on my target works the same for your debuffs. On a cooldown bar the icon shows the time left while the effect is up (how it looks while down is set on the Cooldowns page); on a Buffs bar it only shows while the effect is up.", 0.8, 0.8, 0.8, true)
                 GameTooltip:AddLine("Trinkets and other items with a Use: effect work too - type the item's ID (from its Wowhead address) while you carry it. It shows with the item's icon and cooldown.", 0.8, 0.8, 0.8, true)
                 GameTooltip:Show()
             end)
@@ -1839,13 +1843,9 @@ CUI:RegisterPage("Cooldown Manager", function(page)
             local e, why = AddExtra(tonumber(row.box:GetText() or ""), row.kind)
             if not e then CUI:Print("Cooldown Manager: " .. why) return end
             local placed = false
-            for _, def in ipairs(OWN) do -- only a bar of the same type counts
-                if IsBuffBar(def) == buffBar then
-                    for _, id in ipairs(mine[def.key] or {}) do if id == e.base then placed = true end end
-                end
-            end
+            for _, id in ipairs(mine[bar.def.key] or {}) do if id == e.base then placed = true end end -- once per bar
             if placed then
-                CUI:Print("Cooldown Manager: " .. (EntryName(e) or "that spell") .. " is already on one of your " .. (buffBar and "Buffs bars." or "cooldown bars."))
+                CUI:Print("Cooldown Manager: " .. (EntryName(e) or "that spell") .. " is already on this bar.")
             else
                 AddSpell(bar, e)
             end
@@ -2010,16 +2010,7 @@ CUI:RegisterPage("Cooldown Manager", function(page)
                 function(v)
                     local want = (v == "buff") and "buff" or nil
                     if c.type == want then return end
-                    c.type = want
-                    -- a spell already on a bar of the new type leaves this one (one bar per type)
-                    local other = {}
-                    for _, def in ipairs(OWN) do
-                        if def ~= bar.def and IsBuffBar(def) == (want == "buff") then
-                            for _, id in ipairs(mine[def.key] or {}) do other[id] = true end
-                        end
-                    end
-                    local ids = mine[key] or {}
-                    for i = #ids, 1, -1 do if other[ids[i]] then table.remove(ids, i) end end
+                    c.type = want -- its spells stay (a spell may sit on several bars)
                     CloseMenu()
                     Compose()
                     LayoutOwn()
@@ -2201,16 +2192,22 @@ CUI:RegisterPage("Cooldown Manager", function(page)
     W.Stepper(body, "Number size when at the top", function() return db.auraSize end, function(v) db.auraSize = v; ApplyFonts() end, 8, 24, 1)
         :SetPoint("TOPLEFT", 24, y)
     y = y - 30
+    local idleLab = W.Text(body, 12, T.text)
+    idleLab:SetPoint("TOPLEFT", 4, y - 4)
+    idleLab:SetText("Buffs added by ID while not up")
+    W.Dropdown(body, 250, { { "full", "full color" }, { "faded", "faded (see-through)" }, { "dim", "dim and grey" } },
+        function() return db.buffIdle end, function(v) db.buffIdle = v; LayoutOwn() end):SetPoint("TOPLEFT", 190, y)
+    y = y - 32
     y = y - 6
     local ownNote = W.Notes(body, 4, y, width, "", {
         { "Moving them", "open Layout mode (top of this window) and drag Cooldowns: main, utility, buffs and buff bars, and Stance." },
         { "Stance icon", "for classes with stances or forms. With it on you can take the stance out of the game's Tracked Buffs (Choose spells) so it is not shown twice." },
         { "The game's rows", "the cooldown and utility rows are faded out while Cys's bars are on. The tracked buffs and buff bars stay the game's own icons (addons can't read buffs in combat); the second switch only lets you place them in Layout mode. Their icon size is still in Edit Mode." },
         { "Tracked buffs", "to place them, tick the second switch above and drag Cooldowns: buffs in Layout mode. Which buffs are tracked, and their order, is set in the game's own window (Choose spells, Tracked Buffs) - they are the game's icons, so they can't be edited here." },
-        { "Bars of your own", "New bar (under Your bars) adds an empty bar: fill it from its + box, set its size beside it, and drag it in Layout mode like the others. Rename it by typing over its name. A spell sits on one bar at a time." },
+        { "Bars of your own", "New bar (under Your bars) adds an empty bar: fill it from its + box, set its size beside it, and drag it in Layout mode like the others. Rename it by typing over its name. A spell can go on several bars (once per bar): its cooldown on one, its buff on another." },
         { "Buff and debuff time", "while an ability's own effect is running (your Rend on the target, Battle Shout on you) its icon shows the time left in gold with a gold line along the bottom. In the middle: the cooldown's own number steps aside while the effect runs (its sweep stays), so there is one number to read - the default on icons under 36 px. At the top: a small number above the cooldown's. The middle number uses the bar's timer size." },
         { "Battle Shout", "another Warrior's Battle Shout on you counts too (any rank), so your icon lights up with its time and you know not to recast. Other buffs still show only your own cast." },
-        { "Buffs by ID", "in a bar's + box, pick Buff on me (or Debuff on my target) under the ID box and type the effect's own spell ID - for procs and buffs the game's list leaves out, like Flurry. The icon sits dim and lights up with the time left while the effect is up. Addons can't read buffs in a fight, so it can't hide itself while the buff is down." },
+        { "Buffs by ID", "in a bar's + box, pick Buff on me (or Debuff on my target) under the ID box and type the effect's own spell ID - for procs and buffs the game's list leaves out, like Flurry. While the effect is up it shows the time left; while it is down it shows as set in Buffs added by ID while not up (full color, faded or dim). Addons can't read buffs in a fight, so on a cooldown bar it can't hide itself while the buff is down - use a Buffs bar for that." },
         { "Talent specs", "with Only show spells you know on, a talent spell from your other spec (Bloodthirst after swapping to Arms) leaves the bar and comes back in the same spot when you swap back." },
         { "New ranks", "when you learn a new rank, the spell keeps its place on your bar (and its stance hiding)." },
         { "Gap", "uses Gap between icons below." },

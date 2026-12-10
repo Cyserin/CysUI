@@ -524,7 +524,12 @@ if CysChangelog then
         db = function() return CysUIDB end,
         entries = {
             { version = "0.58.58", date = "2026-12-09",
+              added = {
+                  "Trinkets: attach the trinket bar to another element (a cooldown bar, your player frame, an action bar...) from /cui > Trinkets, or with Attach to in Layout mode. It moves with that element; since the trinket buttons are secure, it catches up after a fight if that element moved during one.",
+                  "Cooldown Manager: new \"Buffs added by ID while not up\" choice - full color (new default), faded or dim and grey like before.",
+              },
               fixed = {
+                  "Cooldown Manager: a spell can now go on more than one of your bars (once per bar), so you can track its cooldown on one bar and its buff on another. Before, a spell on any bar of the same type was left out of the + list.",
                   "Bags: the bag key opens and closes Cys's Bags in combat again. Before, the game blocked it (\"CysUI tried to call the protected function CysBagsFrame:Show()\"), and dying in combat or pressing Esc could throw the same error for Hide. In combat, Esc and the bag bar buttons leave the bags as they are; use the bag key.",
                   "World map: another source of the blocked action error (SetPassThroughButtons) when opening the map in combat. The Menu button on the Micro Menu and the Cys's UI button under the game menu (Esc) were opening or closing the game menu from Cys's UI code; they now click the game's own (hidden) Menu button instead. In combat the Cys's UI button opens the settings and leaves the game menu open.",
                   "Guild Recruiter: when the game refuses whispers sent by addons (\"Chat message limits exceeded\"), you send them yourself instead: click \"Click to whisper Name\" in the window and the whisper is typed into your chat, press Enter. Before, those players were dropped and found again on every /who, which is why the same names kept cycling. Every 10 minutes it tries sending by itself again.",

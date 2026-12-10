@@ -77,8 +77,12 @@ local SPOT = {}
 for _, s in ipairs(SPOTS) do SPOT[s[1]] = s end
 local DEFAULT_SPOT = "below"
 
+-- opts.pinOutOfCombat: a protected element (secure buttons inside, like the trinket bar) that may still be pinned.
+-- It is never hung on the other element itself (that would lock the other one in a fight): out of combat it is
+-- placed on the spot the pin works out, and it catches up after the fight if the other element moved meanwhile.
 local function IsLocked(m)
     local f = m and m.frame
+    if m and m.opts and m.opts.pinOutOfCombat then return false end
     return f and f.IsProtected and f:IsProtected() and true or false
 end
 
@@ -130,6 +134,11 @@ function CUI:ApplyLayout(key)
     if not m then return end
     local e = Entry(key)
     local frame, mover = m.frame, m.mover
+    if m.opts.pinOutOfCombat and InCombatLockdown() then -- secure buttons inside: it waits for the fight to end
+        self.pinPending = self.pinPending or {}
+        self.pinPending[key] = true
+        return
+    end
 
     if m.opts.resizable then
         local w = (e and e.width) or m.defW
@@ -141,15 +150,93 @@ function CUI:ApplyLayout(key)
 
     mover:SetSize(max(frame:GetWidth() * scale, 24), max(frame:GetHeight() * scale, 16))
     local target, spot = AttachTarget(m)
-    mover:ClearAllPoints()
-    if target then
+    if target and m.opts.pinOutOfCombat then
+        -- placed on the spot, not hung on the other element (see IsLocked)
+        local tx, ty = PointXY(target.mover, spot[4])
+        if tx then
+            mover:ClearAllPoints()
+            mover:SetPoint(spot[3], UIParent, "BOTTOMLEFT", tx + ((e and e.ax) or spot[5]), ty + ((e and e.ay) or spot[6]))
+        elseif not m.pinRetry then -- the other element has no place on screen yet (just logged in): try again
+            m.pinRetry = true
+            C_Timer.After(0.2, function() m.pinRetry = nil; CUI:ApplyLayout(key) end)
+        end
+    elseif target then
+        mover:ClearAllPoints()
         mover:SetPoint(spot[3], target.mover, spot[4], (e and e.ax) or spot[5], (e and e.ay) or spot[6])
     else
+        mover:ClearAllPoints()
         local point, x, y = Position(m)
         mover:SetPoint(point, UIParent, point, x, y)
     end
 
     if m.opts.onResize then m.opts.onResize(frame, frame:GetWidth(), frame:GetHeight()) end
+
+    -- elements placed on a spot of this one (pinOutOfCombat) follow it
+    self.pinFollowing = self.pinFollowing or {}
+    if self.pinFollowing[key] then return end
+    self.pinFollowing[key] = true
+    for k, pe in pairs(Layout()) do
+        local pm = self.movers[k]
+        if type(pe) == "table" and pe.attach == key and k ~= key and pm and pm.opts.pinOutOfCombat then
+            if InCombatLockdown() then -- it can't be touched in a fight: it catches up afterwards
+                self.pinPending = self.pinPending or {}
+                self.pinPending[k] = true
+            else
+                pcall(self.ApplyLayout, self, k)
+            end
+        end
+    end
+    self.pinFollowing[key] = nil
+end
+
+-- the elements worth pinning to (unit frames, cooldown bars, resource / cast bars, action bars...)
+function CUI:AttachTargets()
+    local targets = { { "none", "Nothing (its own spot)" } }
+    for _, key in ipairs(self.moverOrder) do
+        local o = self.movers[key]
+        if o and not o.opts.freeMove and (key == "player" or key == "target" or key == "targettarget" or key == "pet"
+            or key == "focus" or key == "resource" or key == "minimap" or key == "trinkets" or key == "swing"
+            or key:find("^cooldowns_") or key:find("^castbar_") or key:find("^bar_")) then
+            targets[#targets + 1] = { key, (o.label or key):gsub("\n", " ") }
+        end
+    end
+    return targets
+end
+function CUI:AttachSpots()
+    local out = {}
+    for _, s in ipairs(SPOTS) do out[#out + 1] = { s[1], s[2] } end
+    return out
+end
+function CUI:GetAttach(key)
+    local e = Entry(key)
+    return (e and e.attach) or "none", (e and e.spot) or DEFAULT_SPOT
+end
+-- pin an element from its own settings page (the same pin Layout mode makes). spot nil = keep the current one.
+-- Returns false (and says why) when it can't be done.
+function CUI:SetAttach(key, target, spot)
+    local m = self.movers[key]
+    if not m then return false end
+    local e = Entry(key, true)
+    if not e.point then e.point, e.x, e.y = Position(m) end
+    if spot then e.spot = spot end
+    if target == "none" then
+        e.attach, e.ax, e.ay = nil, nil, nil
+    elseif target then
+        if target == key then self:Print("An element can't be attached to itself.") return false end
+        local was = e.attach
+        e.attach, e.ax, e.ay = target, nil, nil
+        if not AttachTarget(m) then
+            e.attach = was
+            self:Print("That would attach these elements to each other in a circle.")
+            return false
+        end
+    else
+        e.ax, e.ay = nil, nil -- new spot: snaps to it with a small gap
+    end
+    if InCombatLockdown() and m.opts.pinOutOfCombat then self:Print("Moves there when the fight ends.") end
+    self:ApplyLayout(key)
+    if panel then panel:RefreshAll() end
+    return true
 end
 
 --------------------------------------------------------------------------------
@@ -622,15 +709,7 @@ local function BuildPanel()
         f.pickRows[#f.pickRows + 1] = row -- laid out at the bottom, so their lists open below the panel
         return row
     end
-    local targets = { { "none", "Nothing (its own spot)" } }
-    for _, key in ipairs(CUI.moverOrder) do
-        local o = CUI.movers[key]
-        if o and not o.opts.freeMove and (key == "player" or key == "target" or key == "targettarget" or key == "pet"
-            or key == "focus" or key == "resource" or key == "minimap" or key == "trinkets"
-            or key:find("^cooldowns_") or key:find("^castbar_") or key:find("^bar_")) then
-            targets[#targets + 1] = { key, (o.label or key):gsub("\n", " ") }
-        end
-    end
+    local targets = CUI:AttachTargets()
     local function Pinnable(m) return not IsLocked(m) end
     PickRow("Attach to", targets,
         function() local m = Current(); local e = m and Entry(m.key); return (e and e.attach) or "none" end,
@@ -961,7 +1040,14 @@ function CUI:ToggleLayout() self:SetLayoutMode(not self.layoutMode) end
 -- leaving the layout editor open when combat starts would be asking for trouble
 local combatWatcher = CreateFrame("Frame")
 combatWatcher:RegisterEvent("PLAYER_REGEN_DISABLED")
-combatWatcher:SetScript("OnEvent", function()
+combatWatcher:RegisterEvent("PLAYER_REGEN_ENABLED")
+combatWatcher:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_REGEN_ENABLED" then -- pinned elements that had to wait for the fight to end
+        local wait = CUI.pinPending
+        CUI.pinPending = nil
+        for key in pairs(wait or {}) do CUI:ApplyLayout(key) end
+        return
+    end
     if CUI.layoutMode then
         CUI.layoutClosedByCombat = true
         CUI:SetLayoutMode(false)
