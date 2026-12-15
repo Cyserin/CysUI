@@ -21,7 +21,7 @@ local Secret = CysUICompat.Secret
 
 CysUIDB.frameText = CysUIDB.frameText or {}
 local db = CysUIDB.frameText
-local DEFAULTS = { player = true, target = true, heals = true, misses = true, size = 22, hold = 10, offset = 0, pos = "bar" } -- hold: tenths of a second
+local DEFAULTS = { player = true, target = true, heals = true, misses = true, size = 22, hold = 10, offset = 0, pos = "bar", dupe = "scroll" } -- hold: tenths of a second
 -- pos: "bar" = middle of the health bar, "auras" = just above the frame's top aura row (the frame top when none show)
 for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
 
@@ -126,9 +126,19 @@ local function Show(unit, r, g, b, big, fmt, value)
     h:Show()
 end
 
+-- is Scrolling Combat Text already showing this frame's hits? Then the frame stays quiet: one number per hit
+-- (dupe = "both" shows both). Your hits in a group only scroll when it matches them to you.
+local function Covered(unit)
+    if db.dupe == "both" or not CUI:IsModuleEnabled("scrolltext") then return false end
+    local st = CysUIDB.scrollText
+    if not st then return false end
+    if unit == "player" then return st.incoming and st.anchor == "player" end
+    return st.outgoing and st.outAnchor == "target" and (st.groupMode == "matched" or not IsInGroup())
+end
+
 local function OnHit(unit, action, flag, amount, school)
     if unit ~= "player" and unit ~= "target" then return end
-    if not db[unit] then return end
+    if not db[unit] or Covered(unit) then return end
     if type(action) ~= "string" or Secret(action) then return end
     if Secret(flag) then flag = nil end
     local big = flag == "CRITICAL" or flag == "CRUSHING"
@@ -194,6 +204,12 @@ CUI:RegisterPage("Frame Combat Text", function(page)
         function(v) db.pos = v; for _, h in pairs(texts) do Place(h) end end)
     posBtn:SetPoint("TOPLEFT", 160, y)
     y = y - 32
+    local dupeLabel = W.Text(page, 12, T.accent, "LEFT")
+    dupeLabel:SetText("Same hit scrolling")
+    dupeLabel:SetPoint("TOPLEFT", 4, y - 4)
+    W.Dropdown(page, 230, { { "scroll", "Only the scrolling number" }, { "both", "Show both numbers" } },
+        function() return db.dupe end, function(v) db.dupe = v end):SetPoint("TOPLEFT", 160, y)
+    y = y - 32
     W.Stepper(page, "Text size", function() return db.size end, function(v) db.size = v end, 10, 48, 1):SetPoint("TOPLEFT", 4, y)
     y = y - 28
     W.Stepper(page, "Move up (+) or down (-)", function() return db.offset or 0 end,
@@ -211,6 +227,7 @@ CUI:RegisterPage("Frame Combat Text", function(page)
     y = y - 40
     W.Notes(page, 4, y, width, "", {
         { "Position", "On the health bar puts it in the middle of the bar. Above the auras puts it over the target's top buff / debuff row (it moves as icons come and go) and on top of the player frame, whose buffs live in Player Auras instead." },
+        { "Same hit scrolling", "when Scrolling Combat Text already shows the hits above that frame, the number on the frame is left out, so each hit is on screen once." },
         { "How it looks", "one number in the middle of the health bar. A new hit replaces it; nothing floats, scrolls or pops. Crits are a little bigger." },
         { "Colors", "red = damage you take, white = physical damage on your target, yellow = spell damage, green = heals." },
         { "On the target frame", "WoW Forever does not tell addons who dealt a hit, so you see every hit your target takes - yours, your pet's and other players'." },

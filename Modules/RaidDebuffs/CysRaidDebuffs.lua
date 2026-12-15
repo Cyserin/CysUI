@@ -107,6 +107,9 @@ end
 
 local function WantShown()
     if not box or not UnitExists("target") then return false end
+    -- Cys's target frame already lists them in the small row under your own debuffs
+    local UF = CUI.UnitFrames
+    if db.attach and UF and UF.DebuffsUnder and UF.DebuffsUnder() then return false end
     if db.show == "raid" and not IsInRaid() then return false end
     if db.show == "group" and not IsInGroup() then return false end
     local ok, attack = pcall(UnitCanAttack, "player", "target")
@@ -176,8 +179,11 @@ CUI:RegisterPage("Raid Debuffs", function(page)
     Check("Show the time left under each icon", "timer")
     local hint = W.Text(page, 11, T.desc)
     hint:SetPoint("TOPLEFT", 28, y + 2)
-    hint:SetText("Untick the first one to place the strip yourself in Layout mode.")
-    y = y - 24
+    hint:SetWidth(width - 28)
+    hint:SetJustifyH("LEFT")
+    hint:SetSpacing(3)
+    hint:SetText("With Target debuffs set to under the frame (Unit Frames), these icons already sit in the small row there and this strip stays hidden. Untick Sit beside the target frame to place the strip yourself in Layout mode.")
+    y = y - 54
 
     local s1 = W.Stepper(page, "Icon size", function() return db.size end,
         function(v) db.size = v; R.Rebuild() end, 16, 40, 2, " px")

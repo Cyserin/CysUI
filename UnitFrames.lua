@@ -124,6 +124,74 @@ local function MakeAura(parent)
     return a
 end
 
+-- Debuffs under the target frame (WoW Forever): yours big, in a set order, then everyone else's raid debuffs small.
+-- Each entry is one icon spot, every rank of the spell. Spells any Warrior shares with the raid (one Sunder Armor
+-- stack per mob) count from anyone; the rest only when they are yours. Debuffs of yours that are not listed follow
+-- after these in the game's order, so a class without a list simply shows all of its own.
+local MY_DEBUFFS = {
+    WARRIOR = {
+        { any = true, ids = { 7386, 7405, 8380, 11596, 11597 } },        -- Sunder Armor
+        { any = true, ids = { 6343, 8198, 8204, 8205, 11580, 11581 } },  -- Thunder Clap
+        { ids = { 772, 6546, 6547, 6548, 11572, 11573, 11574 } },        -- Rend
+        { any = true, ids = { 1160, 6190, 11554, 11555, 11556 } },       -- Demoralizing Shout
+    },
+}
+
+function UF.DebuffsUnder()
+    return DB().targetDebuffs ~= "above" and UF.frames.target ~= nil and CysUICompat.HasAuraContainers()
+end
+
+local function BuildDebuffBox(f)
+    local size = DB().debuffSize or 36
+    local small = floor(size * 2 / 3 + 0.5)
+    local groups, listed, shared = {}, {}, {}
+    local _, class = UnitClass("player")
+    for i, d in ipairs(MY_DEBUFFS[class] or {}) do
+        local ids = {}
+        for _, id in ipairs(d.ids) do ids[id] = true; listed[id] = true; if d.any then shared[id] = true end end
+        groups[#groups + 1] = { key = "set" .. i, filter = d.any and "HARMFUL" or "HARMFUL|PLAYER", max = 1,
+                                cand = { includeSpellIDs = ids }, sameLine = true }
+    end
+    f.cysSetCount = #groups
+    groups[#groups + 1] = { key = "mine", filter = "HARMFUL|PLAYER", max = 10, cand = { excludeSpellIDs = listed }, sameLine = true }
+    local raid, known = {}, {}
+    for id in pairs(CUI.RaidDebuffs and CUI.RaidDebuffs.AllIDs() or {}) do
+        known[id] = true
+        if not shared[id] then raid[id] = true end
+    end
+    for id in pairs(shared) do known[id] = true end
+    groups[#groups + 1] = { key = "raid", filter = "HARMFUL|!PLAYER", max = 10, size = small, cand = { includeSpellIDs = raid } }
+    groups[#groups + 1] = { key = "others", filter = "HARMFUL|!PLAYER", max = 8, size = small, cand = { excludeSpellIDs = known }, sameLine = true }
+    -- a friendly target: every debuff on them (the game does not let addons pick debuffs by spell on friends)
+    groups[#groups + 1] = { key = "friend", filter = "HARMFUL", max = 10 }
+    local w = f:GetWidth()
+    if Secret(w) or not w or w < 100 then w = 230 end
+    return CysUICompat.AuraContainer(f, f.unit, {
+        point = { "TOPLEFT", f, "BOTTOMLEFT", 0, -(f.cysDebuffGap or 4) }, anchor = "TOPLEFT",
+        size = size, gap = 3, lineGap = 3, lineWidth = w + 3,
+        timerText = "bottom", lowTime = true, countInside = true, groups = groups,
+    })
+end
+
+-- which rows count for this target: friend or enemy, and how much of other players' debuffs is wanted
+local function DebuffRows(f)
+    local box = f.cysDebuffBox
+    if not box then return end
+    local ok, friend = pcall(UnitCanAssist, "player", f.unit)
+    friend = ok and not Secret(friend) and friend and true or false
+    local others = DB().otherDebuffs or "auto"
+    if others == "auto" then others = IsInRaid() and "raid" or "all" end
+    local state = (friend and "friend" or "enemy") .. others
+    if f.cysDebuffState == state then return end
+    f.cysDebuffState = state
+    local Cap = CysUICompat.AuraContainerCap
+    for i = 1, f.cysSetCount or 0 do Cap(box, "set" .. i, friend and 0 or 1) end
+    Cap(box, "mine", friend and 0 or 10)
+    Cap(box, "raid", (friend or others == "none") and 0 or 10)
+    Cap(box, "others", (not friend and others == "all") and 8 or 0)
+    Cap(box, "friend", friend and 10 or 0)
+end
+
 local function UpdateAuras(f)
     if not f.auras then return end
     AURA_SIZE = DB().auraSize or 24
@@ -131,16 +199,25 @@ local function UpdateAuras(f)
     local pools = f.auras
     local rowShift = 0
     -- WoW Forever: addons can't read the target's auras in combat, so the game draws them into our icons
-    -- through an aura container (debuffs on the first row, buffs below). The code further down is for the
+    -- through aura containers (buffs above the frame, debuffs under it or above as well). The code further down is for the
     -- player frame and the fallback when the game's containers are missing.
     if unit ~= "player" then
+        local under = UF.DebuffsUnder()
+        if under and f.cysDebuffBox == nil then
+            f.cysDebuffState = nil
+            f.cysDebuffBox = BuildDebuffBox(f) or false
+        end
+        DebuffRows(f)
         if f.cysAuraBox == nil then
+            local groups = { { key = "buffs", filter = "HELPFUL", max = AURA_COLUMNS * AURA_ROWS } }
+            if not (under and f.cysDebuffBox) then
+                table.insert(groups, 1, { key = "debuffs", filter = "HARMFUL", max = AURA_COLUMNS * AURA_ROWS })
+            end
             f.cysAuraBox = CysUICompat.AuraContainer(f, unit, {
                 -- above the frame: the target cast bar sits right under it
                 point = { "BOTTOMLEFT", f, "TOPLEFT", 0, 4 }, anchor = "BOTTOMLEFT", growV = "UP",
                 size = AURA_SIZE, gap = 2, lineWidth = AURA_COLUMNS * (AURA_SIZE + 2),
-                groups = { { key = "debuffs", filter = "HARMFUL", max = AURA_COLUMNS * AURA_ROWS },
-                           { key = "buffs", filter = "HELPFUL", max = AURA_COLUMNS * AURA_ROWS } },
+                groups = groups,
             }) or false
         end
         if f.cysAuraBox then
@@ -612,10 +689,11 @@ UF.Update = Guard("Unit frames", UF.Update) -- WoW Forever: a locked value skips
 -- the icon size setting changed: WoW Forever's aura containers are built at one size, so they are rebuilt
 function UF.RebuildAuras()
     for _, f in pairs(UF.frames) do
-        if f.cysAuraBox and f.auras then -- party icons have their own fixed size
-            pcall(f.cysAuraBox.SetEnabled, f.cysAuraBox, false)
-            f.cysAuraBox:Hide()
-            f.cysAuraBox = nil
+        if f.auras then -- party icons have their own fixed size
+            for _, k in ipairs({ "cysAuraBox", "cysDebuffBox" }) do
+                if f[k] then pcall(f[k].SetEnabled, f[k], false); f[k]:Hide() end
+                f[k] = nil
+            end
         end
         if f.auras and f.unit and UnitExists(f.unit) then UF:Update(f) end
     end
@@ -792,11 +870,15 @@ local function CreateUnitFrame(def)
             pcall(f.RegisterUnitEvent, f, ev, "player")
         end
     end
-    if def.party then pcall(f.RegisterEvent, f, "GROUP_ROSTER_UPDATE") end
+    if def.party or def.auras then pcall(f.RegisterEvent, f, "GROUP_ROSTER_UPDATE") end
     f:SetScript("OnEvent", function(self, event)
         -- a new target: the game's aura icons need telling (WoW Forever)
         if self.cysAuraBox and (event == "PLAYER_TARGET_CHANGED" or event == "GROUP_ROSTER_UPDATE") then
             CysUICompat.AuraContainerUnit(self.cysAuraBox)
+            if self.cysDebuffBox then
+                DebuffRows(self)
+                CysUICompat.AuraContainerUnit(self.cysDebuffBox)
+            end
         end
         UF:Update(self)
     end)
@@ -866,6 +948,22 @@ local function HideBlizzard(key)
     end
 end
 
+-- Target of target: alone without a pet, an enemy's target is always you, so the frame stays hidden then
+-- (totSolo = true shows it anyway). The game runs the rule itself, so it works in combat.
+local AfterCombat
+function UF.WatchToT()
+    local f = UF.frames.targettarget
+    if not f then return end
+    if InCombatLockdown() then AfterCombat(UF.WatchToT) return end
+    if RegisterStateDriver and UnregisterStateDriver then
+        local rule = "[@targettarget,exists] show; hide"
+        if not DB().totSolo then rule = "[nogroup,nopet,harm] hide; " .. rule end
+        RegisterStateDriver(f, "visibility", rule)
+    elseif RegisterUnitWatch then
+        RegisterUnitWatch(f)
+    end
+end
+
 local function Build(key)
     local def = DEFS[key]
     local f = CreateUnitFrame(def)
@@ -874,7 +972,7 @@ local function Build(key)
     f:SetPoint(def.point, UIParent, def.point, def.x, def.y)
     CUI:RegisterMovable(f, key, def.label, { point = def.point, x = def.x, y = def.y, resizable = true,
         minW = 80, maxW = 500, minH = 18, maxH = 120 })
-    if def.watch then RegisterUnitWatch(f) end
+    if key == "targettarget" then UF.WatchToT() elseif def.watch then RegisterUnitWatch(f) end
     HideBlizzard(key)
     UF:Update(f)
 end
@@ -1206,7 +1304,7 @@ end
 
 -- secure frames only move out of combat: anything asked for mid-fight runs when it ends
 local afterCombat, afterFrame = {}, nil
-local function AfterCombat(fn)
+function AfterCombat(fn)
     afterCombat[fn] = true
     if not afterFrame then
         afterFrame = CreateFrame("Frame")
@@ -1238,9 +1336,38 @@ function UF.FitPlayer()
     AnchorToMover(f, m)
 end
 
--- Target of target docked flush under the target frame's right edge (under the target cast bar when that is
--- joined to the frame), so it moves with the target frame. Off: it goes back to its own layout spot.
+-- The debuffs under the target frame start below the target cast bar when that sits there (joined to the frame or
+-- simply parked under it), so a cast never covers them and they never jump when one starts.
+local function PlaceDebuffs()
+    local t = UF.frames.target
+    if not t then return end
+    local gap = 4
+    local cb = CUI.CastBar and CUI.CastBar.bars and CUI.CastBar.bars.target
+    if cb then
+        pcall(function()
+            if CysUIDB.castbar and CysUIDB.castbar.joinTarget then gap = gap + cb:GetHeight() - 1 return end
+            local s = t:GetEffectiveScale()
+            local tl, tb, tw = t:GetRect()
+            local cs = cb:GetEffectiveScale()
+            local cl, cbot, cw, ch = cb:GetRect()
+            tl, tb, tw, cl, cbot, cw, ch = tl * s, tb * s, tw * s, cl * cs, cbot * cs, cw * cs, ch * cs
+            local drop = tb - (cbot + ch) -- space between the frame's bottom edge and the bar's top edge
+            if cl < tl + tw and cl + cw > tl and drop > -4 * s and drop < 24 * s then gap = 4 + (tb - cbot) / s end
+        end)
+    end
+    t.cysDebuffGap = gap
+    if t.cysDebuffBox then
+        t.cysDebuffBox:ClearAllPoints()
+        t.cysDebuffBox:SetPoint("TOPLEFT", t, "BOTTOMLEFT", 0, -gap)
+    end
+end
+
+-- Target of target docked to the target frame, so it moves with it: at its top right corner while the debuffs sit
+-- under the frame, else flush under its right edge (under the target cast bar when that is joined to the frame).
+-- Off: it goes back to its own layout spot.
 function UF.DockToT()
+    if InCombatLockdown() then AfterCombat(UF.DockToT) return end
+    PlaceDebuffs()
     local f, t, m = UF.frames.targettarget, UF.frames.target, CUI.movers and CUI.movers.targettarget
     if not (f and m and m.mover) then return end
     if InCombatLockdown() then AfterCombat(UF.DockToT) return end
@@ -1249,7 +1376,11 @@ function UF.DockToT()
         local cdb, cb = CysUIDB.castbar, CUI.CastBar and CUI.CastBar.bars and CUI.CastBar.bars.target
         if cdb and cdb.joinTarget and cb then gap = gap + cb:GetHeight() - 1 end
         f:ClearAllPoints()
-        f:SetPoint("TOPRIGHT", t, "BOTTOMRIGHT", 0, -gap)
+        if UF.DebuffsUnder() then
+            f:SetPoint("TOPLEFT", t, "TOPRIGHT", 6, 0)
+        else
+            f:SetPoint("TOPRIGHT", t, "BOTTOMRIGHT", 0, -gap)
+        end
         m.mover:ClearAllPoints()
         m.mover:SetPoint("CENTER", f, "CENTER", 0, 0) -- its layout-mode box sits on it
         f.cysDocked = true
@@ -1674,7 +1805,7 @@ CUI:RegisterPage("Unit Frames", function(page)
         { "eliteTag", "Elite / Rare / Boss tag beside the name", RefreshAll },
         { "targetAccent", "Gold accent and soft glow along the top of the target frame", function() UF.ApplyTargetAccent() end },
         { "matchHeights", "Player health bar as tall as the target's (when the player power bar is hidden)", function() UF.FitPlayer() end },
-        { "dockToT", "Dock target of target under the target frame (off: place it yourself)", function() UF.DockToT() end },
+        { "dockToT", "Dock target of target to the target frame (off: place it yourself)", function() UF.DockToT() end },
         { "leaderIcon", "Crown beside the group leader (player and party frames)", function() UF.UpdateLeaders() end },
     }) do
         local cb = W.Checkbox(page, row[2], function() return db[row[1]] ~= false end,
@@ -1702,7 +1833,28 @@ CUI:RegisterPage("Unit Frames", function(page)
     ppBtn:SetPoint("TOPLEFT", 4, y - 6)
     y = y - 34
     y = y - 4
-    local auraSize = W.Stepper(page, "Target buff and debuff icon size", function() return db.auraSize or 24 end,
+    local function DebuffsChanged()
+        UF.RebuildAuras()
+        UF.DockToT()
+        if CUI.RaidDebuffs and CUI.RaidDebuffs.Refresh then CUI.RaidDebuffs.Refresh() end
+    end
+    local tot = W.Checkbox(page, "Show target of target when alone too", function() return db.totSolo end,
+        function(on) db.totSolo = on and true or false; UF.WatchToT() end)
+    tot:SetPoint("TOPLEFT", 4, y - 4)
+    y = y - 32
+    W.Dropdown(page, 340, { { "under", "under the frame, big" }, { "above", "above the frame" } },
+        function() return db.targetDebuffs or "under" end,
+        function(v) db.targetDebuffs = v; DebuffsChanged() end, "Target debuffs: "):SetPoint("TOPLEFT", 4, y - 6)
+    y = y - 34
+    W.Dropdown(page, 340, { { "auto", "all in a party, raid debuffs in a raid" }, { "raid", "raid debuffs only" },
+                            { "all", "every debuff" }, { "none", "none" } },
+        function() return db.otherDebuffs or "auto" end,
+        function(v) db.otherDebuffs = v; DebuffsChanged() end, "From others: "):SetPoint("TOPLEFT", 4, y - 6)
+    y = y - 34
+    W.Stepper(page, "Debuff icon size (under)", function() return db.debuffSize or 36 end,
+        function(v) db.debuffSize = v; DebuffsChanged() end, 24, 48, 2, " px"):SetPoint("TOPLEFT", 4, y - 10)
+    y = y - 30
+    local auraSize = W.Stepper(page, "Icon size above the frame", function() return db.auraSize or 24 end,
         function(v) db.auraSize = v; UF.RebuildAuras() end, 16, 40, 2, " px")
     auraSize:SetPoint("TOPLEFT", 4, y - 10)
     y = y - 40
@@ -1744,6 +1896,7 @@ CUI:RegisterPage("Unit Frames", function(page)
     local note = W.Notes(page, 4, y - 52, width, "", {
             "Frames can only be moved or resized out of combat.",
             "Clear of the cooldown bars: if a Cys Cooldown bar runs into the player or target frame, the frame (and its layout box) slides outward, same size, until there is a small gap; it goes back when the bar gets narrower.",
+            "Debuffs under the target frame: yours are big and keep the same order (Warrior: Sunder Armor, Thunder Clap, Rend, Demoralizing Shout; Sunder, Thunder Clap and Demoralizing Shout count from any Warrior). Other players' sit small under them. The time turns orange for the last 5 seconds.",
             "Raid frames have their own page (Raid Frames).",
             "Party outline colors: blue Magic, purple Curse, brown Disease, green Poison.",
             "Only debuffs I can remove goes by the cures you have learned (warlocks: Felhunter out).",

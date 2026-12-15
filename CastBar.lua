@@ -283,6 +283,7 @@ function CB.ApplyJoin()
         end
     end
     CB.joinPending = nil
+    if CUI.UnitFrames and CUI.UnitFrames.DockToT then CUI.UnitFrames.DockToT() end -- the debuffs start below this bar
 end
 do
     local ev = CreateFrame("Frame")

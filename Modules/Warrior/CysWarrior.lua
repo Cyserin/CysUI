@@ -30,14 +30,7 @@ end
 --------------------------------------------------------------------------------
 local BATTLE_SHOUT = SpellName(6673, "Battle Shout")
 
-local alert = CreateFrame("Frame", "CysWarriorShoutAlert", UIParent)
-alert:SetSize(360, 40)
-alert.text = alert:CreateFontString(nil, "OVERLAY")
-alert.text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(28), "OUTLINE")
-alert.text:SetPoint("CENTER")
-alert.text:SetTextColor(1, 0.35, 0.25)
-alert.text:SetText("BATTLE SHOUT MISSING")
-alert:Hide()
+local alert = W.Warning("CysWarriorShoutAlert", "Interface\\Icons\\Ability_Warrior_BattleShout", "Battle Shout missing")
 CUI:RegisterMovable(alert, "warriorshout", "Battle Shout Alert", { point = "CENTER", x = 0, y = 330 })
 
 -- every rank of Battle Shout: the first rank's ID stops counting once a higher rank replaces it
@@ -629,14 +622,7 @@ end
 
 local function EnableReminder()
     if myClass == "WARRIOR" then return end
-    remindFrame = CreateFrame("Frame", "CysShoutReminder", UIParent)
-    remindFrame:SetSize(420, 40)
-    remindFrame.text = remindFrame:CreateFontString(nil, "OVERLAY")
-    remindFrame.text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(24), "OUTLINE")
-    remindFrame.text:SetPoint("CENTER")
-    remindFrame.text:SetTextColor(1, 0.35, 0.25)
-    remindFrame.text:SetText("BATTLE SHOUT MISSING - ask your Warrior")
-    remindFrame:Hide()
+    remindFrame = W.Warning("CysShoutReminder", "Interface\\Icons\\Ability_Warrior_BattleShout", "Battle Shout missing", "Ask your Warrior")
     CUI:RegisterMovable(remindFrame, "shoutremind", "Battle Shout Reminder", { point = "CENTER", x = 0, y = 330 })
     CUI.ShoutRemindRefresh = UpdateReminder
     local ev = CreateFrame("Frame")

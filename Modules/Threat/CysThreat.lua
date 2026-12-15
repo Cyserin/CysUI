@@ -41,6 +41,7 @@ local function DB()
     for k, v in pairs(DEFAULTS) do
         if db[k] == nil then db[k] = v end
     end
+    if not db.soloV then db.soloV = 1; db.listSolo = false end -- 0.58.59: alone, the list only ever says "me, 100%"
     return db
 end
 
@@ -343,7 +344,7 @@ local function BuildTargetPct()
     if not tf then return false end
     tpFrame = CreateFrame("Frame", "CysThreatTargetPct", tf) -- hides with the target frame
     tpFrame:SetSize(50, 16)
-    tpFrame:SetPoint("LEFT", tf, "RIGHT", 6, 0)
+    tpFrame:SetPoint("BOTTOMLEFT", tf, "BOTTOMRIGHT", 6, 0) -- under the target of target docked up there
     tpText = tpFrame:CreateFontString(nil, "OVERLAY")
     tpText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(13), "OUTLINE")
     tpText:SetPoint("LEFT")

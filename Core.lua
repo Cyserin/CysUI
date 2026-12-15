@@ -525,7 +525,8 @@ if CysChangelog then
         entries = {
             { version = "0.58.59", date = "2026-12-15",
               added = {
-                  "Raid Debuffs (new, Frames & Combat > Nameplates tab): the raid debuffs on your target from anyone in the group - Sunder Armor, Faerie Fire, the Warlock curses, Judgements, the spell vulnerabilities, Demoralizing Shout, Thunder Clap, Hunter's Mark and more - as spell icons beside the target frame, with stacks and time left. An icon only shows while that debuff is up, and it keeps working in combat.",
+                  "Raid Debuffs (new, Frames & Combat > Nameplates tab): the raid debuffs on your target from anyone in the group - Sunder Armor, Faerie Fire, the Warlock curses, Judgements, the spell vulnerabilities, Demoralizing Shout, Thunder Clap, Hunter's Mark and more - as spell icons with the target frame, with stacks and time left. An icon only shows while that debuff is up, and it keeps working in combat.",
+                  "Target frame: debuffs now sit under the frame and its cast bar. Yours are big and always in the same order (Warrior: Sunder Armor, Thunder Clap, Rend, Demoralizing Shout), with stacks in gold and the time left, which turns orange for the last 5 seconds. Other players' debuffs sit small below them: all of them in a party, the raid debuffs in a raid. Size, what shows and the old spot above the frame are under Unit Frames.",
                   "Nameplates: a small row of raid debuffs from anyone above your own debuffs (same list as Raid Debuffs), or every debuff from everyone. Pick it under Other players' debuffs.",
                   "Nameplates: tanks see a yellow bar when they are losing a mob and a blue bar when another tank in the group holds it (group role Tank or raid main tank). Damage dealers and healers see a yellow bar when they are about to pull.",
                   "Nameplates: a thin white edge on the plate under your mouse, and a spark on the cast bars.",
@@ -547,6 +548,10 @@ if CysChangelog then
                   "Nameplates: all your own debuffs sit together in the big row. The small row above is only for other players' raid debuffs.",
                   "Nameplates: debuff stacks are gold on the corner of the icon, so they no longer cover the time.",
                   "Nameplates: the Execute mark is a thin line that no longer runs through the numbers.",
+                  "Battle Shout warning: a new, calmer look with the spell icon on a dark plate instead of big red letters.",
+                  "Combat text: each hit shows once. When Scrolling Combat Text already shows the hits above a frame, the number on that frame is left out (Frame Combat Text: Same hit scrolling).",
+                  "Target of target: sits at the top right of the target frame, and hides while you are alone without a pet, since an enemy's target is always you then. Both can be changed under Unit Frames.",
+                  "Group Threat list: hidden while you are alone (one-time change; you can tick it back on).",
                   "Battle Shout warning: sits higher on the screen, away from the nameplates (only if you never moved it).",
                   "Nameplates: the settings page is sorted into Threat, Debuffs, Casts, Target and mouse, Look and Extras, and every choice is now a dropdown.",
                   "Nameplates: the Warrior row (Sunder Armor, Thunder Clap, Demoralizing Shout from any Warrior) is now part of the raid debuff row, for every class.",

@@ -751,7 +751,7 @@ end
 -- tooltip - in and out of combat. Same system EllesmereUI uses. We build the look (dark edge, cropped icon, small
 -- stack text); the game decides which aura goes where.
 --   spec = { groups = { { key = "debuffs", filter = "HARMFUL", max = 16 }, ... },
---            (a group may add cand = candidate filters, sameLine = true to stay on the line before it)
+--            (a group may add cand = candidate filters, size = its own icon size, sameLine = true to stay on the line before it)
 --            size = 20, gap = 2, lineWidth = 180, anchor = "TOPLEFT", growH = "RIGHT", growV = "DOWN",
 --            noClicks = true (nameplates: clicks go through to the plate) }
 -- Returns the container, or nil where the system isn't there.
@@ -762,6 +762,27 @@ function Compat.HasAuraContainers()
     end
     return AnchorUtil ~= nil and AnchorUtil.FlowDirection ~= nil
         and C_AddOns ~= nil and C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer") and true or false
+end
+
+-- the time-left text turns orange for the last 5 seconds: the game samples this curve itself, so it works while locked
+local lowCurve
+local function LowTimeColor()
+    if lowCurve == nil then
+        lowCurve = false
+        local prop = Enum and Enum.DurationTextBindingProperty and Enum.DurationTextBindingProperty.RemainingDuration
+        if prop ~= nil and C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor then
+            local ok, c = pcall(C_CurveUtil.CreateColorCurve)
+            if ok and c then
+                if c.SetType and Enum.LuaCurveType then pcall(c.SetType, c, Enum.LuaCurveType.Step) end
+                local okP = pcall(function()
+                    c:AddPoint(0, CreateColor(1, 0.54, 0.17, 1))
+                    c:AddPoint(5, CreateColor(1, 1, 1, 1))
+                end)
+                if okP then lowCurve = { curve = c, property = prop } end
+            end
+        end
+    end
+    return lowCurve or nil
 end
 
 local function AuraCellInit(spec)
@@ -791,7 +812,11 @@ local function AuraCellInit(spec)
         top:EnableMouse(false)
         local count = top:CreateFontString(nil, "OVERLAY")
         count:SetFont(CysUICompat.Font(), CysUICompat.FontSize(math.max(8, math.floor(size * 0.45))), "OUTLINE")
-        if spec.cornerCount then -- small icons: stacks in gold on the top corner, so they never sit on the time
+        if spec.countInside then -- bigger icons: stacks in gold inside the top corner, the time along the bottom
+            count:SetFont(CysUICompat.Font(), CysUICompat.FontSize(math.max(8, math.floor(size * 0.38))), "OUTLINE")
+            count:SetPoint("TOPRIGHT", button, "TOPRIGHT", -1, -2)
+            count:SetTextColor(1, 0.82, 0)
+        elseif spec.cornerCount then -- small icons: stacks in gold on the top corner, so they never sit on the time
             count:SetPoint("CENTER", button, "TOPRIGHT", -2, -1)
             count:SetTextColor(1, 0.82, 0)
         else
@@ -815,6 +840,8 @@ local function AuraCellInit(spec)
             timerText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(math.max(8, math.floor(size * 0.4))), "OUTLINE")
             if spec.timerText == "below" then
                 timerText:SetPoint("TOP", button, "BOTTOM", 0, -1)
+            elseif spec.timerText == "bottom" then
+                timerText:SetPoint("BOTTOM", button, "BOTTOM", 0, 2)
             else
                 timerText:SetPoint("CENTER", button, "CENTER", 0, 0)
             end
@@ -847,7 +874,9 @@ local function AuraCellInit(spec)
             if timerText and cd.SetHideCountdownNumbers then cd:SetHideCountdownNumbers(true) end
         end
         if timerText and button.SetDurationText then
-            if not Try("timer text", button.SetDurationText, timerText, {}) then timerText:Hide() end
+            local low = spec.lowTime and LowTimeColor()
+            local colored = low and pcall(button.SetDurationText, button, timerText, { textColor = low })
+            if not colored and not Try("timer text", button.SetDurationText, timerText, {}) then timerText:Hide() end
         end
         if spec.cancel and button.SetCancelAuraButtons then Try("cancel", button.SetCancelAuraButtons, spec.cancel) end
         Try("stacks", button.SetApplicationCount, count, {})
@@ -880,12 +909,15 @@ function Compat.AuraContainer(parent, unit, spec)
     if spec.lineWidth then pcall(c.SetFlowLayoutMaximumLineSize, c, spec.lineWidth) end
     local init = AuraCellInit(spec)
     for i, g in ipairs(spec.groups or {}) do
+        -- a group can have its own icon size (g.size)
+        local gsize = g.size or size
+        local ginit = gsize == size and init or AuraCellInit(setmetatable({ size = gsize }, { __index = spec }))
         local okG, err = pcall(c.AddAuraGroup, c, g.key, g.filter, {
             maxFrameCount = g.max or 8,
             candidateFilters = g.cand, -- e.g. { includeSpellIDs = { [id] = true } } (only true entries)
             sortMethod = g.sortMethod, sortDirection = g.sortDirection,
-            initializeFrame = init,
-            layout = { elementWidth = size, elementHeight = size, elementSpacing = gap, lineSpacing = spec.lineGap or gap,
+            initializeFrame = ginit,
+            layout = { elementWidth = gsize, elementHeight = gsize, elementSpacing = gap, lineSpacing = spec.lineGap or gap,
                        groupLineSpacing = (spec.lineGap or gap) + 2, forceNewLine = i > 1 and not g.sameLine },
         })
         if not okG then Compat.errors[#Compat.errors + 1] = "Aura container group " .. g.key .. ": " .. tostring(err) end
