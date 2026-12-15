@@ -135,6 +135,16 @@ local MY_DEBUFFS = {
         { ids = { 772, 6546, 6547, 6548, 11572, 11573, 11574 } },        -- Rend
         { any = true, ids = { 1160, 6190, 11554, 11555, 11556 } },       -- Demoralizing Shout
     },
+    DRUID = {
+        { ids = { 1822, 1823, 1824, 9904 } },                            -- Rake
+        { ids = { 1079, 9492, 9493, 9752, 9894, 9896 } },                -- Rip
+        { ids = { 9007, 9824, 9826 } },                                  -- Pounce (its bleed)
+        { ids = { 1328617, 1328616, 414644, 1235826, 1235827 } },        -- Lacerate (bear, new on Forever)
+        { any = true, ids = { 770, 778, 9749, 9907, 16857, 17390, 17391, 17392 } }, -- Faerie Fire
+        { any = true, ids = { 99, 1735, 9490, 9747, 9898 } },            -- Demoralizing Roar
+        { ids = { 8921, 8924, 8925, 8926, 8927, 8928, 8929, 9833, 9834, 9835 } },   -- Moonfire
+        { ids = { 5570, 24974, 24975, 24976, 24977 } },                  -- Insect Swarm
+    },
 }
 
 function UF.DebuffsUnder()
@@ -292,21 +302,29 @@ local function UpdateAuras(f)
 end
 
 --------------------------------------------------------------------------------
--- Combo points (target)
+-- Combo points (target): small marks above the frame. The Resource Bar draws them bigger on its own edge, so these
+-- show only when that module is off or its setting says "small, above the target frame".
 --------------------------------------------------------------------------------
 local function ComboPoints()
-    if GetComboPoints then return GetComboPoints("player", "target") or 0 end
-    return UnitPower("player", 4) or 0
+    if GetComboPoints then return GetComboPoints("player", "target") end
+    return UnitPower("player", 4)
 end
 
 local function UpdateCombo(f)
     if not f.pips then return end
-    local n = UnitExists(f.unit) and ComboPoints() or 0
-    for i, pip in ipairs(f.pips) do
-        pip:SetShown(n > 0)
-        local on = i <= n
-        pip.tex:SetColorTexture(on and T.accent[1] or T.line[1], on and T.accent[2] or T.line[2], on and T.accent[3] or T.line[3], 1)
+    local here = not CUI.ComboOnTarget or CUI.ComboOnTarget()
+    local has = here and UnitExists(f.unit)
+    local n = 0
+    if has then n = ComboPoints() end
+    for _, pip in ipairs(f.pips) do
+        pip:SetShown(here)
+        pip:SetStatusBarColor(T.accent[1], T.accent[2], T.accent[3], 1)
+        pcall(pip.SetValue, pip, n) -- straight in: the game may lock the number
     end
+end
+function UF.RefreshCombo()
+    local f = UF.frames.target
+    if f then UpdateCombo(f) end
 end
 
 --------------------------------------------------------------------------------
@@ -834,13 +852,21 @@ local function CreateUnitFrame(def)
     if def.combo then
         f.pips = {}
         for i = 1, 5 do
-            local pip = CreateFrame("Frame", nil, f)
+            local pip = CreateFrame("StatusBar", nil, f) -- fills between i - 1 and i points; empty = nothing to see
             pip:SetSize(10, 6)
             pip:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -((5 - i) * 12), 3)
-            pip.tex = pip:CreateTexture(nil, "ARTWORK")
-            pip.tex:SetAllPoints()
+            pip:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+            pip:SetMinMaxValues(i - 1, i)
+            pip:SetValue(0)
             pip:Hide()
             f.pips[i] = pip
+        end
+        local _, class = UnitClass("player")
+        if class == "ROGUE" or class == "DRUID" then
+            local pev = CreateFrame("Frame")
+            pcall(pev.RegisterUnitEvent, pev, "UNIT_POWER_UPDATE", "player")
+            pcall(pev.RegisterEvent, pev, "COMBO_TARGET_CHANGED")
+            pev:SetScript("OnEvent", function() UpdateCombo(f) end)
         end
     end
 
@@ -861,7 +887,6 @@ local function CreateUnitFrame(def)
     end
     for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "RAID_TARGET_UPDATE" }) do pcall(f.RegisterEvent, f, ev) end
     if def.unit == "target" or def.unit == "targettarget" then pcall(f.RegisterEvent, f, "PLAYER_TARGET_CHANGED") end
-    if def.combo then pcall(f.RegisterEvent, f, "PLAYER_COMBO_POINTS") end
     if def.unit == "pet" then pcall(f.RegisterEvent, f, "UNIT_PET") end
     if def.unit == "focus" then pcall(f.RegisterEvent, f, "PLAYER_FOCUS_CHANGED") end
     if def.unit == "player" and def.power then

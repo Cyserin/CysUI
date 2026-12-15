@@ -527,6 +527,8 @@ if CysChangelog then
               added = {
                   "Raid Debuffs (new, Frames & Combat > Nameplates tab): the raid debuffs on your target from anyone in the group - Sunder Armor, Faerie Fire, the Warlock curses, Judgements, the spell vulnerabilities, Demoralizing Shout, Thunder Clap, Hunter's Mark and more - as spell icons with the target frame, with stacks and time left. An icon only shows while that debuff is up, and it keeps working in combat.",
                   "Target frame: debuffs now sit under the frame and its cast bar. Yours are big and always in the same order (Warrior: Sunder Armor, Thunder Clap, Rend, Demoralizing Shout), with stacks in gold and the time left, which turns orange for the last 5 seconds. Other players' debuffs sit small below them: all of them in a party, the raid debuffs in a raid. Size, what shows and the old spot above the frame are under Unit Frames.",
+                  "Combo points (Rogue, and Druid in Cat Form): five blocks on top of the Resource Bar, always exactly as wide as the bar. Red as you build, all green at five points. They show while you target an enemy. Put them above or under the bar, small above the target frame, or turn them off under Resource Bar.",
+                  "Target frame: Druids have their own debuff order now - Rake, Rip, Pounce, Lacerate, Faerie Fire, Demoralizing Roar, Moonfire, Insect Swarm - big, with the time left.",
                   "Nameplates: a small row of raid debuffs from anyone above your own debuffs (same list as Raid Debuffs), or every debuff from everyone. Pick it under Other players' debuffs.",
                   "Nameplates: tanks see a yellow bar when they are losing a mob and a blue bar when another tank in the group holds it (group role Tank or raid main tank). Damage dealers and healers see a yellow bar when they are about to pull.",
                   "Nameplates: a thin white edge on the plate under your mouse, and a spark on the cast bars.",
@@ -561,6 +563,7 @@ if CysChangelog then
                   "Damage Meter: during a fight, other players' spell breakdowns open in more cases.",
               },
               fixed = {
+                  "Combo points: the marks above the target frame now change as soon as your points do, also in combat.",
                   "Damage Meter: DPS and fight length are right again when the game's own fight clock has been running for hours. Mid-fight the DPS part is left out until the fight ends; before, it showed a long number like 0.31003967043027.",
                   "Bags: the close button on Cys's Bags works in combat.",
                   "Bags: the Disenchant button and DE mode now cast when you click.",

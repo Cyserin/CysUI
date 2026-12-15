@@ -7,6 +7,9 @@
 --
 -- The amounts go straight from the game into the bar and its text, so
 -- nothing here does math on a value the game may lock.
+--
+-- Rogues and Druids in Cat Form also get their combo points as five blocks on the bar's edge, always exactly as
+-- wide as the bar. They hang on this bar only: the cooldown bars are never moved or touched.
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
     key = "resource", name = "Cys's Resource Bar",
@@ -20,7 +23,8 @@ local Secret = CysUICompat.Secret
 
 CysUIDB.resource = CysUIDB.resource or {}
 local db = CysUIDB.resource
-local DEFAULTS = { width = 240, height = 16, text = "current", label = true, match = true, show = "always", fontSize = 12 }
+local DEFAULTS = { width = 240, height = 16, text = "current", label = true, match = true, show = "always", fontSize = 12,
+    combo = "above", comboHeight = 9 }
 for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
 
 local FLAT = "Interface\\Buttons\\WHITE8X8"
@@ -58,6 +62,118 @@ local function ApplyFont()
     label:SetTextColor(0.85, 0.85, 0.85)
 end
 
+--------------------------------------------------------------------------------
+-- Combo points (Rogue, Druid in Cat Form): five blocks on the bar's top or bottom edge
+--
+-- Each block is its own small status bar that fills between i - 1 and i points, so the game's number goes straight
+-- in: no reading or comparing it, which would fail when the game locks it in combat. A second, green bar on every
+-- block fills only at five.
+--------------------------------------------------------------------------------
+local COMBO_MAX, COMBO_GAP = 5, 1
+local COMBO_TYPE = Enum and Enum.PowerType and Enum.PowerType.ComboPoints or 4
+local _, playerClass = UnitClass("player")
+local usesCombo = playerClass == "ROGUE" or playerClass == "DRUID"
+local combo
+
+local function ComboFill(parent, lo, hi, r, g, b)
+    local s = CreateFrame("StatusBar", nil, parent)
+    s:SetPoint("TOPLEFT", 1, -1)
+    s:SetPoint("BOTTOMRIGHT", -1, 1)
+    s:SetStatusBarTexture(FLAT)
+    s:SetStatusBarColor(r, g, b)
+    s:SetMinMaxValues(lo, hi)
+    s:SetValue(lo)
+    return s
+end
+if usesCombo then
+    combo = CreateFrame("Frame", "CysComboPoints", holder)
+    combo:SetSize(db.width, db.comboHeight)
+    combo:Hide()
+    combo.blocks = {}
+    for i = 1, COMBO_MAX do
+        local b = CreateFrame("Frame", nil, combo)
+        local bg = b:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(T.bg[1], T.bg[2], T.bg[3], 0.9)
+        b.fill = ComboFill(b, i - 1, i, 1, 0.19, 0.19)
+        b.full = ComboFill(b, COMBO_MAX - 1, COMBO_MAX, 0.3, 0.8, 0.5)
+        b.full:SetFrameLevel(b.fill:GetFrameLevel() + 1)
+        local edge = CreateFrame("Frame", nil, b)
+        edge:SetAllPoints()
+        edge:SetFrameLevel(b.full:GetFrameLevel() + 1)
+        W.Border(edge, 1, T.border, "OVERLAY") -- follows the Border color setting
+        combo.blocks[i] = b
+    end
+end
+
+-- the small marks above the target frame (UnitFrames.lua) are used only when this says so
+function CUI.ComboOnTarget() return db.combo == "target" end
+
+-- a swing timer sitting on the bar's top edge: the blocks go above it
+local function SwingLift()
+    local swing = _G.CysSwingBar
+    if not swing then return 0 end
+    local ok, lift = pcall(function()
+        local hs, ss = holder:GetEffectiveScale(), swing:GetEffectiveScale()
+        local hl, hb, hw, hh = holder:GetRect()
+        local sl, sb, sw, sh = swing:GetRect()
+        hl, hb, hw, hh, sl, sb, sw, sh = hl * hs, hb * hs, hw * hs, hh * hs, sl * ss, sb * ss, sw * ss, sh * ss
+        local gap = sb - (hb + hh)
+        if sl < hl + hw and sl + sw > hl and gap > -3 * hs and gap < (db.comboHeight + 2) * hs then
+            return (sb + sh - hb - hh) / hs
+        end
+        return 0
+    end)
+    return ok and max(0, lift) or 0
+end
+
+-- five blocks on whole pixels: the widths differ by one at most and the last one always ends with the bar
+local function PlaceCombo(w)
+    if not combo then return end
+    w = w or holder:GetWidth()
+    if Secret(w) or type(w) ~= "number" or w < 20 then return end
+    combo:ClearAllPoints()
+    if db.combo == "under" then
+        combo:SetPoint("TOPLEFT", holder, "BOTTOMLEFT", 0, -1)
+    else
+        combo:SetPoint("BOTTOMLEFT", holder, "TOPLEFT", 0, 1 + SwingLift())
+    end
+    combo:SetSize(w, db.comboHeight)
+    local room = w - (COMBO_MAX - 1) * COMBO_GAP
+    for i, b in ipairs(combo.blocks) do
+        local left = floor(room * (i - 1) / COMBO_MAX + 0.5) + (i - 1) * COMBO_GAP
+        local right = i == COMBO_MAX and w or (floor(room * i / COMBO_MAX + 0.5) + (i - 1) * COMBO_GAP)
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", left, 0)
+        b:SetSize(right - left, db.comboHeight)
+    end
+end
+
+local function UpdateCombo()
+    if not combo then return end
+    local show = false
+    if db.combo == "above" or db.combo == "under" then
+        if CUI.layoutMode then
+            show = true
+        else
+            -- energy = a Rogue, or a Druid in Cat Form
+            local _, token = UnitPowerType("player")
+            show = token == "ENERGY" and CysUICompat.Flag(UnitExists("target"))
+                and CysUICompat.Flag(UnitCanAttack("player", "target"))
+        end
+    end
+    combo:SetShown(show)
+    if not show then return end
+    local n
+    if CUI.layoutMode then n = 3 -- a sample while placing the bar
+    elseif GetComboPoints then n = GetComboPoints("player", "target")
+    else n = UnitPower("player", COMBO_TYPE) end
+    for _, b in ipairs(combo.blocks) do
+        pcall(b.fill.SetValue, b.fill, n)
+        pcall(b.full.SetValue, b.full, n)
+    end
+end
+
 -- width: your own number, or the main cooldown bar's when that bar is on and Match is ticked
 local function WantedWidth()
     local main = db.match and _G.CysCooldownBar_main
@@ -75,6 +191,7 @@ local function ApplySize()
     if w == lastW and h == lastH then return end
     lastW, lastH = w, h
     holder:SetSize(w, h)
+    PlaceCombo(w)
     CUI:ApplyLayout(MOVER) -- the Layout mode box follows
 end
 
@@ -117,14 +234,22 @@ end
 local function Refresh()
     ApplyFont()
     ApplySize()
+    PlaceCombo()
     Update()
+    UpdateCombo()
     UpdateShown()
     -- the player frame hides its own power bar while this one is always shown (Unit Frames > Player power bar)
     local UF = CUI.UnitFrames
     if UF and UF.ApplyPlayerPower then pcall(UF.ApplyPlayerPower) end
 end
 CUI.ResourceRefresh = Refresh
-if type(CUI.SetLayoutMode) == "function" then hooksecurefunc(CUI, "SetLayoutMode", UpdateShown) end -- always visible while placing it
+if type(CUI.SetLayoutMode) == "function" then 
+    hooksecurefunc(CUI, "SetLayoutMode", function() -- always visible while placing it
+        UpdateShown()
+        PlaceCombo() -- the bar or the swing timer may have moved
+        UpdateCombo()
+    end)
+end
 
 local ev = CreateFrame("Frame")
 pcall(ev.RegisterUnitEvent, ev, "UNIT_POWER_FREQUENT", "player")
@@ -135,7 +260,14 @@ ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 pcall(ev.RegisterEvent, ev, "UPDATE_SHAPESHIFT_FORM")
+if combo then
+    -- the points belong to the target, so they follow target changes too
+    for _, e in ipairs({ "PLAYER_TARGET_CHANGED", "COMBO_TARGET_CHANGED" }) do pcall(ev.RegisterEvent, ev, e) end
+    pcall(ev.RegisterUnitEvent, ev, "UNIT_FACTION", "target")
+end
 ev:SetScript("OnEvent", function(_, event)
+    UpdateCombo()
+    if event == "PLAYER_TARGET_CHANGED" or event == "COMBO_TARGET_CHANGED" or event == "UNIT_FACTION" then return end
     if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
         UpdateShown()
     elseif event == "PLAYER_ENTERING_WORLD" then
@@ -157,6 +289,13 @@ local function HookMain()
 end
 C_Timer.After(2, HookMain)
 C_Timer.After(6, HookMain)
+if combo then
+    C_Timer.After(2, function()
+        local swing = _G.CysSwingBar
+        if swing then swing:HookScript("OnSizeChanged", function() C_Timer.After(0, function() PlaceCombo() end) end) end
+        PlaceCombo()
+    end)
+end
 
 Refresh()
 
@@ -205,9 +344,27 @@ CUI:RegisterPage("Resource Bar", function(page)
         function() return db.show end, function(v) db.show = v; Refresh() end):SetPoint("TOPLEFT", 120, y)
     y = y - 36
 
+    W.Header(page, "Combo points (Rogue, Druid in Cat Form)", width):SetPoint("TOPLEFT", 0, y)
+    y = y - 32
+    local lab3 = W.Text(page, 12, T.accent)
+    lab3:SetPoint("TOPLEFT", 4, y - 4)
+    lab3:SetText("Show them")
+    W.Dropdown(page, 230, { { "above", "above this bar" }, { "under", "under this bar" },
+        { "target", "small, above the target frame" }, { "off", "off" } },
+        function() return db.combo end, function(v)
+            db.combo = v
+            Refresh()
+            local UF = CUI.UnitFrames
+            if UF and UF.RefreshCombo then pcall(UF.RefreshCombo) end
+        end):SetPoint("TOPLEFT", 120, y)
+    y = y - 30
+    Step("Block height", "comboHeight", 5, 24, 1, " px")
+    y = y - 8
+
     W.Notes(page, 4, y, width, "", {
         { "Width", "your own Width is used when Match is off, or when Cys's own cooldown bars are not switched on." },
         { "Every class", "the bar shows what your character is spending right now and changes color with it - a Druid's bar follows the form." },
+        { "Combo points", "five blocks as wide as the bar: red as you build, all green at five. They show in Cat Form (always for a Rogue) while you target an enemy, and stay clear of a swing timer on top of the bar." },
         { "Layout mode", "drag Resource Bar; the size setting on its box there scales the whole bar." },
     })
     page.contentHeight = -y + 110
