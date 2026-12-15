@@ -24,7 +24,7 @@ local Secret = CysUICompat.Secret
 CysUIDB.resource = CysUIDB.resource or {}
 local db = CysUIDB.resource
 local DEFAULTS = { width = 240, height = 16, text = "current", label = true, match = true, show = "always", fontSize = 12,
-    combo = "above", comboHeight = 9 }
+    combo = "above", comboHeight = 9, comboWhen = "always" }
 for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
 
 local FLAT = "Interface\\Buttons\\WHITE8X8"
@@ -151,21 +151,22 @@ end
 
 local function UpdateCombo()
     if not combo then return end
-    local show = false
+    local show, enemy = false, false
     if db.combo == "above" or db.combo == "under" then
         if CUI.layoutMode then
             show = true
         else
             -- energy = a Rogue, or a Druid in Cat Form
             local _, token = UnitPowerType("player")
-            show = token == "ENERGY" and CysUICompat.Flag(UnitExists("target"))
-                and CysUICompat.Flag(UnitCanAttack("player", "target"))
+            enemy = CysUICompat.Flag(UnitExists("target")) and CysUICompat.Flag(UnitCanAttack("player", "target"))
+            show = token == "ENERGY" and (enemy or db.comboWhen ~= "target")
         end
     end
     combo:SetShown(show)
     if not show then return end
     local n
     if CUI.layoutMode then n = 3 -- a sample while placing the bar
+    elseif not enemy then n = 0 -- the points sit on the enemy: none without one
     elseif GetComboPoints then n = GetComboPoints("player", "target")
     else n = UnitPower("player", COMBO_TYPE) end
     for _, b in ipairs(combo.blocks) do
@@ -358,13 +359,19 @@ CUI:RegisterPage("Resource Bar", function(page)
             if UF and UF.RefreshCombo then pcall(UF.RefreshCombo) end
         end):SetPoint("TOPLEFT", 120, y)
     y = y - 30
+    local lab4 = W.Text(page, 12, T.accent)
+    lab4:SetPoint("TOPLEFT", 4, y - 4)
+    lab4:SetText("When")
+    W.Dropdown(page, 230, { { "always", "always in Cat Form / as a Rogue" }, { "target", "only with an enemy targeted" } },
+        function() return db.comboWhen end, function(v) db.comboWhen = v; Refresh() end):SetPoint("TOPLEFT", 120, y)
+    y = y - 30
     Step("Block height", "comboHeight", 5, 24, 1, " px")
     y = y - 8
 
     W.Notes(page, 4, y, width, "", {
         { "Width", "your own Width is used when Match is off, or when Cys's own cooldown bars are not switched on." },
         { "Every class", "the bar shows what your character is spending right now and changes color with it - a Druid's bar follows the form." },
-        { "Combo points", "five blocks as wide as the bar: red as you build, all green at five. They show in Cat Form (always for a Rogue) while you target an enemy, and stay clear of a swing timer on top of the bar." },
+        { "Combo points", "five blocks as wide as the bar: red as you build, all green at five. The game keeps your points on the enemy, so the blocks are empty without a target. They stay clear of a swing timer on top of the bar." },
         { "Layout mode", "drag Resource Bar; the size setting on its box there scales the whole bar." },
     })
     page.contentHeight = -y + 110
