@@ -31,7 +31,9 @@ local db = CysUIDB.meter
 local DEFAULTS = { rowH = 18, fontSize = 11, show = "always", hideGame = true, classColors = true, rank = true, rate = 0.5,
     icons = true, pinMe = true, hover = true, more = false, autoCurrent = true,
     hideParty = false, hideRaid = false, hidePvP = false, hideWorld = false, greyOOC = false, timer = false,
-    fit = false, growUp = false, quietHead = true, footer = true }
+    fit = false, growUp = false, quietHead = true, footer = true,
+    texture = "shade", smooth = true, iconKind = "class", numbers = "short", second = true, pct = true, -- look of the rows
+    reportN = 5, newInstance = "never", wipeDeaths = false, bossLine = true, histKeep = 25, timeline = true, reportClose = true }
 for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
 -- back to full-size windows: switch off the shrink-to-rows / grow-up look once (both stay in settings)
 if not db.fullWinV1 then db.fit, db.growUp, db.fullWinV1 = false, false, true end
@@ -63,7 +65,7 @@ for _, m in ipairs({
     { key = "absorbs",    label = "Absorbs",            type = DT.Absorbs,          group = "Healing" },
     { key = "interrupts", label = "Interrupts",         type = DT.Interrupts,       group = "Utility" },
     { key = "dispels",    label = "Dispels",            type = DT.Dispels,          group = "Utility" },
-    { key = "deaths",     label = "Deaths",             type = DT.Deaths,           group = "Utility", tag = "new" },
+    { key = "deaths",     label = "Deaths",             type = DT.Deaths,           group = "Utility" },
 }) do
     if m.type ~= nil then MODES[#MODES + 1] = m end
 end
@@ -145,13 +147,107 @@ local function Short(v)
     return v, "%d"
 end
 
+-- Bars: the texture picked in the settings (or any bar texture other addons share), an optional soft shade over the
+-- fill, and the game's own easing so bars glide to their new length (it works on locked values too).
+local TEXTURES = {
+    { "shade", "Soft shade" }, { "flat", "Flat" },
+    { "Interface\\TargetingFrame\\UI-StatusBar", "Blizzard" },
+    { "Interface\\RaidFrame\\Raid-Bar-Hp-Fill", "Blizzard raid" },
+    { "Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar", "Blizzard skills" },
+}
+local function BarTexture()
+    local t = db.texture
+    if t == "shade" or t == "flat" or type(t) ~= "string" then return FLAT end
+    if t:sub(1, 4) == "lsm:" then
+        local LSM = LibStub and LibStub("LibSharedMedia-3.0", true)
+        return LSM and LSM:Fetch("statusbar", t:sub(5), true) or FLAT
+    end
+    return t
+end
+local function TextureOptions()
+    local out = {}
+    for _, t in ipairs(TEXTURES) do out[#out + 1] = t end
+    local LSM = LibStub and LibStub("LibSharedMedia-3.0", true)
+    for _, name in ipairs(LSM and LSM:List("statusbar") or {}) do if #out < 26 then out[#out + 1] = { "lsm:" .. name, name } end end
+    return out
+end
+local function StyleBar(bar)
+    bar:SetStatusBarTexture(BarTexture())
+    if not bar.shade and bar.CreateTexture and CreateColor then
+        local s = bar:CreateTexture(nil, "ARTWORK", nil, 2)
+        bar.shade = s
+        s:SetTexture(FLAT)
+        if not (s.SetGradient and pcall(s.SetGradient, s, "VERTICAL", CreateColor(0, 0, 0, 0.30), CreateColor(1, 1, 1, 0.10))) then s:SetAlpha(0) end
+    end
+    if bar.shade then
+        bar.shade:ClearAllPoints()
+        bar.shade:SetAllPoints(bar:GetStatusBarTexture())
+        bar.shade:SetShown(db.texture == "shade")
+    end
+end
+local EASE = Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.ExponentialEaseOut
+local function Fill(bar, v)
+    if EASE and db.smooth then return pcall(bar.SetValue, bar, v, EASE) end
+    return pcall(bar.SetValue, bar, v)
+end
+-- a number on a window row: shortened (12.3K) or in full (12,345). Locked ones in full are written by the game.
+local function Num(v)
+    if db.numbers ~= "full" then return Short(v) end
+    if type(v) == "number" and not Secret(v) then
+        local s = string.format("%d", v + 0.5)
+        while true do
+            local n
+            s, n = s:gsub("^(-?%d+)(%d%d%d)", "%1,%2")
+            if n == 0 then break end
+        end
+        return s, "%s"
+    end
+    return v, "%d"
+end
+
+-- Who a row belongs to, for asking the game for one player's spells. Usually the row says so itself. Where the game
+-- locks that during a fight, the group's own ids are still open: matched by name, or by class when only one player
+-- in the group has that class.
+local groupIds
+local function GroupIds()
+    if groupIds then return groupIds end
+    groupIds = { name = {}, class = {}, n = {} }
+    local function Add(unit)
+        local okG, g = pcall(UnitGUID, unit)
+        if not (okG and type(g) == "string" and not Secret(g)) then return end
+        local okN, name = pcall(GetUnitName or UnitName, unit)
+        if okN and type(name) == "string" and not Secret(name) then groupIds.name[name] = g end
+        local okC, _, class = pcall(UnitClass, unit)
+        if okC and type(class) == "string" and not Secret(class) then
+            groupIds.n[class] = (groupIds.n[class] or 0) + 1
+            groupIds.class[class] = g
+        end
+    end
+    if IsInRaid and IsInRaid() then for i = 1, 40 do if UnitExists("raid" .. i) then Add("raid" .. i) end end
+    else Add("player"); for i = 1, 4 do if UnitExists("party" .. i) then Add("party" .. i) end end end
+    return groupIds
+end
+local function WhoIs(src)
+    local g = src.sourceGUID
+    if g ~= nil and not Secret(g) then return g end
+    if src.isLocalPlayer == true then
+        local ok, mine = pcall(UnitGUID, "player")
+        if ok and mine then return mine end
+    end
+    local ids = GroupIds()
+    if type(src.name) == "string" and not Secret(src.name) and ids.name[src.name] then return ids.name[src.name] end
+    local class = src.classFilename
+    if type(class) == "string" and not Secret(class) and ids.n[class] == 1 then return ids.class[class] end
+    return g
+end
+
 local function SessionKind(win) return win.cfg.segment == "overall" and ST.Overall or ST.Current end
 local function SessionSource(win, src)
     local mode = Mode(win)
     if win.segmentID and C_DamageMeter.GetCombatSessionSourceFromID then
-        return pcall(C_DamageMeter.GetCombatSessionSourceFromID, win.segmentID, mode.type, src.sourceGUID, src.sourceCreatureID)
+        return pcall(C_DamageMeter.GetCombatSessionSourceFromID, win.segmentID, mode.type, WhoIs(src), src.sourceCreatureID)
     end
-    return pcall(C_DamageMeter.GetCombatSessionSourceFromType, SessionKind(win), mode.type, src.sourceGUID, src.sourceCreatureID)
+    return pcall(C_DamageMeter.GetCombatSessionSourceFromType, SessionKind(win), mode.type, WhoIs(src), src.sourceCreatureID)
 end
 local function Fetch(win)
     local mode = Mode(win)
@@ -344,10 +440,11 @@ local function Recap(src)
     local ok, events = pcall(C_DeathRecap.GetRecapEvents, id)
     if not ok or type(events) ~= "table" then return nil end
     local list = {}
-    for _, e in ipairs(events) do if type(e) == "table" then list[#list + 1] = e end end
+    local at = {} -- the game lists the newest hit first: hits in the same instant keep that order
+    for i, e in ipairs(events) do if type(e) == "table" then list[#list + 1] = e; at[e] = i end end
     if #list == 0 then return nil end
     local function TS(e) return Plain(e.timestamp) and e.timestamp or 0 end
-    table.sort(list, function(a, b) return TS(a) < TS(b) end)
+    table.sort(list, function(a, b) if TS(a) ~= TS(b) then return TS(a) < TS(b) end return at[a] > at[b] end)
     local okM, maxHP = false, nil
     if C_DeathRecap.GetRecapMaxHealth then okM, maxHP = pcall(C_DeathRecap.GetRecapMaxHealth, id) end
     if not (okM and Plain(maxHP) and maxHP > 0) then -- not handed out: the highest health seen in the recap
@@ -687,6 +784,8 @@ function ShowBreakdown(row)
         for _, e in ipairs(entries) do if e.pet and Plain(maxAmount) and e.sum > maxAmount then maxAmount = e.sum end end
     end
     local limit = shift and 40 or (db.more and 15 or 8)
+    -- your own row: how often you cast each spell (counted by us; the game doesn't hand out anyone else's)
+    local casts = src.isLocalPlayer == true and CUI.MeterReport and CUI.MeterReport.CastsFor(win.segmentID, win.cfg.segment == "overall") or nil
 
     local y, nr, nh = -50, 0, 0
     local function Head(text, a, p, c)
@@ -736,7 +835,9 @@ function ShowBreakdown(row)
             if not indent and type(pet) == "string" and Secret(pet) then -- a pet spell we couldn't group (locked name)
                 named = pcall(r.name.SetFormattedText, r.name, "%s |cFF999999(%s)|r", name, pet)
             else
-                named = pcall(r.name.SetText, r.name, name)
+                local n = casts and not indent and Plain(sp.spellID) and casts[sp.spellID]
+                if n then named = pcall(r.name.SetFormattedText, r.name, "%s  |cFF999999x%d|r", name, n)
+                else named = pcall(r.name.SetText, r.name, name) end
             end
         end
         if not named and not pcall(r.name.SetText, r.name, pet) then r.name:SetText("?") end
@@ -932,6 +1033,7 @@ function ShowBreakdown(row)
     else
         hint = "|cFFD8D8D8Click|r: pin   |cFFD8D8D8Shift|r: " .. shiftHint
     end
+    hint = hint .. "   |cFFD8D8D8Right-click|r: full report"
     bd.hint:ClearAllPoints()
     bd.hint:SetPoint("TOPLEFT", 8, y - 6)
     bd.hint:SetPoint("RIGHT", -8, 0)
@@ -1024,7 +1126,7 @@ local function Row(win, i)
     r.icon:SetPoint("TOPLEFT", 0, 0)
     r.icon:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES")
     r.bar = CreateFrame("StatusBar", nil, r)
-    r.bar:SetStatusBarTexture(FLAT)
+    StyleBar(r.bar)
     local back = r.bar:CreateTexture(nil, "BACKGROUND")
     back:SetAllPoints()
     back:SetColorTexture(0.16, 0.16, 0.16, 0.6)
@@ -1092,7 +1194,17 @@ local function Row(win, i)
         HideBreakdown()
     end)
     -- click a row: its breakdown stays open (and keeps following the fight) until you click the row again
-    r:SetScript("OnMouseUp", function(self)
+    -- right-click: the full report on that player (after the fight)
+    r:SetScript("OnMouseUp", function(self, button)
+        if button == "RightButton" then
+            if CUI.MeterReport and self.src then
+                local key = Mode(self.win).key
+                local src = self.src
+                HideBreakdown(true)
+                CUI.MeterReport.OpenFrom(self.win, key, src)
+            end
+            return
+        end
         if bd and bd.locked == self then
             HideBreakdown(true)
             if self:IsMouseOver() then self.outline:Show() end
@@ -1200,6 +1312,7 @@ local function Layout(win)
         r:SetPoint("TOPLEFT", win.back, "TOPLEFT", 1, y) -- rows ride with the window's look (grow up / down)
         r:SetPoint("TOPRIGHT", win.back, "TOPRIGHT", -1, y)
         r:SetHeight(db.rowH)
+        StyleBar(r.bar)
         r.icon:SetSize(db.rowH, db.rowH)
         r.icon:SetShown(db.icons)
         r.bar:ClearAllPoints()
@@ -1271,10 +1384,10 @@ local function PaintFoot(win, mode, session, sources, n)
     local per = session.amountPerSecond
     local secs = session.durationSeconds
     if type(per) ~= "number" and Plain(total) and Plain(secs) and secs > 0 then per = total / secs end
-    local t, fT = Short(total)
+    local t, fT = Num(total)
     local ok
     if mode.per and type(per) == "number" then
-        local p, fP = Short(per)
+        local p, fP = Num(per)
         if mode.first then
             ok = pcall(win.footR.SetFormattedText, win.footR, fP .. " |cFFD8D8D8(" .. fT .. ")|r", p, t)
         else
@@ -1291,7 +1404,12 @@ local function StyleRow(r, src)
     local class = src.classFilename
     local plainClass = type(class) == "string" and not Secret(class) and class or nil
     local coords = db.icons and plainClass and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[plainClass]
-    if coords then
+    if db.icons and db.iconKind == "spec" and type(src.specIconID) == "number" and not (Plain(src.specIconID) and src.specIconID == 0)
+        and pcall(r.icon.SetTexture, r.icon, src.specIconID) then -- locked or not, a texture can show it
+        r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        r.icon:SetAlpha(1)
+    elseif coords then
+        r.icon:SetTexture(CLASS_SHEET)
         r.icon:SetTexCoord(coords[1] + 0.01, coords[2] - 0.01, coords[3] + 0.01, coords[4] - 0.01)
         r.icon:SetAlpha(1)
     else
@@ -1379,22 +1497,27 @@ function Paint(win)
             StyleRow(r, src)
             -- straight from the game into the bar: locked or not, the bar can show it
             if not pcall(r.bar.SetMinMaxValues, r.bar, 0, session.maxAmount) then r.bar:SetMinMaxValues(0, 1) end
-            if not pcall(r.bar.SetValue, r.bar, src.totalAmount) then r.bar:SetValue(0) end
+            if not Fill(r.bar, src.totalAmount) then r.bar:SetValue(0) end
             NameRow(r, src, index)
-            local total, fT = Short(src.totalAmount)
+            local total, fT = Num(src.totalAmount)
             local okV
             if mode.key == "deaths" then -- when they died, not a 0
                 okV = true
                 r.value:SetText(Clock(src.deathTimeSeconds) or "")
-            elseif mode.per then
-                local per, fP = Short(src.amountPerSecond)
-                if mode.first then -- DPS / HPS: the per-second figure leads
-                    okV = pcall(r.value.SetFormattedText, r.value, fP .. " |cFFD8D8D8(" .. fT .. ")|r", per, total)
-                else
-                    okV = pcall(r.value.SetFormattedText, r.value, fT .. " |cFFD8D8D8(" .. fP .. ")|r", total, per)
-                end
             else
-                okV = pcall(r.value.SetFormattedText, r.value, fT, total)
+                -- share of the group: only once the numbers are unlocked (an addon can't divide locked ones)
+                local pct = ""
+                if db.pct and Plain(src.totalAmount) and Plain(session.totalAmount) and session.totalAmount > 0 then
+                    pct = string.format("  |cFFF0D48A%.1f%%%%|r", src.totalAmount / session.totalAmount * 100)
+                end
+                if mode.per then
+                    local per, fP = Num(src.amountPerSecond)
+                    if mode.first then total, per, fT, fP = per, total, fP, fT end -- DPS / HPS: the per-second figure leads
+                    if db.second then okV = pcall(r.value.SetFormattedText, r.value, fT .. " |cFFD8D8D8(" .. fP .. ")|r" .. pct, total, per)
+                    else okV = pcall(r.value.SetFormattedText, r.value, fT .. pct, total) end
+                else
+                    okV = pcall(r.value.SetFormattedText, r.value, fT .. pct, total)
+                end
             end
             if not okV then r.value:SetText("") end
             r.mark:SetShown(src.isLocalPlayer == true)
@@ -1438,9 +1561,9 @@ local function SrcKey(src)
 end
 local function SourceFor(win, dtType, src)
     if win.segmentID and C_DamageMeter.GetCombatSessionSourceFromID then
-        return pcall(C_DamageMeter.GetCombatSessionSourceFromID, win.segmentID, dtType, src.sourceGUID, src.sourceCreatureID)
+        return pcall(C_DamageMeter.GetCombatSessionSourceFromID, win.segmentID, dtType, WhoIs(src), src.sourceCreatureID)
     end
-    return pcall(C_DamageMeter.GetCombatSessionSourceFromType, SessionKind(win), dtType, src.sourceGUID, src.sourceCreatureID)
+    return pcall(C_DamageMeter.GetCombatSessionSourceFromType, SessionKind(win), dtType, WhoIs(src), src.sourceCreatureID)
 end
 local MUTED = { 0.54, 0.5, 0.44 }
 function PaintAio(win)
@@ -1528,7 +1651,7 @@ function PaintAio(win)
             r.src, r.rank = any, index
             StyleRow(r, any)
             if e.p and session and pcall(r.bar.SetMinMaxValues, r.bar, 0, session.maxAmount) then
-                if not pcall(r.bar.SetValue, r.bar, e.p.totalAmount) then r.bar:SetValue(0) end
+                if not Fill(r.bar, e.p.totalAmount) then r.bar:SetValue(0) end
             else
                 r.bar:SetMinMaxValues(0, 1)
                 r.bar:SetValue(0)
@@ -1663,7 +1786,8 @@ function CreateWindow(cfg)
     local win = { cfg = cfg, rows = {}, offset = 0, count = 0, mover = first and "meter" or ("meter_" .. cfg.id) }
     local holder = CreateFrame("Frame", first and "CysMeterFrame" or ("CysMeterFrame" .. cfg.id), UIParent)
     win.holder = holder
-    local y = 180 + (index - 1) * 150
+    local y = 180 -- a window that was never moved sits above the ones before it
+    for _, w in ipairs(wins) do y = y + WinH(w.cfg.rows, w) + 8 end
     holder:SetSize(cfg.width, WinH(cfg.rows, win))
     holder:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -30, y)
     -- above the game's own bottom-right pieces (its bag bar keeps taking the mouse even while it is faded out),
@@ -1908,7 +2032,10 @@ function CreateWindow(cfg)
     win.empty:SetHeight(db.rowH)
     win.empty:SetWordWrap(true)
 
-    head:SetScript("OnClick", function() OpenMenu(win, "show") end)
+    head:SetScript("OnClick", function(_, button) -- left: what to show, right: the fight report
+        if button == "RightButton" and CUI.MeterReport then CloseMenu(); CUI.MeterReport.OpenFrom(win, Mode(win).key) return end
+        OpenMenu(win, "show")
+    end)
     head:SetScript("OnEnter", function() win.title:SetTextColor(1, 1, 1) end)
     head:SetScript("OnLeave", function() win.title:SetTextColor(T.accent[1], T.accent[2], T.accent[3]) end)
     holder:EnableMouseWheel(true)
@@ -2051,7 +2178,7 @@ local function MenuSize(i)
     return s
 end
 -- Report the top of a window to chat (out of combat only: in a fight the numbers are locked and can't be sent)
-local function Report(win, channel, count)
+local function Report(win, channel, count, target)
     if InCombatLockdown() or UnitAffectingCombat("player") then
         CUI:Print("The meter can be reported once the fight is over (the game locks the numbers during it).")
         return
@@ -2072,10 +2199,13 @@ local function Report(win, channel, count)
             if mode.per and per then
                 if mode.first then value = Short(per) .. " (" .. value .. ")" else value = value .. " (" .. Short(per) .. "/s)" end
             end
+            if Plain(session.totalAmount) and session.totalAmount > 0 then value = value .. string.format("  %.1f%%", total / session.totalAmount * 100) end
+            if mode.key == "deaths" then value = Clock(s.deathTimeSeconds) or "" end
             lines[#lines + 1] = string.format("%d. %s  %s", i, name, value)
         end
     end
     if #lines == 1 then CUI:Print("Nothing to report yet.") return end
+    if CUI.MeterReport then CUI.MeterReport.Send(lines, channel, target) return end
     for _, line in ipairs(lines) do
         if channel then pcall(SendChatMessage, line, channel) else CUI:Print(line) end
     end
@@ -2230,7 +2360,7 @@ function OpenMenu(win, which, keep)
         end
         if #COLS > 1 then
             Heading("Window style", true)
-            Item("Overview (all-in-one)", cfg.mode == "aio", Show(function() SetMode(win, "aio") end), { tag = "new" })
+            Item("Overview (all-in-one)", cfg.mode == "aio", Show(function() SetMode(win, "aio") end))
         end
     elseif which == "fight" then
         -- current and overall with their length, then earlier fights newest first (bosses tagged)
@@ -2256,7 +2386,12 @@ function OpenMenu(win, which, keep)
                 end
             end
         end
+        if CUI.MeterReport then
+            Heading("Saved", true)
+            Item("Boss tries", false, function() CUI.MeterReport.Open(nil, nil, nil, "bosses") end, { right = tostring(#(CysUICharDB.meterFights or {})), tag = "new" })
+        end
     else
+        if CUI.MeterReport then Item("Fight report", false, function() CUI.MeterReport.OpenFrom(win, Mode(win).key) end, { tag = "new" }) end
         Heading("This window")
         Size("Rows", "rows", 2, 25, 1)
         Size("Width", "width", 120, 500, 10)
@@ -2284,12 +2419,11 @@ function OpenMenu(win, which, keep)
                 end, { keep = true })
             end
         end
-        Heading("Report the top 5 to", true)
-        if IsInRaid and IsInRaid() then Item("Raid", false, function() Report(win, "RAID", 5) end)
-        elseif IsInGroup and IsInGroup() then Item("Party", false, function() Report(win, "PARTY", 5) end) end
-        if IsInGuild and IsInGuild() then Item("Guild", false, function() Report(win, "GUILD", 5) end) end
-        Item("Say", false, function() Report(win, "SAY", 5) end)
-        Item("Just me", false, function() Report(win, nil, 5) end)
+        local count = db.reportN or 5
+        Heading("Report the top " .. count .. " to", true)
+        for _, c in ipairs(CUI.MeterReport and CUI.MeterReport.Channels() or { { "SAY", "Say" }, { "ME", "Just me" } }) do
+            Item(c[2], false, function() Report(win, c[1] ~= "ME" and c[1] or nil, count, c[3]) end)
+        end
         Item("More settings", false, function() CUI:OpenConfig("Damage Meter") end)
     end
     menu:SetSize(mw, -y + 4)
@@ -2322,7 +2456,54 @@ end
 CUI.MeterRefresh = Refresh
 if type(CUI.SetLayoutMode) == "function" then hooksecurefunc(CUI, "SetLayoutMode", UpdateShown) end
 
-for _, cfg in ipairs(db.windows) do CreateWindow(cfg) end
+for _, cfg in ipairs(db.windows) do
+    if cfg.wipeFrom then if cfg.mode == "deaths" then cfg.mode = cfg.wipeFrom end cfg.wipeFrom = nil end
+    CreateWindow(cfg)
+end
+
+--------------------------------------------------------------------------------
+-- The fight report (CysMeterReport.lua) and what it needs from here
+--------------------------------------------------------------------------------
+local wipeWin -- the window switched to Deaths after a wipe, and what it showed before
+if CUI.MeterReportBody then
+    CUI.MeterReportBody({ db = db, DT = DT, ST = ST, Short = Short, Plain = Plain, PlainText = PlainText, IsTrue = IsTrue, Length = Length,
+        NameKey = NameKey, Casters = Casters, Recap = Recap, RecapSpell = RecapSpell, BarTexture = BarTexture, CLASS_SHEET = CLASS_SHEET, SKULL = SKULL,
+        OnWipe = function()
+            local win = wins[1]
+            if not (db.wipeDeaths and win and ModeByKey("deaths")) or win.cfg.mode == "deaths" then return end
+            wipeWin = { win = win, mode = win.cfg.mode }
+            win.cfg.wipeFrom = win.cfg.mode -- (in case you log out before the next pull)
+            SetMode(win, "deaths")
+            win.offset = 0
+            Layout(win); Paint(win)
+        end })
+end
+local function BackFromWipe() -- the next pull: the window shows what it did before
+    local w = wipeWin
+    wipeWin = nil
+    if w then w.win.cfg.wipeFrom = nil end
+    if w and w.win.cfg.mode == "deaths" then SetMode(w.win, w.mode); w.win.offset = 0; Layout(w.win) end
+end
+
+-- a new dungeon or raid: start with clean numbers (never / ask / always)
+StaticPopupDialogs["CYSUI_METER_RESET"] = {
+    text = "New instance. Reset the damage meter?",
+    button1 = "Reset", button2 = "Keep",
+    OnAccept = function() ResetAll() end,
+    timeout = 30, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+local function InstanceCheck()
+    local inInstance, kind = IsInInstance()
+    if not inInstance or (kind ~= "party" and kind ~= "raid") then return end
+    local ok, _, _, _, _, _, _, _, id = pcall(GetInstanceInfo)
+    if not (ok and Plain(id)) then return end
+    if CysUICharDB.meterInstance == id then return end -- a reload or a corpse run
+    local first = CysUICharDB.meterInstance == nil
+    CysUICharDB.meterInstance = id
+    if InCombatLockdown() then return end
+    if db.newInstance == "always" then ResetAll(); CUI:Print("Damage Meter: reset for the new instance.")
+    elseif db.newInstance == "ask" and not first then StaticPopup_Show("CYSUI_METER_RESET") end
+end
 
 --------------------------------------------------------------------------------
 -- Combat timer: a small clock of the fight that shows only while it runs (and fades a few seconds after)
@@ -2377,6 +2558,7 @@ local function KeyButton(name, fn)
 end
 KeyButton("CysMeterToggleButton", function() keyHidden = not keyHidden; UpdateShown() end)
 KeyButton("CysMeterResetButton", function() ResetAll() end)
+KeyButton("CysMeterReportButton", function() if CUI.MeterReport then CUI.MeterReport.Toggle() end end)
 local keysPending = false
 local function ApplyKeys()
     if InCombatLockdown() then keysPending = true return end
@@ -2384,6 +2566,7 @@ local function ApplyKeys()
     ClearOverrideBindings(keyOwner)
     if db.keyToggle and db.keyToggle ~= "" then SetOverrideBindingClick(keyOwner, true, db.keyToggle, "CysMeterToggleButton") end
     if db.keyReset and db.keyReset ~= "" then SetOverrideBindingClick(keyOwner, true, db.keyReset, "CysMeterResetButton") end
+    if db.keyReport and db.keyReport ~= "" then SetOverrideBindingClick(keyOwner, true, db.keyReport, "CysMeterReportButton") end
 end
 ApplyKeys()
 
@@ -2402,7 +2585,9 @@ ev:SetScript("OnEvent", function(_, event, ...)
         for _, win in ipairs(wins) do win.segmentID = nil; win.offset = 0 end
     elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" or event == "GROUP_ROSTER_UPDATE"
         or event == "ZONE_CHANGED_NEW_AREA" then
+        if event == "GROUP_ROSTER_UPDATE" then groupIds = nil end
         if event == "PLAYER_REGEN_DISABLED" then
+            if wipeWin then BackFromWipe() end
             fightStart, fightEnd = GetTime(), nil
         elseif event == "PLAYER_REGEN_ENABLED" then
             if fightStart then fightEnd = GetTime(); TimerText(fightEnd - fightStart) end
@@ -2416,7 +2601,8 @@ ev:SetScript("OnEvent", function(_, event, ...)
         UpdateShown()
         if event == "PLAYER_REGEN_ENABLED" then QuietGame() end
     elseif event == "PLAYER_ENTERING_WORLD" then
-        C_Timer.After(2, function() QuietGame(); Refresh() end)
+        groupIds = nil
+        C_Timer.After(2, function() QuietGame(); Refresh(); InstanceCheck() end)
     end
     Queue()
 end)
@@ -2445,6 +2631,11 @@ CUI:RegisterPage("Damage Meter", function(page)
     local add = W.Button(page, 130, 24, "New window", true)
     add:SetPoint("TOPLEFT", 4, y)
     add:SetScript("OnClick", function() NewWindow(wins[1]) end)
+    if CUI.MeterReport then
+        local rep = W.Button(page, 130, 24, "Open fight report")
+        rep:SetPoint("LEFT", add, "RIGHT", 8, 0)
+        rep:SetScript("OnClick", function() CUI.MeterReport.Toggle() end)
+    end
     y = y - 38
 
     local function Check(text, key, fn)
@@ -2459,8 +2650,22 @@ CUI:RegisterPage("Damage Meter", function(page)
     Step("Row height", "rowH", 12, 30, 1, " px")
     Step("Text size", "fontSize", 8, 18, 1)
     y = y - 6
+    local function Pick(text, key, options, fn)
+        local l = W.Text(page, 12, T.accent)
+        l:SetPoint("TOPLEFT", 24, y - 4)
+        l:SetText(text)
+        W.Dropdown(page, 230, options, function() return db[key] end, function(v) db[key] = v; (fn or Refresh)() end):SetPoint("TOPLEFT", 190, y)
+        y = y - 30
+    end
+    Pick("Bar texture", "texture", TextureOptions)
+    Pick("Numbers", "numbers", { { "short", "short (12.3K)" }, { "full", "in full (12,345)" } })
+    Pick("Icons", "iconKind", { { "class", "class" }, { "spec", "talent spec (where the game has it)" } })
+    y = y - 4
+    Check("Bars glide to their new length", "smooth")
+    Check("Show the second number (total or per second)", "second")
+    Check("Show each player's share in % (after the fight)", "pct")
     Check("Class-colored bars", "classColors")
-    Check("Class icons", "icons")
+    Check("Icon at the start of each row", "icons")
     Check("Number each row (1. 2. 3.)", "rank")
     Check("Shrink each window to the rows it uses", "fit", function() for _, w in ipairs(wins) do FitBack(w) end end)
     local labG = W.Text(page, 12, T.accent)
@@ -2480,6 +2685,25 @@ CUI:RegisterPage("Damage Meter", function(page)
     Check("Jump back to the current fight when combat starts", "autoCurrent")
     Check("Fade out the game's own meter window (reload to bring it back)", "hideGame", QuietGame)
     y = y - 6
+
+    if CUI.MeterReport then
+        local rh = W.Text(page, 12, T.accent)
+        rh:SetPoint("TOPLEFT", 4, y)
+        rh:SetText("Fight report")
+        y = y - 22
+        Check("Record a timeline of every fight", "timeline")
+        Check("One line in my chat after every boss (my rank, my best)", "bossLine")
+        Check("Close the report when a fight starts", "reportClose")
+        Check("After a wipe, show Deaths in the first window until the next pull", "wipeDeaths")
+        Pick("Boss tries to keep", "histKeep", { { 10, "10" }, { 25, "25" }, { 50, "50" } })
+        Pick("Lines in a chat report", "reportN", { { 3, "3" }, { 5, "5" }, { 10, "10" }, { 15, "15" }, { 25, "25" } })
+        Pick("Reset in a new instance", "newInstance", { { "never", "never" }, { "ask", "ask me" }, { "always", "always" } })
+        local del = W.Button(page, 170, 22, "Delete saved tries")
+        del.danger = true
+        del:SetPoint("TOPLEFT", 190, y)
+        del:SetScript("OnClick", function() StaticPopup_Show("CYSUI_METER_HISTORY") end)
+        y = y - 38
+    end
 
     local lab = W.Text(page, 12, T.accent)
     lab:SetPoint("TOPLEFT", 4, y - 4)
@@ -2549,16 +2773,19 @@ CUI:RegisterPage("Damage Meter", function(page)
     end
     KeyRow("Show / hide key", "keyToggle")
     KeyRow("Reset all fights key", "keyReset")
+    if CUI.MeterReport then KeyRow("Fight report key", "keyReport") end
     y = y - 10
 
     local note = W.Notes(page, 4, y, width, "", {
         { "On the window", "everything about a window is on its title strip. Click the title for what to show (grouped: damage, healing, utility), click the fight label beside it for which fight (bosses are tagged BOSS)." },
+        { "Fight report", "right-click a player (or a window's title) after a fight, or type /cysmeter. Every player and every number of the fight: spells with your casts and average per cast, targets, two players side by side (or you against an earlier try), a timeline, what hit the group, enemies, deaths, and your saved boss tries with your personal bests. Send any table to chat from its top right." },
+        { "What the game keeps to itself", "crits, hit counts and other players' casts are not given to any addon on WoW Forever, so no meter can show them. During a fight the amounts can be shown but not calculated with, so shares in % and the fight report come right after it." },
         { "Overview window", "pick Overview (all-in-one) in the what-to-show menu: one row per player with several columns side by side - DPS, damage, HPS, interrupts, deaths by default. Choose the columns (up to " .. AIO_MAXCOLS .. ") in the window menu. Point at a number for that column's breakdown." },
         { "More windows", "each window keeps its own choice - damage in one, HPS in another, the overall total in a third. Up to " .. MAX_WINDOWS .. ". Each has its own box in Layout mode." },
         { "Buttons on the strip", "what to show, which fight, this window (rows, width, lock, close), reset all fights (click twice), and + for another window." },
         { "Moving and sizing", "drag a window by its title strip or its background; drag its bottom-right corner to make it wider or longer. The padlock beside the corner fixes it in place. Layout mode still works too." },
         { "Spell tooltips", "with a breakdown pinned open (click a row), point at a spell for the game's tooltip, or click a pet line to open its spells." },
-        { "Spell breakdown", "point at a row and that player's breakdown opens beside the window: rank, spec, total, per second and share of the group on top, then each spell with its amount, per second and share (shares work during a fight too). Pet spells sit under one pet line. Out of combat, damage windows also list who the player hit (Targets). Hold Shift for every spell; click a row to pin it open, click it again to close. Your own row works during a fight; for other players the game decides - if it keeps their list locked the panel says so and fills in after the fight." },
+        { "Spell breakdown", "point at a row and that player's breakdown opens beside the window: rank, spec, total, per second and share of the group on top, then each spell with its amount, per second and share. Pet spells sit under one pet line. Out of combat, damage windows also list who the player hit (Targets). Hold Shift for every spell; click a row to pin it open, click it again to close. Your own row works during a fight; for other players the game decides - if it keeps their list locked the panel says so and fills in after the fight." },
         { "Where the numbers come from", "WoW Forever counts everything itself; these windows only show it. Nothing reads a combat log, so it stays light even in a raid." },
         { "The game's own window", "is only faded out. You can also set it to Hidden in the game's Edit Mode." },
         { "Details!", "its Cys skin has its own page (Details Skin), if you still use it." },

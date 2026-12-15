@@ -77,6 +77,7 @@ Modules\Talents\CysTalentPlan.lua
 Modules\HealAdvisor\CysHealAdvisor.lua
 Modules\Warrior\CysWarrior.lua
 Modules\DamageMeters\CysDamageMeters.lua
+Modules\DamageMeters\CysMeterReport.lua
 Modules\DamageMeters\CysMeter.lua
 Modules\RollTracker\CysRollTracker.lua
 Modules\Buffs\CysMissingBuffs.lua

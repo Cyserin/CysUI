@@ -16,6 +16,10 @@ local T = W.T
 local SPOTLIGHT = {
     version = "0.58.59",
     items = {
+        { title = "Fight Report", page = "Damage Meter", module = "meter",
+          icon = "Interface\\Icons\\INV_Misc_Book_09",
+          text = "Everything about a fight in one window: every player, spells, targets, side by side compare, a timeline, deaths, and your boss tries saved with personal bests. Right-click a player in the meter after a fight, or type /cysmeter.",
+          where = "Frames & Combat: Damage Meter."},
         { title = "Raid Debuffs", page = "Raid Debuffs", module = "raiddebuffs",
           icon = "Interface\\Icons\\Ability_Warrior_Sunder",
           text = "Sunder Armor, Faerie Fire, curses, Judgements and the other raid debuffs on your target, from anyone, as icons beside the target frame. Only shows what is up. Works in combat.",
