@@ -265,6 +265,23 @@ local function StanceKey(i)
     if type(spellID) == "number" and not Secret(spellID) and spellID > 0 then return spellID end
     return i
 end
+-- A stance's / form's own icon. While a form is up the game hands out a generic "active" swirl in place of its
+-- art, so the real icon is remembered whenever the form is NOT up. Druid forms have their art listed as well, for
+-- the first time you open this while already in a form.
+local FORM_ART = {
+    [5487] = "Interface\\Icons\\Ability_Racial_BearForm", [9634] = "Interface\\Icons\\Ability_Racial_BearForm",
+    [768] = "Interface\\Icons\\Ability_Druid_CatForm", [1066] = "Interface\\Icons\\Ability_Druid_AquaticForm",
+    [783] = "Interface\\Icons\\Ability_Druid_TravelForm", [24858] = "Interface\\Icons\\Spell_Nature_ForceOfNature",
+}
+db.formArt = db.formArt or {} -- [form spell ID] = icon
+local function FormIcon(i)
+    local icon, active, _, spellID = GetShapeshiftFormInfo(i)
+    if type(spellID) ~= "number" or Secret(spellID) or spellID <= 0 then return icon end
+    if icon and not Secret(icon) and not Secret(active) and not active and i ~= GetShapeshiftForm() then
+        db.formArt[spellID] = icon
+    end
+    return db.formArt[spellID] or FORM_ART[spellID] or icon
+end
 local function CurrentStance()
     local i = GetShapeshiftForm and GetShapeshiftForm()
     if type(i) ~= "number" or Secret(i) then return 0 end
@@ -1408,6 +1425,7 @@ local function LayoutStance()
     if type(current) ~= "number" or Secret(current) then current = 0 end
     local shown = 0
     for i = 1, count do
+        local icon = FormIcon(i) -- asked for every form, so each one's art is learned while it is not up
         if db.stanceAll or i == current then
             shown = shown + 1
             local f = stanceBar.icons[shown]
@@ -1422,7 +1440,7 @@ local function LayoutStance()
                 f.edges = W.Border(f, 1, T.border, "OVERLAY")
                 stanceBar.icons[shown] = f
             end
-            f.tex:SetTexture((GetShapeshiftFormInfo(i)))
+            f.tex:SetTexture(icon)
             local lit = i == current
             f.tex:SetDesaturated(not lit)
             f.tex:SetAlpha(lit and 1 or 0.45)
@@ -1562,7 +1580,8 @@ CUI:RegisterPage("Cooldown Manager", function(page)
             forms[1] = { key = 0, icon = "Interface\\Icons\\INV_Misc_QuestionMark", name = "no form" }
         end
         for i = 1, count do
-            local icon, _, _, spellID = GetShapeshiftFormInfo(i)
+            local _, _, _, spellID = GetShapeshiftFormInfo(i)
+            local icon = FormIcon(i)
             local name = type(spellID) == "number" and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID)
             forms[#forms + 1] = { key = StanceKey(i), icon = icon, name = name or ("Stance " .. i) }
         end

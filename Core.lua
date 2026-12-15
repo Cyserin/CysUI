@@ -566,6 +566,7 @@ if CysChangelog then
                   "Bags: the Disenchant button and DE mode now cast when you click.",
                   "Damage Meter: new windows no longer open on top of each other.",
                   "Damage Meter: hits that landed in the same instant are in the right order in the death recap.",
+                  "Cooldown Manager: stances and forms keep their own icon while you are in them, in a spell's options and on the stance icon. Before, the form you were in showed as a blue swirl.",
               },
             },
             { version = "0.58.58", date = "2026-12-09",
