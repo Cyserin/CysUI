@@ -14,24 +14,16 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.54",
+    version = "0.58.59",
     items = {
-        { title = "Roll Tracker: master looter tools", page = "Roll Tracker", module = "rolls",
-          icon = "Interface\\Icons\\INV_Misc_Dice_02",
-          text = "Loot as master looter and a loot list opens with Roll and Give buttons. MS beats OS (/roll 99), alt-click any item to call a roll, raid countdown, won items go in the trade window, and a copyable award history.",
-          where = "Bags & Loot tab: Roll Tracker. /crt opens the window."},
-        { title = "Party kick tracker", page = "Interrupts", module = "interrupt",
-          icon = "Interface\\Icons\\Ability_Kick",
-          text = "See whose interrupt is ready in your group. Plus missed-kick warnings and an interrupt count per run.",
-          where = "Interrupts page. Move the tracker in /cui layout."},
-        { title = "Consumable Bar", page = "Consumables",
-          icon = "Interface\\Icons\\INV_Potion_54",
-          text = "One button per buff (food, stones, flasks, elixirs) using the best item you carry. A gold edge means the buff is missing. Right-click a button to pick the item.",
-          where = "Consumables page. Move it in /cui layout."},
-        { title = "Quest XP total", page = "Quest Tracker",
-          icon = "Interface\\Icons\\INV_Misc_Book_08",
-          text = "A line under the Quest Tracker adds up the XP of your tracked quests and says whether doing them all levels you.",
-          where = "Quest Tracker page."},
+        { title = "Raid Debuffs", page = "Raid Debuffs", module = "raiddebuffs",
+          icon = "Interface\\Icons\\Ability_Warrior_Sunder",
+          text = "Sunder Armor, Faerie Fire, curses, Judgements and the other raid debuffs on your target, from anyone, as icons beside the target frame. Only shows what is up. Works in combat.",
+          where = "Frames & Combat: Nameplates, Raid Debuffs tab."},
+        { title = "Nameplate threat for groups", page = "Nameplates", module = "nameplates",
+          icon = "Interface\\Icons\\Ability_Warrior_DefensiveStance",
+          text = "Tanks: yellow when losing a mob, blue when the co-tank has it. Damage and healers: yellow when about to pull. Plus a raid debuff row on every plate.",
+          where = "Frames & Combat: Nameplates."},
     },
 }
 

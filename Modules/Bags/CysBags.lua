@@ -2283,13 +2283,21 @@ function CysBags:CreateFrames()
     header.title = CreateText(header, 11, C.dim) -- "Inventory [x / y Items]" (colored in UpdateHeader)
     header.title:SetPoint("LEFT", header.addonTitle, "RIGHT", 12, 0)
 
-    local close = CreateFrame("Button", nil, header)
+    -- The item buttons make the window protected on Forever, so a plain Lua Hide() is blocked in
+    -- combat. The X hides it through a secure handler instead (same as the bag key), with a Lua
+    -- fallback for when the window isn't protected.
+    local close = CreateFrame("Button", nil, header, "SecureHandlerClickTemplate")
     close:SetSize(24, 24)
     close:SetPoint("RIGHT", -6, 0)
+    close:RegisterForClicks("AnyUp")
     close.text = CysUI.W.CloseGlyph(close, { 1, 1, 1 })
     close:SetScript("OnEnter", function(s) s.text:SetTextColor(1, 0.3, 0.3) end)
     close:SetScript("OnLeave", function(s) s.text:SetTextColor(1, 1, 1) end)
-    close:SetScript("OnClick", function() frame:Hide() end)
+    SecureHandlerSetFrameRef(close, "bags", frame)
+    close:SetAttribute("_onclick", [=[ self:GetFrameRef("bags"):Hide() ]=])
+    close:SetScript("PostClick", function()
+        if frame:IsShown() and not (InCombatLockdown() and frame:IsProtected()) then frame:Hide() end
+    end)
 
     -- Guide button (gear icon) sits just left of the X
     local gearBtn = CreateFrame("Button", nil, header)

@@ -520,9 +520,24 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.58",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.59",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.59", date = "2026-12-15",
+              added = {
+                  "Raid Debuffs (new, Frames & Combat > Nameplates tab): the raid debuffs on your target from anyone in the group - Sunder Armor, Faerie Fire, the Warlock curses, Judgements, the spell vulnerabilities, Demoralizing Shout, Thunder Clap, Hunter's Mark and more - as spell icons beside the target frame, with stacks and time left. An icon only shows while that debuff is up, and it keeps working in combat.",
+                  "Nameplates: a small row of raid debuffs from anyone above your own debuffs (same list as Raid Debuffs), or every debuff from everyone. Pick it under Other players' debuffs.",
+                  "Nameplates: tanks see a yellow bar when they are losing a mob and a blue bar when another tank in the group holds it (group role Tank or raid main tank). Damage dealers and healers see a yellow bar when they are about to pull.",
+                  "Nameplates: a thin white edge on the plate under your mouse, and a spark on the cast bars.",
+              },
+              improved = {
+                  "Nameplates: the settings page is sorted into Threat, Debuffs, Casts, Target and mouse, Look and Extras, and every choice is now a dropdown.",
+                  "Nameplates: the Warrior row (Sunder Armor, Thunder Clap, Demoralizing Shout from any Warrior) is now part of the raid debuff row, for every class.",
+              },
+              fixed = {
+                  "Bags: the close button on Cys's Bags works in combat.",
+              },
+            },
             { version = "0.58.58", date = "2026-12-09",
               added = {
                   "Trinkets: attach the trinket bar to another element (a cooldown bar, your player frame, an action bar...) from /cui > Trinkets, or with Attach to in Layout mode. It moves with that element; since the trinket buttons are secure, it catches up after a fight if that element moved during one.",

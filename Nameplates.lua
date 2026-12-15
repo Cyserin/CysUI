@@ -7,9 +7,10 @@
 --
 --   * flat health bar colored by class / reaction, with the target in a gold frame
 --   * name (with level) above, health percent inside
---   * "mob is on you" coloring (DPS mode: orange when it's hitting you;
---     Tank mode: green while you hold it, orange when it's loose)
---   * your own debuffs on the mob (handy for DoTs), a small cast bar, raid markers
+--   * threat as the bar's whole color (Tank: green while you hold it, yellow when you are losing it, blue when
+--     another tank has it, orange when it's loose; DPS: yellow when you are about to pull, orange when it's on you)
+--   * your own debuffs on the mob, plus a small row of raid debuffs from anyone (Sunder, curses, Judgements ...),
+--     a small cast bar with a spark, raid markers, a white edge on the plate under your mouse
 --   * an execute mark at 20% on enemy bars for Warriors (Execute) and Paladins (Hammer of Wrath)
 --
 -- Plates are made with Blizzard's own plate frames as the parent, so they show and hide
@@ -130,20 +131,37 @@ local function PaintColor(obj, method, unit, r, g, b)
     if not pcall(obj[method], obj, r, g, b) then pcall(obj[method], obj, ReactionColor(unit)) end
 end
 
--- Does this mob have you? The threat API isn't on every Classic client, so when it's
--- missing we fall back to "is the mob targeting me".
+-- An answer the game may lock (WoW Forever, in combat): a locked or failed answer comes back as nil, never tested.
+local function Ask(fn, ...)
+    if not fn then return nil end
+    local ok, v = pcall(fn, ...)
+    if not ok or Secret(v) then return nil end
+    return v
+end
+
+-- Your threat on a mob: 3 = you hold it, 2 = you hold it but someone is about to take it, 1 = you are close to
+-- pulling it off the tank, 0 = nothing. nil when the game won't say.
+local function ThreatStatus(unit)
+    local s = Ask(UnitThreatSituation, "player", unit)
+    if type(s) == "number" then return s end
+end
+
+-- Does this mob have you? When the threat answer is locked we fall back to "is the mob targeting me".
 local function HasAggro(unit)
-    -- on Forever both answers can be locked in combat (never test those): then no aggro color this time
-    if UnitThreatSituation then
-        local ok, status = pcall(UnitThreatSituation, "player", unit)
-        if ok and Secret(status) then return false end
-        if ok and type(status) == "number" then return status >= 2 end
-    end
-    local okE, exists = pcall(UnitExists, unit .. "target")
-    if not okE or Secret(exists) or not exists then return false end
-    local okU, me = pcall(UnitIsUnit, unit .. "target", "player")
-    if not okU or Secret(me) then return false end
-    return me and true or false
+    local s = ThreatStatus(unit)
+    if s then return s >= 2 end
+    if not Ask(UnitExists, unit .. "target") then return false end
+    return Ask(UnitIsUnit, unit .. "target", "player") and true or false
+end
+
+-- Is the mob on another tank of your group? (their group role is Tank, or the raid made them a main tank)
+local function OnOtherTank(unit)
+    local t = unit .. "target"
+    if not Ask(UnitExists, t) or Ask(UnitIsUnit, t, "player") then return false end
+    if not (Ask(UnitInParty, t) or Ask(UnitInRaid, t)) then return false end
+    if Ask(UnitGroupRolesAssigned, t) == "TANK" then return true end
+    if Ask(GetPartyAssignment, "MAINTANK", t) then return true end
+    return false
 end
 
 -- Which role are you playing right now? Classic has no role API, so it is read from what you are doing:
@@ -289,32 +307,39 @@ local function ThreatColor(unit)
     if mode == "off" then return end
     if IsPlayerUnit(unit) then return end -- players (PvP) always keep their class / reaction color
     if not UnitAffectingCombat("player") or not Flag(UnitCanAttack("player", unit)) or not Flag(UnitAffectingCombat(unit)) then return end
+    local db = DB()
+    local s = ThreatStatus(unit)
     local aggro = HasAggro(unit)
     if mode == "dps" then
-        if aggro then return 1, 0.5, 0 end -- it's on you
-    else
-        if aggro then return 0.3, 0.85, 0.4 end -- you're holding it
-        return 1, 0.5, 0 -- loose
+        if aggro then return 1, 0.45, 0.05 end -- it's on you
+        if s == 1 and db.pullWarn ~= false then return 1, 0.82, 0.2 end -- you are about to pull it
+        return
     end
+    if s == 2 and db.losingWarn ~= false then return 1, 0.82, 0.2 end -- you are losing it
+    if aggro then return 0.3, 0.85, 0.4 end -- you're holding it
+    if db.coTank ~= false and OnOtherTank(unit) then return 0.25, 0.55, 1 end -- another tank has it
+    return 1, 0.5, 0 -- loose
 end
 
 --------------------------------------------------------------------------------
 -- Auras (your own debuffs)
 --------------------------------------------------------------------------------
 local MAX_AURAS = 5
+local MAX_ALL = 8
+local MAX_RAID = 8
 
--- Warrior debuffs from ANY caster (Sunder Armor, Thunder Clap, Demoralizing Shout), so two Warriors don't keep
--- re-applying the same thing. One icon each, on their own line above your debuffs. The game fills these too, so
--- they keep working in combat on Forever. Each rank has its own id. On by default for Warriors only.
-local WAR_DEBUFFS = {
-    { key = "war_sunder", ids = { 7386, 7405, 8380, 11596, 11597 } },              -- Sunder Armor
-    { key = "war_tclap",  ids = { 6343, 8198, 8204, 8205, 11580, 11581 } },        -- Thunder Clap
-    { key = "war_demo",   ids = { 1160, 6190, 11554, 11555, 11556 } },             -- Demoralizing Shout
-}
-local function WarDebuffsOn()
+-- Other players' debuffs: "raid" = a small row of raid debuffs from ANY caster (Sunder Armor, Faerie Fire, curses,
+-- Judgements, vulnerabilities ... the list is in Modules\RaidDebuffs), "all" = every debuff from everyone in the
+-- main row, "off" = only yours. The game fills these icons itself, so they keep working in combat on Forever, and
+-- an icon only shows while that debuff is up.
+local function OtherMode()
     local db = DB()
-    if db.warDebuffs == nil then db.warDebuffs = (select(2, UnitClass("player")) == "WARRIOR") end
-    return db.warDebuffs
+    if db.otherDebuffs == nil then db.otherDebuffs = db.warDebuffs == false and "off" or "raid" end
+    return db.otherDebuffs
+end
+local function RaidIDs()
+    local R = CUI.RaidDebuffs
+    return R and R.AllIDs and R.AllIDs() or nil
 end
 
 --------------------------------------------------------------------------------
@@ -520,6 +545,12 @@ local function CreatePlate(base)
     p.cast.time:SetFont(CysUICompat.Font(), CysUICompat.FontSize(8), "OUTLINE")
     p.cast.time:SetPoint("RIGHT", p.cast, "RIGHT", -3, 0)
     p.cast.time:SetJustifyH("RIGHT")
+    -- a thin white spark at the fill's edge (follows the bar's own fill, so it works on locked casts too)
+    p.cast.spark = p.cast:CreateTexture(nil, "OVERLAY")
+    p.cast.spark:SetColorTexture(1, 1, 1, 0.9)
+    p.cast.spark:SetWidth(1)
+    p.cast.spark:SetPoint("TOP", p.cast:GetStatusBarTexture(), "TOPRIGHT", 0, 0)
+    p.cast.spark:SetPoint("BOTTOM", p.cast:GetStatusBarTexture(), "BOTTOMRIGHT", 0, 0)
     p.cast:Hide()
 
     NP:ApplySize(p)
@@ -648,6 +679,8 @@ local function UpdateRaidIcon(p, unit)
     end
 end
 
+local HOVER_EDGE, BLACK_EDGE = { 0.95, 0.95, 0.95, 1 }, { 0, 0, 0, 1 }
+
 local function FadeAlpha(db, onTarget)
     if db.fadeOthers ~= false and not onTarget and UnitExists("target") then return (db.fadeAlpha or 70) / 100 end
     return 1
@@ -660,7 +693,7 @@ function NP:Update(p)
     -- WoW Forever: addons can't read the mob's auras in combat. The game fills our aura container itself, or
     -- (without containers) its own debuff row stays visible (see ShowBlizzardAuras)
     if p.cysAuraBox then
-        local want = db.myDebuffs and MAX_AURAS or 0
+        local want = db.myDebuffs and (OtherMode() == "all" and MAX_ALL or MAX_AURAS) or 0
         if p.cysAuraCap ~= want then
             p.cysAuraCap = want
             CysUICompat.AuraContainerCap(p.cysAuraBox, "mine", want)
@@ -791,7 +824,8 @@ function NP:Update(p)
     local onTarget = UnitIsUnit(unit, "target")
     if Secret(onTarget) then onTarget = false end
     local isTarget = db.targetHighlight and onTarget
-    W.SetBorder(p.border, isTarget and T.accent or { 0, 0, 0, 1 })
+    local hover = p.cysHover and not onTarget and db.mouseover ~= false
+    W.SetBorder(p.border, isTarget and T.accent or hover and HOVER_EDGE or BLACK_EDGE)
     p:SetScale(isTarget and 1.15 or 1)
     local marks = onTarget and db.targetMarks ~= false
     for _, m in ipairs(p.marks) do
@@ -875,37 +909,48 @@ local function SilenceBlizzard(base)
     end
 end
 
--- your debuffs first; with the Warrior row on, your own Sunder / Thunder Clap / Demo Shout move to that row
+-- your debuffs in the main row; with the raid row on, raid debuffs (your own Sunder too) move to that row
 function NP.AuraGroups()
-    local groups = { { key = "mine", filter = "HARMFUL|PLAYER", max = MAX_AURAS } }
-    if not WarDebuffsOn() then return groups end
-    local all = {}
-    for i, w in ipairs(WAR_DEBUFFS) do
-        local ids = {}
-        for _, id in ipairs(w.ids) do ids[id] = true; all[id] = true end
-        groups[#groups + 1] = { key = w.key, filter = "HARMFUL", max = 1, cand = { includeSpellIDs = ids },
-                                sameLine = i > 1 }
-    end
-    groups[1].cand = { excludeSpellIDs = all }
-    return groups
+    local mode = OtherMode()
+    if mode == "all" then return { { key = "mine", filter = "HARMFUL", max = MAX_ALL } } end
+    local g = { key = "mine", filter = "HARMFUL|PLAYER", max = MAX_AURAS }
+    local ids = mode == "raid" and RaidIDs()
+    if ids then g.cand = { excludeSpellIDs = ids } end
+    return { g }
 end
 
 function NP.MakeAuraBox(p, unit)
+    local size = DB().debuffSize or 20
     p.cysAuraBox = CysUICompat.AuraContainer(p, unit, {
         point = { "BOTTOMLEFT", p, "TOPLEFT", 0, 16 },
-        anchor = "BOTTOMLEFT", growV = "UP", size = DB().debuffSize or 20, gap = 2, noClicks = true,
+        anchor = "BOTTOMLEFT", growV = "UP", size = size, gap = 2, noClicks = true,
         groups = NP.AuraGroups(),
     }) or false
     p.cysAuraCap = nil
+    -- raid debuffs from anyone: a smaller row above yours (it keeps its spot, so the icons never jump around)
+    local ids = OtherMode() == "raid" and RaidIDs()
+    if ids then
+        local rs = max(10, floor(size * 0.7 + 0.5))
+        p.cysRaidBox = CysUICompat.AuraContainer(p, unit, {
+            point = { "BOTTOMLEFT", p, "TOPLEFT", 0, 16 + size + 3 },
+            anchor = "BOTTOMLEFT", growV = "UP", size = rs, gap = 1, noClicks = true,
+            groups = { { key = "raid", filter = "HARMFUL", max = MAX_RAID, cand = { includeSpellIDs = ids } } },
+        }) or false
+    else
+        p.cysRaidBox = false
+    end
 end
 
 -- the debuff icon size changed: rebuild the containers (they are built at one size)
 function NP.RebuildAuras()
     for _, p in pairs(NP.plates) do
-        if p.cysAuraBox then
-            pcall(p.cysAuraBox.SetEnabled, p.cysAuraBox, false)
-            p.cysAuraBox:Hide()
-            p.cysAuraBox = nil
+        for _, k in ipairs({ "cysAuraBox", "cysRaidBox" }) do
+            local box = p[k]
+            if box then
+                pcall(box.SetEnabled, box, false)
+                box:Hide()
+            end
+            p[k] = nil
         end
         if p.unit then NP.MakeAuraBox(p, p.unit) end
         if p.unit then NP:Update(p) end
@@ -1033,6 +1078,7 @@ function NP:Add(unit)
         NP.MakeAuraBox(p, unit)
     else
         CysUICompat.AuraContainerUnit(p.cysAuraBox, unit)
+        if p.cysRaidBox then CysUICompat.AuraContainerUnit(p.cysRaidBox, unit) end
     end
     p:UnregisterAllEvents()
     for _, ev in ipairs(PLATE_EVENTS) do pcall(p.RegisterUnitEvent, p, ev, unit) end
@@ -1046,6 +1092,8 @@ end
 function NP:Remove(unit)
     for _, p in pairs(self.plates) do
         if p.unit == unit then
+            if NP.hoverPlate == p then NP.hoverPlate = nil end
+            p.cysHover = nil
             p.unit = nil
             p:UnregisterAllEvents()
             p.cast:Hide()
@@ -1062,6 +1110,22 @@ function NP:ApplyAll()
         self:ApplySize(p)
         if p.unit then self:Update(p) end
     end
+end
+
+-- The plate under your mouse gets a thin white edge (asked when the mouse-over unit changes, and a few times a
+-- second while one is lit, so it goes out when the mouse leaves)
+function NP.UpdateHover()
+    local found
+    if DB().mouseover ~= false and UnitExists("mouseover") then
+        for _, p in pairs(NP.plates) do
+            if p.unit and p:IsShown() and Ask(UnitIsUnit, p.unit, "mouseover") then found = p break end
+        end
+    end
+    if found == NP.hoverPlate then return end
+    local old = NP.hoverPlate
+    NP.hoverPlate = found
+    if old then old.cysHover = nil; if old.unit then NP:Update(old) end end
+    if found then found.cysHover = true; NP:Update(found) end
 end
 
 function NP.Enable()
@@ -1086,8 +1150,12 @@ function NP.Enable()
     f:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
     f:RegisterEvent("PLAYER_TARGET_CHANGED")
     f:RegisterEvent("RAID_TARGET_UPDATE") -- a skull or other marker set or cleared: show it right away
+    f:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
+    C_Timer.NewTicker(0.2, function() if NP.hoverPlate then NP.UpdateHover() end end)
     f:SetScript("OnEvent", function(_, event, unit)
-        if event == "NAME_PLATE_UNIT_ADDED" then
+        if event == "UPDATE_MOUSEOVER_UNIT" then
+            NP.UpdateHover()
+        elseif event == "NAME_PLATE_UNIT_ADDED" then
             NP:Add(unit)
         elseif event == "NAME_PLATE_UNIT_REMOVED" then
             NP:Remove(unit)
@@ -1134,7 +1202,7 @@ CUI:RegisterModule({
     key = "nameplates",
     name = "Nameplates",
     addon = "CysUI",
-    desc = "Flat nameplates: class and reaction colors, mob-on-you coloring, your debuffs, a small cast bar and a gold target frame.",
+    desc = "Flat nameplates: threat as the bar color (tank, co-tank, losing aggro, about to pull), your debuffs plus raid debuffs from anyone, interrupt-colored cast bars and a gold target frame.",
     onEnable = NP.Enable,
     open = function() CUI:OpenConfig("Nameplates") end,
 })
@@ -1146,181 +1214,139 @@ CUI:RegisterPage("Nameplates", function(page)
     local db = DB()
     local width = 480
     W.Header(page, "Nameplates", width):SetPoint("TOPLEFT", 0, -4)
-
-    local y = -34
-    local function Check(label, key)
-        local cb = W.Checkbox(page, label, function() return db[key] end,
-            function(on) db[key] = on; NP:ApplyAll() end)
-        cb:SetPoint("TOPLEFT", 4, y)
-        y = y - 26
-    end
+    -- older saves: fill in defaults that used to be set on first view
     if db.targetMarks == nil then db.targetMarks = true end
     if db.fadeOthers == nil then db.fadeOthers = true end
     if db.castTime == nil then db.castTime = true end
+    if db.kickCast == nil then db.kickCast = true end
+    if db.executeMark == nil then db.executeMark = true end
+    if db.questMark == nil then db.questMark = true end
     if not db.healthMode then db.healthMode = db.healthText == false and "none" or "percent" end
-    Check("Show the level", "showLevel")
-    Check("Class colors for players", "classColors")
+    OtherMode()
+
+    local y = -38
+    local function Section(title)
+        y = y - 10
+        local s = W.Text(page, 11, T.accent)
+        s:SetPoint("TOPLEFT", 4, y)
+        s:SetText(title:upper())
+        local line = W.Texture(page, "ARTWORK", T.line)
+        line:SetPoint("TOPLEFT", 4, y - 16)
+        line:SetSize(width, 1)
+        y = y - 28
+    end
+    local function Check(label, key, after)
+        local cb = W.Checkbox(page, label, function() return db[key] ~= false and db[key] ~= nil end,
+            function(on) db[key] = on and true or false; if after then after() else NP:ApplyAll() end end)
+        cb:SetPoint("TOPLEFT", 4, y)
+        y = y - 26
+        return cb
+    end
+    -- for switches that are ON unless turned off (nil = on)
+    local function CheckOn(label, key, after)
+        local cb = W.Checkbox(page, label, function() return db[key] ~= false end,
+            function(on) db[key] = on and true or false; if after then after() else NP:ApplyAll() end end)
+        cb:SetPoint("TOPLEFT", 4, y)
+        y = y - 26
+        return cb
+    end
+    local function Drop(label, opts, key, fallback, after)
+        local lab = W.Text(page, 12, T.accent)
+        lab:SetPoint("TOPLEFT", 24, y)
+        lab:SetText(label)
+        local dd = W.Dropdown(page, 230, opts, function() return db[key] or fallback end,
+            function(v) db[key] = v; if after then after() else NP:ApplyAll() end end)
+        dd:SetPoint("TOPLEFT", 24, y - 18)
+        dd:Refresh()
+        y = y - 50
+        return dd
+    end
+    local function Step(label, get, set, lo, hi, step, suffix)
+        local st = W.Stepper(page, label, get, set, lo, hi, step, suffix)
+        st:SetPoint("TOPLEFT", 4, y)
+        y = y - 30
+        return st
+    end
+
+    Section("Threat")
+    local status = W.Text(page, 11, T.desc)
+    local function Describe()
+        NP.RefreshRole()
+        local m = db.threat or "auto"
+        local role = m == "auto" and (NP.autoRole or "dps") or m
+        if m == "off" then status:SetText("Plates keep their class and reaction colors.") return end
+        local why = m == "auto" and (" (" .. (NP.autoWhy or "") .. ")") or ""
+        status:SetText("Right now: " .. (role == "tank" and "Tank" or "Damage / Healer") .. why .. ".")
+    end
+    Drop("Threat coloring (the whole bar)", {
+        { "auto", "Auto: follow my role" }, { "tank", "Tank" }, { "dps", "Damage / Healer" }, { "off", "Off" },
+    }, "threat", "auto", function() Describe(); NP:ApplyAll() end)
+    status:SetPoint("TOPLEFT", 24, y + 6)
+    status:SetWidth(width - 24)
+    status:SetJustifyH("LEFT")
+    y = y - 18
+    local notes = W.Text(page, 11, T.text)
+    notes:SetPoint("TOPLEFT", 24, y)
+    notes:SetWidth(width - 24)
+    notes:SetJustifyH("LEFT")
+    notes:SetSpacing(3)
+    notes:SetText("|cFFFFD100Tank|r - green: you hold it, yellow: losing it, blue: another tank has it, orange: loose\n"
+        .. "|cFFFFD100Damage / Healer|r - yellow: about to pull, orange: it's on you\n"
+        .. "|cFFFFD100Auto|r - your group role; solo it reads Defensive Stance, Bear Form, Rockbiter or a Protection build")
+    y = y - 62
+    CheckOn("Tank: yellow when you are losing the mob", "losingWarn")
+    CheckOn("Tank: blue when another tank holds the mob", "coTank")
+    CheckOn("Damage: yellow when you are about to pull", "pullWarn")
+    Describe()
+
+    Section("Debuffs")
+    Check("Show my debuffs on the mob", "myDebuffs")
+    Drop("Other players' debuffs", {
+        { "raid", "Raid debuffs (Sunder, curses, Judgements...)" }, { "all", "Every debuff from everyone" }, { "off", "Off: only mine" },
+    }, "otherDebuffs", "raid", function() NP.RebuildAuras() end)
+    Step("Debuff icon size", function() return db.debuffSize or 20 end,
+        function(v) db.debuffSize = v; NP.RebuildAuras() end, 12, 36, 2, " px")
+
+    Section("Casts")
+    Check("Show a small cast bar", "castBar")
+    Check("Show the time left on casts", "castTime")
+    Check("Color casts by my interrupt (green when ready)", "kickCast")
+
+    Section("Target and mouse")
     Check("Gold frame and extra size for your target", "targetHighlight")
     Check("Gold side marks on your target", "targetMarks")
+    CheckOn("White edge on the plate under the mouse", "mouseover", function() NP.UpdateHover(); NP:ApplyAll() end)
     Check("Fade the other plates while you have a target", "fadeOthers")
-    Check("Show the time left on casts", "castTime")
-    Check("Show my debuffs on the mob", "myDebuffs")
-    WarDebuffsOn() -- sets the default (on for Warriors)
-    W.Checkbox(page, "Show Sunder Armor, Thunder Clap and Demo Shout from any Warrior", function() return db.warDebuffs end,
-        function(on) db.warDebuffs = on and true or false; NP.RebuildAuras() end):SetPoint("TOPLEFT", 4, y)
-    y = y - 26
-    Check("Show a small cast bar", "castBar")
-    if db.kickCast == nil then db.kickCast = true end
-    Check("Color enemy casts by your interrupt (grey, green when ready)", "kickCast")
-    if db.executeMark == nil then db.executeMark = true end
-    Check("Execute mark at 20% on enemy bars (Warrior Execute, Paladin Hammer of Wrath)", "executeMark")
-    if db.questMark == nil then db.questMark = true end
-    W.Checkbox(page, "Sword beside mobs I still need for a quest (kills and drops)", function() return db.questMark end,
-        function(on) db.questMark = on and true or false; NP.UpdateQuestMarks() end):SetPoint("TOPLEFT", 4, y)
-    y = y - 26
-
-    -- threat coloring: one row of choices and a line saying what it means right now
-    local head = W.Text(page, 12, T.accent)
-    head:SetPoint("TOPLEFT", 4, y - 4)
-    head:SetText("Threat coloring")
-    -- the explanation sits in a box whose height follows the text; wrapped bullet lines hang under their own text
-    local box = CreateFrame("Frame", nil, page)
-    box:SetPoint("TOPLEFT", 4, y - 52)
-    box:SetSize(width, 20)
-    local function Line(x, w, color)
-        local fs = W.Text(box, 11, color or T.desc)
-        fs:SetWidth(w)
-        fs:SetJustifyH("LEFT")
-        fs:SetJustifyV("TOP")
-        fs:SetSpacing(3)
-        return fs
-    end
-    local intro = Line(0, width)
-    local status = Line(0, width)
-    local BULLETS = {
-        { "Tank", "green when you hold the mob, orange when it is loose" },
-        { "Damage", "orange when a mob is on you" },
-        { "Healer", "the same as Damage: healers don't hold threat, so a mob on you is the warning that matters" },
-        { "Shaman with Rockbiter Weapon on", "Tank, unless you set Damage or Healer for your group" },
-        { "Warrior or Paladin with most points in Protection", "Tank, unless you set Damage or Healer for your group" },
-        { "Druid in Bear Form", "Tank, unless you set Damage or Healer for your group" },
-        { "No role set", "the same as Damage" },
-    }
-    local rows = {}
-    for n, b in ipairs(BULLETS) do
-        local dot = Line(0, 12, T.accent)
-        dot:SetText("•")
-        local txt = Line(0, width - 22)
-        txt:SetText("|cFFFFD100" .. b[1] .. "|r - " .. b[2])
-        rows[n] = { dot = dot, txt = txt }
-    end
-    local buttons = {}
-    local function Describe()
-        local m = db.threat
-        local role = NP.autoRole or "dps"
-        local used = 0
-        local function Place(fs, x)
-            fs:ClearAllPoints()
-            fs:SetPoint("TOPLEFT", box, "TOPLEFT", x, -used)
-            used = used + (fs:GetStringHeight() or 12) + 4
-        end
-        for _, r in ipairs(rows) do r.dot:Hide(); r.txt:Hide() end
-        status:Hide()
-        if m == "auto" then
-            intro:SetText("Auto follows the role you set for your group (Group Finder, or right-click yourself in a party and Set Role):")
-            Place(intro, 0)
-            for _, r in ipairs(rows) do
-                r.dot:SetPoint("TOPLEFT", box, "TOPLEFT", 6, -used)
-                r.dot:Show(); r.txt:Show()
-                Place(r.txt, 20)
-            end
-            status:SetText("Right now: " .. (role == "tank" and "Tank" or "DPS") .. " (" .. (NP.autoWhy or "") .. ").")
-            status:Show()
-            Place(status, 0)
-        else
-            if m == "tank" then intro:SetText("Tank: green when you hold the mob, orange when it is loose.")
-            elseif m == "dps" then intro:SetText("DPS: orange when the mob is on you.")
-            else intro:SetText("Plates keep their normal colors.") end
-            Place(intro, 0)
-        end
-        box:SetHeight(max(used, 14))
-    end
-    local function Paint() for key, b in pairs(buttons) do b:SetPrimary(db.threat == key) end Describe() end
-    for n, def in ipairs({ { "auto", "Auto" }, { "tank", "Tank" }, { "dps", "DPS" }, { "off", "Off" } }) do
-        local b = W.Button(page, 78, 22, def[2])
-        b:SetPoint("TOPLEFT", 4 + (n - 1) * 84, y - 24)
-        b:SetScript("OnClick", function() db.threat = def[1]; Paint(); NP:ApplyAll() end)
-        buttons[def[1]] = b
-    end
-    NP.RefreshRole()
-    Paint()
-
-    -- rows of choices: health text and name layout
-    local function Choices(anchor, label, key, defs, fallback)
-        local lab = W.Text(page, 12, T.accent)
-        lab:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -16)
-        lab:SetText(label)
-        local set, first = {}, nil
-        local function PaintRow() for k, bt in pairs(set) do bt:SetPrimary((db[key] or fallback) == k) end end
-        for n, def in ipairs(defs) do
-            local bt = W.Button(page, 96, 22, def[2])
-            bt:SetPoint("TOPLEFT", lab, "BOTTOMLEFT", (n - 1) * 102, -6)
-            bt:SetScript("OnClick", function() db[key] = def[1]; PaintRow(); NP:ApplyAll() end)
-            set[def[1]] = bt
-            first = first or bt
-        end
-        PaintRow()
-        return first
-    end
-    local hrow = Choices(box, "Health text on the bar", "healthMode",
-        { { "percent", "Percent" }, { "value", "Value" }, { "both", "Both" }, { "none", "None" } }, "percent")
-    local nrow = Choices(hrow, "Name and level above the bar", "nameStyle",
-        { { "split", "Name | Level" }, { "center", "Centered" } }, "split")
-    local lrow = Choices(nrow, "Long names", "longNames",
-        { { "short", "Shorten" }, { "cut", "Cut off" } }, "short")
-    local frow = Choices(lrow, "Friendly NPC plates", "friendlyNPCs",
-        { { "game", "Game setting" }, { "off", "Always off" }, { "on", "Always on" } }, "game")
-
-    local flab = W.Text(page, 12, T.accent)
-    flab:SetPoint("TOPLEFT", frow, "BOTTOMLEFT", 0, -16)
-    flab:SetText("Friendly NPCs (ones you can't attack)")
-    local fdd = W.Dropdown(page, 200, { { "name", "Name only" }, { "full", "Full plate with health" } },
-        function() return db.friendlyStyle or "name" end,
-        function(v) db.friendlyStyle = v; NP:ApplyAll() end)
-    fdd:SetPoint("TOPLEFT", flab, "BOTTOMLEFT", 0, -6)
-    fdd:Refresh()
-
-    local plab = W.Text(page, 12, T.accent)
-    plab:SetPoint("TOPLEFT", fdd, "BOTTOMLEFT", 0, -16)
-    plab:SetText("Friendly players")
-    local pdd = W.Dropdown(page, 200, { { "show", "Show" }, { "hide", "Hide (addons still see them)" } },
-        function() return db.friendlyPlayers or "show" end,
-        function(v) db.friendlyPlayers = v; NP:ApplyAll() end)
-    pdd:SetPoint("TOPLEFT", plab, "BOTTOMLEFT", 0, -6)
-    pdd:Refresh()
-
-    local w = W.Stepper(page, "Plate width", function() return db.width end,
-        function(v) db.width = v; NP:ApplyAll() end, 60, 220, 4)
-    w:SetPoint("TOPLEFT", pdd, "BOTTOMLEFT", 0, -16)
-    local h = W.Stepper(page, "Plate height", function() return db.height end,
-        function(v) db.height = v; NP:ApplyAll() end, 4, 24, 1)
-    h:SetPoint("TOPLEFT", w, "BOTTOMLEFT", 0, -6)
-    local ds = W.Stepper(page, "Debuff icon size", function() return db.debuffSize or 20 end,
-        function(v) db.debuffSize = v; NP.RebuildAuras() end, 12, 36, 2, " px")
-    ds:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -6)
-    local qs = W.Stepper(page, "Quest sword size", function() return db.questMarkSize or 14 end,
-        function(v) db.questMarkSize = v; NP.UpdateQuestMarks() end, 8, 28, 2, " px")
-    qs:SetPoint("TOPLEFT", ds, "BOTTOMLEFT", 0, -6)
-    local fa = W.Stepper(page, "Faded plates", function() return db.fadeAlpha or 70 end,
+    Step("Faded plates", function() return db.fadeAlpha or 70 end,
         function(v) db.fadeAlpha = v; NP:ApplyAll() end, 20, 100, 5, " %")
-    fa:SetPoint("TOPLEFT", qs, "BOTTOMLEFT", 0, -6)
+
+    Section("Look")
+    Check("Show the level", "showLevel")
+    Check("Class colors for players", "classColors")
+    Drop("Health text on the bar", { { "percent", "Percent" }, { "value", "Value" }, { "both", "Value and percent" }, { "none", "None" } },
+        "healthMode", "percent")
+    Drop("Name and level above the bar", { { "split", "Name left, level right" }, { "center", "Centered" } }, "nameStyle", "split")
+    Drop("Long names", { { "short", "Shorten to initials" }, { "cut", "Cut off" } }, "longNames", "short")
+    Step("Plate width", function() return db.width end, function(v) db.width = v; NP:ApplyAll() end, 60, 220, 4)
+    Step("Plate height", function() return db.height end, function(v) db.height = v; NP:ApplyAll() end, 4, 24, 1)
+
+    Section("Extras")
+    Check("Execute mark at 20% (Execute, Hammer of Wrath)", "executeMark")
+    Check("Sword beside mobs I still need for a quest", "questMark", function() NP.UpdateQuestMarks() end)
+    Step("Quest sword size", function() return db.questMarkSize or 14 end,
+        function(v) db.questMarkSize = v; NP.UpdateQuestMarks() end, 8, 28, 2, " px")
+    Drop("Friendly NPC plates", { { "game", "Game setting" }, { "off", "Always off" }, { "on", "Always on" } }, "friendlyNPCs", "game",
+        function() NP.ApplyFriendlyNPC(); NP:ApplyAll() end)
+    Drop("Friendly NPCs (ones you can't attack)", { { "name", "Name only" }, { "full", "Full plate with health" } }, "friendlyStyle", "name")
+    Drop("Friendly players", { { "show", "Show" }, { "hide", "Hide (addons still see them)" } }, "friendlyPlayers", "show")
 
     local note = W.Text(page, 11, T.desc)
-    note:SetPoint("TOPLEFT", fa, "BOTTOMLEFT", 0, -18)
+    note:SetPoint("TOPLEFT", 4, y - 8)
     note:SetWidth(width)
-    note:SetJustifyV("TOP")
+    note:SetJustifyH("LEFT")
     note:SetSpacing(3)
     note:SetText("The game still decides which plates exist and where they sit (V and Shift+V toggle enemy and friendly "
-        .. "plates; the Interface options control stacking and distance). Casts on other units only show if your Classic "
-        .. "version reports them. Untick Nameplates under Modules and reload to go back to Blizzard's.")
+        .. "plates; the game's Interface options control stacking and distance). Untick Nameplates under Modules and "
+        .. "reload to go back to Blizzard's.")
+    page.contentHeight = -y + 60
 end)
