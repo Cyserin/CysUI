@@ -9,7 +9,7 @@
 --   * name (with level) above, health percent inside
 --   * threat as the bar's whole color (Tank: green while you hold it, yellow when you are losing it, blue when
 --     another tank has it, orange when it's loose; DPS: yellow when you are about to pull, orange when it's on you)
---   * your own debuffs on the mob, plus a small row of raid debuffs from anyone (Sunder, curses, Judgements ...),
+--   * your own debuffs on the mob, plus a small row of other players' raid debuffs (Sunder, curses, Judgements ...),
 --     a small cast bar with a spark, raid markers, a white edge on the plate under your mouse
 --   * an execute mark at 20% on enemy bars for Warriors (Execute) and Paladins (Hammer of Wrath)
 --
@@ -311,6 +311,8 @@ local function ThreatColor(unit)
     local s = ThreatStatus(unit)
     local aggro = HasAggro(unit)
     if mode == "dps" then
+        -- alone with no pet, everything is always on you: the warning colors would say nothing
+        if not IsInGroup() and not UnitExists("pet") then return end
         if aggro then return 1, 0.45, 0.05 end -- it's on you
         if s == 1 and db.pullWarn ~= false then return 1, 0.82, 0.2 end -- you are about to pull it
         return
@@ -328,7 +330,7 @@ local MAX_AURAS = 5
 local MAX_ALL = 8
 local MAX_RAID = 8
 
--- Other players' debuffs: "raid" = a small row of raid debuffs from ANY caster (Sunder Armor, Faerie Fire, curses,
+-- Other players' debuffs: "raid" = a small row of raid debuffs from OTHER players (Sunder Armor, Faerie Fire, curses,
 -- Judgements, vulnerabilities ... the list is in Modules\RaidDebuffs), "all" = every debuff from everyone in the
 -- main row, "off" = only yours. The game fills these icons itself, so they keep working in combat on Forever, and
 -- an icon only shows while that debuff is up.
@@ -421,9 +423,15 @@ UpdateCast = Guard("Nameplate cast bar", UpdateCast)
 function NP:ApplySize(p)
     local db = DB()
     p:SetSize(db.width, db.height)
-    p.name:SetFont(CysUICompat.Font(), CysUICompat.FontSize(10), "OUTLINE")
-    p.level:SetFont(CysUICompat.Font(), CysUICompat.FontSize(10), "OUTLINE")
+    p.name:SetFont(CysUICompat.Font(), CysUICompat.FontSize(11), "OUTLINE")
+    p.level:SetFont(CysUICompat.Font(), CysUICompat.FontSize(11), "OUTLINE")
     p.healthText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(max(db.height - 3, 7)), "OUTLINE")
+    -- health text on the right, clear of the execute line (or in the middle: setting "Health text position")
+    p.healthText:ClearAllPoints()
+    if db.healthPos == "middle" then p.healthText:SetPoint("CENTER", p, "CENTER", 0, 0)
+    else p.healthText:SetPoint("RIGHT", p, "RIGHT", -4, 0) end
+    p.shade:SetShown(db.shade ~= false)
+    p.cast.shade:SetShown(db.shade ~= false)
     local ch = max(floor(db.height * 0.8), 8)
     p.cast:SetHeight(ch)
     p.cast.icon:SetSize(ch + 2, ch + 2)
@@ -452,9 +460,20 @@ function NP:ApplySize(p)
     -- the execute mark sits at 20% of the health bar (the bar is the plate minus its 1 px border)
     p.exec:ClearAllPoints()
     local x = floor((db.width - 2) * EXECUTE_PCT + 0.5)
-    -- it pokes a few px above and below the bar so it reads as a tick, not just a seam in the fill
-    p.exec:SetPoint("TOP", p.health, "TOPLEFT", x, 4)
-    p.exec:SetPoint("BOTTOM", p.health, "BOTTOMLEFT", x, -4)
+    p.exec:SetPoint("TOP", p.health, "TOPLEFT", x, 0)
+    p.exec:SetPoint("BOTTOM", p.health, "BOTTOMLEFT", x, 0)
+end
+
+-- the soft shading of the unit frames: darker toward the bottom. It lies over the bar's fill and only follows its
+-- size, so it works with any color and with locked health.
+local function Shade(bar)
+    local s = bar:CreateTexture(nil, "ARTWORK", nil, 2)
+    s:SetTexture(FLAT)
+    s:SetAllPoints(bar:GetStatusBarTexture())
+    if not (CreateColor and s.SetGradient and pcall(s.SetGradient, s, "VERTICAL", CreateColor(0, 0, 0, 0.40), CreateColor(1, 1, 1, 0.08))) then
+        s:SetAlpha(0)
+    end
+    return s
 end
 
 -- a thin gold bracket beside the plate: [ on the left, ] on the right
@@ -486,18 +505,26 @@ local function CreatePlate(base)
     p.health:SetStatusBarTexture(FLAT)
     p.health:SetPoint("TOPLEFT", 1, -1)
     p.health:SetPoint("BOTTOMRIGHT", -1, 1)
+    p.shade = Shade(p.health)
 
-    -- execute mark: a bold white tick with a solid black outline at 20% of the bar, sticking out
-    -- past the top and bottom edges so it stands out on any bar colour (over the fill, under the text)
+    -- the target's gold edge: a second line around the plate's own border, 2 px together
+    local te = CreateFrame("Frame", nil, p)
+    te:SetPoint("TOPLEFT", -1, 1)
+    te:SetPoint("BOTTOMRIGHT", 1, -1)
+    te.edges = W.Border(te, 1, T.accent, "BORDER")
+    te:Hide()
+    p.targetEdge = te
+
+    -- execute mark: a thin light line with a soft dark edge at 20% of the bar (over the fill, under the text)
     local ex = CreateFrame("Frame", nil, p.health)
     ex:SetFrameLevel(p.health:GetFrameLevel() + 2)
-    ex:SetWidth(5)
-    ex:SetPoint("TOP", p.health, "TOP", 0, 4)
-    ex:SetPoint("BOTTOM", p.health, "BOTTOM", 0, -4)
-    local edge = W.Texture(ex, "ARTWORK", { 0, 0, 0, 1 })
+    ex:SetWidth(3)
+    ex:SetPoint("TOP", p.health, "TOP", 0, 0)
+    ex:SetPoint("BOTTOM", p.health, "BOTTOM", 0, 0)
+    local edge = W.Texture(ex, "ARTWORK", { 0, 0, 0, 0.45 })
     edge:SetAllPoints()
     ex.line = W.Texture(ex, "OVERLAY", { 1, 1, 1, 0.95 })
-    ex.line:SetPoint("TOPLEFT", 1, -1); ex.line:SetPoint("BOTTOMRIGHT", -1, 1)
+    ex.line:SetPoint("TOPLEFT", 1, 0); ex.line:SetPoint("BOTTOMRIGHT", -1, 0)
     ex:Hide()
     p.exec = ex
 
@@ -528,8 +555,9 @@ local function CreatePlate(base)
     -- cast bar tucked right under the plate
     p.cast = CreateFrame("StatusBar", nil, p)
     p.cast:SetStatusBarTexture(FLAT)
-    p.cast:SetPoint("TOPLEFT", p, "BOTTOMLEFT", 0, -1)
-    p.cast:SetPoint("TOPRIGHT", p, "BOTTOMRIGHT", 0, -1)
+    p.cast:SetPoint("TOPLEFT", p, "BOTTOMLEFT", 0, -3)
+    p.cast:SetPoint("TOPRIGHT", p, "BOTTOMRIGHT", 0, -3)
+    p.cast.shade = Shade(p.cast)
     W.Texture(p.cast, "BACKGROUND", { 0, 0, 0, 0.7 }):SetAllPoints()
     W.Border(p.cast, 1, { 0, 0, 0, 1 }, "BORDER")
     p.cast.icon = p.cast:CreateTexture(nil, "ARTWORK")
@@ -662,6 +690,7 @@ local function SetNameOnly(p, on)
     if on then
         p.exec:Hide()
         for _, m in ipairs(p.marks) do m:Hide() end
+        p.targetEdge:Hide()
         p.cast:Hide()
         p.cast:SetScript("OnUpdate", nil)
     end
@@ -751,12 +780,12 @@ function NP:Update(p)
         p.healthText:SetText("")
     elseif locked then
         -- WoW Forever: the game formats the locked numbers itself
-        CysUICompat.LockedUnitText(p.healthText, unit, "health", hm == "both" and "valuepct" or hm)
+        CysUICompat.LockedUnitText(p.healthText, unit, "health", hm == "both" and "valuepctplain" or hm)
     elseif mx > 0 then
         local pct = mx <= 100 and cur or floor(cur / mx * 100 + 0.5)
         local short = AbbreviateNumbers and AbbreviateNumbers(cur) or tostring(cur)
         if hm == "value" then p.healthText:SetText(short)
-        elseif hm == "both" then p.healthText:SetText(format("%s  |cFFFFD100%d%%|r", short, pct))
+        elseif hm == "both" then p.healthText:SetText(format("%s  %d%%", short, pct))
         else p.healthText:SetText(format("%d%%", pct)) end
     else
         p.healthText:SetText("")
@@ -769,7 +798,7 @@ function NP:Update(p)
     if Secret(dead) then dead = false end
     if hasExecute and db.executeMark ~= false and attackable and not dead then
         local inRange = not locked and mx > 0 and cur > 0 and cur / mx <= EXECUTE_PCT
-        if inRange then p.exec.line:SetColorTexture(1, 0.85, 0.1, 1) else p.exec.line:SetColorTexture(1, 1, 1, 1) end
+        if inRange then p.exec.line:SetColorTexture(1, 0.85, 0.1, 1) else p.exec.line:SetColorTexture(1, 1, 1, 0.8) end
         p.exec:Show()
     else
         p.exec:Hide()
@@ -818,7 +847,9 @@ function NP:Update(p)
         end
     end
     if name then p.name:SetText(name) end
-    PaintColor(p.name, "SetTextColor", unit, BaseColor(unit))
+    -- mob names are white (dark red on dark ground was hard to read); players keep their class color
+    if db.nameColor == "reaction" or IsPlayerUnit(unit) then PaintColor(p.name, "SetTextColor", unit, BaseColor(unit))
+    else p.name:SetTextColor(1, 1, 1) end
 
     -- the target gets a gold frame, gold side marks and a little extra size; other plates fade a little
     local onTarget = UnitIsUnit(unit, "target")
@@ -826,8 +857,10 @@ function NP:Update(p)
     local isTarget = db.targetHighlight and onTarget
     local hover = p.cysHover and not onTarget and db.mouseover ~= false
     W.SetBorder(p.border, isTarget and T.accent or hover and HOVER_EDGE or BLACK_EDGE)
+    if isTarget then W.SetBorder(p.targetEdge.edges, T.accent) end
+    p.targetEdge:SetShown(isTarget and true or false)
     p:SetScale(isTarget and 1.15 or 1)
-    local marks = onTarget and db.targetMarks ~= false
+    local marks = onTarget and db.targetMarks == true
     for _, m in ipairs(p.marks) do
         if marks then for _, t in ipairs(m.parts) do t:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 1) end end
         m:SetShown(marks)
@@ -909,32 +942,29 @@ local function SilenceBlizzard(base)
     end
 end
 
--- your debuffs in the main row; with the raid row on, raid debuffs (your own Sunder too) move to that row
+-- your own debuffs, all of them, in the main row; the raid row holds only what other players put on
 function NP.AuraGroups()
     local mode = OtherMode()
     if mode == "all" then return { { key = "mine", filter = "HARMFUL", max = MAX_ALL } } end
-    local g = { key = "mine", filter = "HARMFUL|PLAYER", max = MAX_AURAS }
-    local ids = mode == "raid" and RaidIDs()
-    if ids then g.cand = { excludeSpellIDs = ids } end
-    return { g }
+    return { { key = "mine", filter = "HARMFUL|PLAYER", max = MAX_AURAS } } -- everything you put on it, big
 end
 
 function NP.MakeAuraBox(p, unit)
     local size = DB().debuffSize or 20
     p.cysAuraBox = CysUICompat.AuraContainer(p, unit, {
-        point = { "BOTTOMLEFT", p, "TOPLEFT", 0, 16 },
-        anchor = "BOTTOMLEFT", growV = "UP", size = size, gap = 2, noClicks = true,
+        point = { "BOTTOMLEFT", p, "TOPLEFT", 0, 18 },
+        anchor = "BOTTOMLEFT", growV = "UP", size = size, gap = 2, noClicks = true, cornerCount = true,
         groups = NP.AuraGroups(),
     }) or false
     p.cysAuraCap = nil
-    -- raid debuffs from anyone: a smaller row above yours (it keeps its spot, so the icons never jump around)
+    -- raid debuffs from everyone else ("!PLAYER" = not yours): a smaller row above yours (it keeps its spot, so the icons never jump around)
     local ids = OtherMode() == "raid" and RaidIDs()
     if ids then
         local rs = max(10, floor(size * 0.7 + 0.5))
         p.cysRaidBox = CysUICompat.AuraContainer(p, unit, {
-            point = { "BOTTOMLEFT", p, "TOPLEFT", 0, 16 + size + 3 },
-            anchor = "BOTTOMLEFT", growV = "UP", size = rs, gap = 1, noClicks = true,
-            groups = { { key = "raid", filter = "HARMFUL", max = MAX_RAID, cand = { includeSpellIDs = ids } } },
+            point = { "BOTTOMLEFT", p, "TOPLEFT", 0, 18 + size + 3 },
+            anchor = "BOTTOMLEFT", growV = "UP", size = rs, gap = 1, noClicks = true, cornerCount = true,
+            groups = { { key = "raid", filter = "HARMFUL|!PLAYER", max = MAX_RAID, cand = { includeSpellIDs = ids } } },
         }) or false
     else
         p.cysRaidBox = false
@@ -1131,6 +1161,8 @@ end
 function NP.Enable()
     -- one-time: threat coloring follows your role by itself unless you pick one
     if not DB().threatAuto then DB().threatAuto = true; DB().threat = "auto" end
+    -- one-time (0.58.59): the gold edge alone marks the target; the side marks can be ticked back on
+    if not DB().plateLook then DB().plateLook = 1; DB().targetMarks = false end
     pcall(NP.RefreshRole)
     pcall(NP.RefreshExecute)
     -- learning Execute / Hammer of Wrath (or a respec) turns the execute mark on without a reload
@@ -1215,7 +1247,6 @@ CUI:RegisterPage("Nameplates", function(page)
     local width = 480
     W.Header(page, "Nameplates", width):SetPoint("TOPLEFT", 0, -4)
     -- older saves: fill in defaults that used to be set on first view
-    if db.targetMarks == nil then db.targetMarks = true end
     if db.fadeOthers == nil then db.fadeOthers = true end
     if db.castTime == nil then db.castTime = true end
     if db.kickCast == nil then db.kickCast = true end
@@ -1291,7 +1322,7 @@ CUI:RegisterPage("Nameplates", function(page)
     notes:SetJustifyH("LEFT")
     notes:SetSpacing(3)
     notes:SetText("|cFFFFD100Tank|r - green: you hold it, yellow: losing it, blue: another tank has it, orange: loose\n"
-        .. "|cFFFFD100Damage / Healer|r - yellow: about to pull, orange: it's on you\n"
+        .. "|cFFFFD100Damage / Healer|r - yellow: about to pull, orange: it's on you (group or pet only)\n"
         .. "|cFFFFD100Auto|r - your group role; solo it reads Defensive Stance, Bear Form, Rockbiter or a Protection build")
     y = y - 62
     CheckOn("Tank: yellow when you are losing the mob", "losingWarn")
@@ -1325,6 +1356,9 @@ CUI:RegisterPage("Nameplates", function(page)
     Check("Class colors for players", "classColors")
     Drop("Health text on the bar", { { "percent", "Percent" }, { "value", "Value" }, { "both", "Value and percent" }, { "none", "None" } },
         "healthMode", "percent")
+    Drop("Health text position", { { "right", "Right side" }, { "middle", "Middle" } }, "healthPos", "right")
+    Drop("Mob names", { { "white", "White" }, { "reaction", "Red, yellow or green" } }, "nameColor", "white")
+    CheckOn("Soft shading on the bars, like the unit frames", "shade")
     Drop("Name and level above the bar", { { "split", "Name left, level right" }, { "center", "Centered" } }, "nameStyle", "split")
     Drop("Long names", { { "short", "Shorten to initials" }, { "cut", "Cut off" } }, "longNames", "short")
     Step("Plate width", function() return db.width end, function(v) db.width = v; NP:ApplyAll() end, 60, 220, 4)

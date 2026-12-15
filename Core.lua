@@ -541,6 +541,13 @@ if CysChangelog then
                   "Damage Meter: optional - show Deaths after a wipe until the next pull, and reset the meter in a new instance (never, ask or always).",
               },
               improved = {
+                  "Nameplates: mobs keep their normal color while you are alone without a pet. The orange warning (it's on you) only shows when someone else could be holding it.",
+                  "Nameplates: easier to read. Mob names are white, health numbers are white and sit on the right, and the bars have the same soft shading as the unit frames.",
+                  "Nameplates: your target has one clear gold edge. The side marks are off now and can be ticked back on.",
+                  "Nameplates: all your own debuffs sit together in the big row. The small row above is only for other players' raid debuffs.",
+                  "Nameplates: debuff stacks are gold on the corner of the icon, so they no longer cover the time.",
+                  "Nameplates: the Execute mark is a thin line that no longer runs through the numbers.",
+                  "Battle Shout warning: sits higher on the screen, away from the nameplates (only if you never moved it).",
                   "Nameplates: the settings page is sorted into Threat, Debuffs, Casts, Target and mouse, Look and Extras, and every choice is now a dropdown.",
                   "Nameplates: the Warrior row (Sunder Armor, Thunder Clap, Demoralizing Shout from any Warrior) is now part of the raid debuff row, for every class.",
                   "Damage Meter: bars glide to their new length and have a soft shade. New choices for the bar texture (also those shared by other addons), short or full numbers, class or spec icons, and each player's share in % after the fight.",
@@ -549,7 +556,9 @@ if CysChangelog then
                   "Damage Meter: during a fight, other players' spell breakdowns open in more cases.",
               },
               fixed = {
+                  "Damage Meter: DPS and fight length are right again when the game's own fight clock has been running for hours. Mid-fight the DPS part is left out until the fight ends; before, it showed a long number like 0.31003967043027.",
                   "Bags: the close button on Cys's Bags works in combat.",
+                  "Bags: the Disenchant button and DE mode now cast when you click.",
                   "Damage Meter: new windows no longer open on top of each other.",
                   "Damage Meter: hits that landed in the same instant are in the right order in the death recap.",
               },

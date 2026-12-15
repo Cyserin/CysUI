@@ -524,6 +524,8 @@ function Compat.LockedUnitText(fs, unit, kind, mode)
         if mode == "percent" then
             if pct == nil then error("no percent") end
             fs:SetFormattedText("%.0f%%", pct)
+        elseif mode == "valuepctplain" then -- the same without the gold percent (nameplates)
+            if pct == nil then fs:SetText(Abbrev(cur)) else fs:SetFormattedText("%s  %.0f%%", Abbrev(cur), pct) end
         elseif (mode == "both" and kind == "health") or mode == "valuepct" then
             if pct == nil then fs:SetText(Abbrev(cur)) else fs:SetFormattedText("%s  |cFFFFD100%.0f%%|r", Abbrev(cur), pct) end
         elseif mode == "both" or mode == "max" then
@@ -789,7 +791,12 @@ local function AuraCellInit(spec)
         top:EnableMouse(false)
         local count = top:CreateFontString(nil, "OVERLAY")
         count:SetFont(CysUICompat.Font(), CysUICompat.FontSize(math.max(8, math.floor(size * 0.45))), "OUTLINE")
-        count:SetPoint("BOTTOMRIGHT", 1, 0)
+        if spec.cornerCount then -- small icons: stacks in gold on the top corner, so they never sit on the time
+            count:SetPoint("CENTER", button, "TOPRIGHT", -2, -1)
+            count:SetTextColor(1, 0.82, 0)
+        else
+            count:SetPoint("BOTTOMRIGHT", 1, 0)
+        end
         -- optional fixed-colour 1px edge (player buffs use the theme border), drawn under the debuff-type tint
         if spec.edgeColor then
             local c = spec.edgeColor

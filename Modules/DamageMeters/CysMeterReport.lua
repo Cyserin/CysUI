@@ -106,6 +106,7 @@ local function GetList(sel, dt)
     local ok, s
     if sel.kind == "id" then ok, s = pcall(C_DamageMeter.GetCombatSessionFromID, sel.id, dt)
     else ok, s = pcall(C_DamageMeter.GetCombatSessionFromType, sel.kind == "overall" and ST.Overall or ST.Current, dt) end
+    if ok then M.FixRates(s, M.OwnSecs(sel.kind == "id" and sel.id or nil, sel.kind ~= "overall" and ST.Current or nil)) end
     return ok and type(s) == "table" and s or nil
 end
 local function GetSource(sel, dt, guid, creature)
@@ -479,8 +480,10 @@ end
 local function Fits(tl, s)
     if not (tl and s and Plain(s.sessionID)) then return false end
     for _, o in ipairs(R.timelines) do if o.sid == s.sessionID then return false end end
-    if not Plain(s.durationSeconds) or not tl.stop then return s.sessionID > tl.before end
-    return abs(s.durationSeconds - tl.stop) < max(10, tl.stop * 0.35)
+    local len = M.OwnSecs(s.sessionID) or s.durationSeconds
+    -- a length hours past ours is the game's clock running on, not another fight
+    if not Plain(len) or not tl.stop or len > tl.stop + 1800 then return s.sessionID > tl.before end
+    return abs(len - tl.stop) < max(10, tl.stop * 0.35)
 end
 local function TimelineOf(sid)
     for i = #R.timelines, 1, -1 do if R.timelines[i].sid == sid then return R.timelines[i] end end
@@ -551,6 +554,12 @@ local function Pump() -- saves the waiting boss tries once their numbers are unl
         end
     end
     if not p.sel then return end
+    if p.sel.id and not M.OwnSecs(p.sel.id) then -- pulled on without leaving combat while the game's clock is hours off
+        local _, list = NewestID()
+        for _, s in ipairs(list) do
+            if Plain(s.sessionID) and s.sessionID == p.sel.id and Plain(s.durationSeconds) and s.durationSeconds > p.dur + 1800 then M.SetSecs(p.sel.id, max(1, p.dur)) end
+        end
+    end
     p.busy = true
     Read(p.sel, function(F, why)
         p.busy = nil
@@ -1530,7 +1539,7 @@ local function FightOptions()
         local s = list[i]
         if Plain(s.sessionID) and #out < 16 then
             local name = PlainText(s.name) or ("Fight " .. s.sessionID)
-            out[#out + 1] = { "id:" .. s.sessionID, name .. (Length(s.durationSeconds) and ("  |cFFB9AE99" .. Length(s.durationSeconds) .. "|r") or "") }
+            out[#out + 1] = { "id:" .. s.sessionID, name .. (Length(M.OwnSecs(s.sessionID) or s.durationSeconds) and ("  |cFFB9AE99" .. Length(M.OwnSecs(s.sessionID) or s.durationSeconds) .. "|r") or "") }
         end
     end
     if view.saved then

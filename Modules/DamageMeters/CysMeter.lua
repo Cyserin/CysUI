@@ -242,12 +242,71 @@ local function WhoIs(src)
 end
 
 local function SessionKind(win) return win.cfg.segment == "overall" and ST.Overall or ST.Current end
+
+-- The game's fight clock can run on from hours ago on WoW Forever: a 35 second fight then counts as 3.6 hours and
+-- every per-second number comes out near zero. So we time the fight ourselves. When the game's clock is far off, the
+-- per-second numbers are worked out from the total and our time. Mid-fight the totals are locked and can't be
+-- divided, so then the per-second part is left out until the fight ends.
+local clock = { own = {} } -- start, stop, last, bad; own = fight id -> our length, for fights the game timed wrong
+local function ClockSecs()
+    local stop = clock.stop or GetTime()
+    if clock.stop and clock.last and IsInGroup and IsInGroup() then stop = max(stop, clock.last) end -- dead while the group fights on
+    return max(1, stop - clock.start)
+end
+local function ClockTest() -- mid-fight: only the game's fight length can be read
+    if not clock.start or clock.stop or not C_DamageMeter.GetSessionDurationSeconds then return end
+    local ok, d = pcall(C_DamageMeter.GetSessionDurationSeconds, ST.Current)
+    if ok and type(d) == "number" and not Secret(d) then clock.bad = d > ClockSecs() + 120 end
+end
+local function ClockDone() -- after the fight: what length do the game's own numbers add up to?
+    if not clock.start or not clock.stop then return end
+    local ok, s = pcall(C_DamageMeter.GetCombatSessionFromType, ST.Current, DT.DamageDone)
+    local src = ok and type(s) == "table" and type(s.combatSources) == "table" and s.combatSources[1]
+    local total, per = src and src.totalAmount, src and src.amountPerSecond
+    if type(total) == "number" and type(per) == "number" and not Secret(total) and not Secret(per) and total > 0 then
+        clock.bad = per <= 0 or total / per > ClockSecs() + 120
+    end
+    if not clock.bad then return end
+    local okL, list = pcall(C_DamageMeter.GetAvailableCombatSessions)
+    local newest = okL and type(list) == "table" and list[#list]
+    local id = type(newest) == "table" and newest.sessionID
+    if type(id) == "number" and not Secret(id) and id ~= clock.before then clock.own[id] = ClockSecs() end
+end
+local function ClockNewest()
+    local ok, list = pcall(C_DamageMeter.GetAvailableCombatSessions)
+    local s = ok and type(list) == "table" and list[#list]
+    local id = type(s) == "table" and s.sessionID
+    return type(id) == "number" and not Secret(id) and id or nil
+end
+-- our length for a fight, only when the game's is wrong: by fight id, or the current fight
+local function OwnSecs(id, kind)
+    if id then return clock.own[id] end
+    if kind == ST.Current and clock.start and clock.bad then return ClockSecs() end
+    return nil
+end
+local function FixRates(t, secs)
+    if not (secs and type(t) == "table") then return t end
+    pcall(function()
+        t.durationSeconds = secs
+        for _, list in ipairs({ t.combatSources or false, t.combatSpells or false }) do
+            for _, s in ipairs(list or {}) do
+                local v = s.totalAmount
+                if type(v) == "number" and not Secret(v) then s.amountPerSecond = v / secs else s.amountPerSecond = nil end
+            end
+        end
+    end)
+    return t
+end
 local function SessionSource(win, src)
     local mode = Mode(win)
+    local ok, detail
     if win.segmentID and C_DamageMeter.GetCombatSessionSourceFromID then
-        return pcall(C_DamageMeter.GetCombatSessionSourceFromID, win.segmentID, mode.type, WhoIs(src), src.sourceCreatureID)
+        ok, detail = pcall(C_DamageMeter.GetCombatSessionSourceFromID, win.segmentID, mode.type, WhoIs(src), src.sourceCreatureID)
+    else
+        ok, detail = pcall(C_DamageMeter.GetCombatSessionSourceFromType, SessionKind(win), mode.type, WhoIs(src), src.sourceCreatureID)
     end
-    return pcall(C_DamageMeter.GetCombatSessionSourceFromType, SessionKind(win), mode.type, WhoIs(src), src.sourceCreatureID)
+    if ok then FixRates(detail, OwnSecs(win.segmentID, SessionKind(win))) end
+    return ok, detail
 end
 local function Fetch(win)
     local mode = Mode(win)
@@ -257,7 +316,7 @@ local function Fetch(win)
     else
         ok, session = pcall(C_DamageMeter.GetCombatSessionFromType, SessionKind(win), mode.type)
     end
-    if ok and type(session) == "table" then return session end
+    if ok and type(session) == "table" then return FixRates(session, OwnSecs(win.segmentID, SessionKind(win))) end
     return nil
 end
 -- one list of a given kind for the window's fight (the Overview window reads several)
@@ -268,7 +327,7 @@ local function FetchType(win, dtType, kind)
     else
         ok, session = pcall(C_DamageMeter.GetCombatSessionFromType, kind or SessionKind(win), dtType)
     end
-    if ok and type(session) == "table" then return session end
+    if ok and type(session) == "table" then return FixRates(session, OwnSecs(not kind and win.segmentID or nil, kind or SessionKind(win))) end
     return nil
 end
 -- Can the game's meter be used at all on this character right now? (Its own on/off setting only governs the
@@ -1510,7 +1569,7 @@ function Paint(win)
                 if db.pct and Plain(src.totalAmount) and Plain(session.totalAmount) and session.totalAmount > 0 then
                     pct = string.format("  |cFFF0D48A%.1f%%%%|r", src.totalAmount / session.totalAmount * 100)
                 end
-                if mode.per then
+                if mode.per and type(src.amountPerSecond) == "number" then
                     local per, fP = Num(src.amountPerSecond)
                     if mode.first then total, per, fT, fP = per, total, fP, fT end -- DPS / HPS: the per-second figure leads
                     if db.second then okV = pcall(r.value.SetFormattedText, r.value, fT .. " |cFFD8D8D8(" .. fP .. ")|r" .. pct, total, per)
@@ -2382,7 +2441,7 @@ function OpenMenu(win, which, keep)
                     added = added + 1
                     local name = (type(s.name) == "string" and not Secret(s.name) and s.name ~= "" and s.name) or ("Fight " .. s.sessionID)
                     Item(name, win.segmentID == s.sessionID, Show(function() win.segmentID = s.sessionID; win.segmentName = name end),
-                        { right = Length(s.durationSeconds) or "", tag = IsBoss(s, name) and "BOSS" or nil })
+                        { right = Length(clock.own[s.sessionID] or s.durationSeconds) or "", tag = IsBoss(s, name) and "BOSS" or nil })
                 end
             end
         end
@@ -2467,6 +2526,7 @@ end
 local wipeWin -- the window switched to Deaths after a wipe, and what it showed before
 if CUI.MeterReportBody then
     CUI.MeterReportBody({ db = db, DT = DT, ST = ST, Short = Short, Plain = Plain, PlainText = PlainText, IsTrue = IsTrue, Length = Length,
+        FixRates = FixRates, OwnSecs = OwnSecs, SetSecs = function(id, secs) clock.own[id] = secs end,
         NameKey = NameKey, Casters = Casters, Recap = Recap, RecapSpell = RecapSpell, BarTexture = BarTexture, CLASS_SHEET = CLASS_SHEET, SKULL = SKULL,
         OnWipe = function()
             local win = wins[1]
@@ -2582,6 +2642,7 @@ ev:SetScript("OnEvent", function(_, event, ...)
         if type(name) == "string" and not Secret(name) and name ~= "" then db.bossNames[name] = true end
         return
     elseif event == "DAMAGE_METER_RESET" then
+        clock.own = {}
         for _, win in ipairs(wins) do win.segmentID = nil; win.offset = 0 end
     elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" or event == "GROUP_ROSTER_UPDATE"
         or event == "ZONE_CHANGED_NEW_AREA" then
@@ -2589,8 +2650,15 @@ ev:SetScript("OnEvent", function(_, event, ...)
         if event == "PLAYER_REGEN_DISABLED" then
             if wipeWin then BackFromWipe() end
             fightStart, fightEnd = GetTime(), nil
+            clock.start, clock.stop, clock.last, clock.before = fightStart, nil, nil, ClockNewest() -- clock.bad keeps its last answer until tested
         elseif event == "PLAYER_REGEN_ENABLED" then
-            if fightStart then fightEnd = GetTime(); TimerText(fightEnd - fightStart) end
+            if fightStart then
+                fightEnd = GetTime(); TimerText(fightEnd - fightStart)
+                clock.stop = fightEnd
+                for _, wait in ipairs({ 0.2, 1.5, 4 }) do -- the numbers unlock a moment after the fight
+                    C_Timer.After(wait, function() if clock.stop and not InCombatLockdown() then ClockDone(); Queue() end end)
+                end
+            end
             if keysPending then ApplyKeys() end
         end
         if event == "PLAYER_REGEN_DISABLED" and db.autoCurrent then -- a new fight: windows looking at an old one come back
@@ -2603,6 +2671,13 @@ ev:SetScript("OnEvent", function(_, event, ...)
     elseif event == "PLAYER_ENTERING_WORLD" then
         groupIds = nil
         C_Timer.After(2, function() QuietGame(); Refresh(); InstanceCheck() end)
+    elseif clock.start then -- new numbers
+        local now = GetTime()
+        if not clock.stop then
+            if now - (clock.tested or 0) > 1 then clock.tested = now; ClockTest() end
+        elseif now - (clock.last or clock.stop) < 10 then
+            clock.last = now
+        end
     end
     Queue()
 end)

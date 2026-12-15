@@ -38,7 +38,7 @@ alert.text:SetPoint("CENTER")
 alert.text:SetTextColor(1, 0.35, 0.25)
 alert.text:SetText("BATTLE SHOUT MISSING")
 alert:Hide()
-CUI:RegisterMovable(alert, "warriorshout", "Battle Shout Alert", { point = "CENTER", x = 0, y = 220 })
+CUI:RegisterMovable(alert, "warriorshout", "Battle Shout Alert", { point = "CENTER", x = 0, y = 330 })
 
 -- every rank of Battle Shout: the first rank's ID stops counting once a higher rank replaces it
 local SHOUT_RANKS = { 6673, 5242, 6192, 11549, 11550, 11551, 25289 }
@@ -637,7 +637,7 @@ local function EnableReminder()
     remindFrame.text:SetTextColor(1, 0.35, 0.25)
     remindFrame.text:SetText("BATTLE SHOUT MISSING - ask your Warrior")
     remindFrame:Hide()
-    CUI:RegisterMovable(remindFrame, "shoutremind", "Battle Shout Reminder", { point = "CENTER", x = 0, y = 220 })
+    CUI:RegisterMovable(remindFrame, "shoutremind", "Battle Shout Reminder", { point = "CENTER", x = 0, y = 330 })
     CUI.ShoutRemindRefresh = UpdateReminder
     local ev = CreateFrame("Frame")
     for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "GROUP_ROSTER_UPDATE",
