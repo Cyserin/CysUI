@@ -30,7 +30,7 @@ Every item below has its own switch in `/cui`. Anything marked *(layout)* can be
 - **Layout mode**: drag and resize everything, snap to a grid, reset one or all.
 
 ## Cys's modules
-- **Bags** *(layout)*: one categorized window with a sidebar, search, sort, an "All slots" view, drag to recategorize.
+- **Bags** *(layout)*: one categorized window with a sidebar, search, sort, an "All slots" view, drag to recategorize. Or pick the **One bag** layout: every slot in one compact grid that never scrolls, 10 to 20 columns, equipment sets together or in their slots with a color strip per set, empty slots all or as one, optional split by bag, dots on new items, faded junk. Layout choices on the Bags page (or the gear in the bag window).
 - **Upgrade**: scores gear with stat weights you choose, shows the score and Upgrade / Downgrade on item tooltips, marks bag items that beat what you wear. SixtyUpgrades CSV import, weapon speed counts, profiles switch with your talent spec.
 - **Skills** *(layout)*: when a weapon skill, Defense or profession goes up, a short line like "Axes 13 / 85" floats up above the player frame and fades.
 - **Mail**: tick mails, shift-click for a range, Open or Return the ticked ones.

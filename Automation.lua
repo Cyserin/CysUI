@@ -41,6 +41,13 @@ local DEFAULTS = {
     bagPlusSlots = true,     -- Cys's Bags: a "+" drop slot at the end of each category
     bagItemLevel = true,     -- Cys's Bags: item level in the corner of gear
     bagBoEText = true,       -- Cys's Bags: small BoE tag on Bind on Equip gear
+    bagStyle = "cats",       -- Cys's Bags: cats (sidebar and sections) / one (every slot in one grid)
+    bagCols = 12,            -- One bag: slots per row
+    bagSetStyle = "block",   -- One bag: equipment sets together under the grid / marks (where they are); a color strip either way
+    bagEmpty = "all",        -- One bag: every empty slot / one (a single slot with the number of free ones)
+    bagSplitBags = false,    -- One bag: a heading and a grid per bag
+    bagNewMark = true,       -- One bag: gold dot on items that came in since you last closed the bags
+    bagFadeJunk = true,      -- One bag: grey items faded
     bagSortReagent = true,   -- Cys's Bags: sorting also fills the reagent bag (WoW Forever)
     trainAll = true,         -- a Train all button on trainer windows (nothing is bought until you click it)
     autoResurrect = false,   -- accept a resurrection, unless the caster is still in a fight
@@ -843,7 +850,7 @@ CUI:RegisterPage("Bags", function(page)
     local db = DB()
     local width = 520
     local y = -4
-    W.Header(page, "Cys's Bags", width):SetPoint("TOPLEFT", 0, y)
+    W.Header(page, "Bag layout", width):SetPoint("TOPLEFT", 0, y)
     y = y - 30
     local function BagsRefresh() if _G.CysBags and CysBags.IsShown and CysBags:IsShown() then CysBags.dirty = true; pcall(CysBags.Refresh, CysBags) end end
     local function Check(label, key, refresh)
@@ -853,18 +860,57 @@ CUI:RegisterPage("Bags", function(page)
         if refresh then c:HookScript("OnClick", refresh) end
         return c
     end
-    Check("Open the bags at a vendor, bank, mailbox or Auction House", "autoBags")
+    -- layout: the style and what goes with it
+    local oneOnly = {} -- only for One bag: greyed out with Categories
+    local function Style()
+        if _G.CysBags and CysBags.ApplyStyle then CysBags:ApplyStyle() end
+        for _, w in ipairs(oneOnly) do w:SetActive(db.bagStyle == "one") end
+        if oneOnly.cols then oneOnly.cols:Refresh() end
+    end
+    local function Choose(label, key, options, refresh)
+        local t = W.Text(page, 12, T.text)
+        t:SetPoint("TOPLEFT", 4, y - 4)
+        t:SetText(label)
+        local dd = W.Dropdown(page, 250, options, function() return db[key] end, function(v)
+            db[key] = v
+            refresh()
+        end)
+        dd:SetPoint("TOPLEFT", 140, y)
+        y = y - 28
+        return dd
+    end
+    Choose("Bag style", "bagStyle", { { "cats", "Categories (sidebar and sections)" }, { "one", "One bag (every slot in one grid)" } }, Style)
+    local cols = {}
+    for n = 10, 20 do cols[#cols + 1] = { n, n .. " slots per row" } end
+    oneOnly.cols = Choose("Columns", "bagCols", cols, Style)
+    oneOnly[#oneOnly + 1] = oneOnly.cols
+    oneOnly[#oneOnly + 1] = Choose("Equipment sets", "bagSetStyle",
+        { { "block", "Together, under the other slots" }, { "marks", "Stay in their slots" } }, BagsRefresh)
+    oneOnly[#oneOnly + 1] = Choose("Empty slots", "bagEmpty",
+        { { "all", "Show all" }, { "one", "One slot with the number free" } }, BagsRefresh)
+    y = y - 4
+    oneOnly[#oneOnly + 1] = Check("Split by bag, with each bag's name", "bagSplitBags", BagsRefresh)
+    oneOnly[#oneOnly + 1] = Check("Gold dot on new items", "bagNewMark", BagsRefresh)
+    oneOnly[#oneOnly + 1] = Check("Fade grey junk", "bagFadeJunk", BagsRefresh)
+    Style()
+    y = y - 16
+    W.Header(page, "Categories", width):SetPoint("TOPLEFT", 0, y)
+    y = y - 30
     Check("New Items section at the top", "bagRecent", BagsRefresh)
+    Check("Hide empty categories in the sidebar", "hideEmptyBagCats", function() if _G.CysBags and CysBags.UpdateSidebar then pcall(CysBags.UpdateSidebar, CysBags) end end)
+    Check("+ drop slot at the end of each category", "bagPlusSlots", BagsRefresh)
+    y = y - 16
+    W.Header(page, "Both styles", width):SetPoint("TOPLEFT", 0, y)
+    y = y - 30
+    Check("Open the bags at a vendor, bank, mailbox or Auction House", "autoBags")
     Check("Alt-click an item to pin or unpin it", "bagPin")
     Check("Own split box on Shift-click (type the amount)", "bagSplit")
     Check("Sorting also fills the reagent bag", "bagSortReagent")
-    y = y - 16
-    W.Header(page, "Look", width):SetPoint("TOPLEFT", 0, y)
-    y = y - 30
-    Check("Hide empty categories in the sidebar", "hideEmptyBagCats", function() if _G.CysBags and CysBags.UpdateSidebar then pcall(CysBags.UpdateSidebar, CysBags) end end)
-    Check("+ drop slot at the end of each category", "bagPlusSlots", BagsRefresh)
     Check("Item level in the corner of gear", "bagItemLevel", BagsRefresh)
     Check("Small BoE tag on Bind on Equip gear", "bagBoEText", BagsRefresh)
+    y = y - 16
+    W.Header(page, "Height of Categories", width):SetPoint("TOPLEFT", 0, y)
+    y = y - 30
     Check("Grow to fit the items, so nothing scrolls", "bagsAutoSize", BagsRefresh)
     W.Stepper(page, "Tallest height", function() return db.bagsMaxH end, function(v)
         db.bagsMaxH = v
@@ -873,5 +919,6 @@ CUI:RegisterPage("Bags", function(page)
     y = y - 34
     W.Notes(page, 4, y, width - 8, "", {
         { "Bags height", "with grow to fit on, the bags grow with your items up to the tallest height, then scroll. Dragging the corner grip sets your own height instead." },
+        { "One bag", "never scrolls: it is always as tall as its slots, and the corner grip sets the number of columns." },
     })
 end)

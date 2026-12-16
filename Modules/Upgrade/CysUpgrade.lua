@@ -1799,7 +1799,27 @@ icon:Hide()
 btn.CysUpgradeIcon = icon
 end
 end
-function _G.UpdateCysBagsUpgradeOverlays()
+-- Verdicts are kept per item: Cys's Bags calls this on every redraw, and scoring every piece of gear each time
+-- cost frames. bagsOnly = only the bags changed; then they are worked out again only when your worn gear, level,
+-- profile or the gear you carry is different. Any other call (weights, profile, spec) starts fresh.
+local arrowFor, arrowCount, arrowSig = {}, 0, nil
+function _G.UpdateCysBagsUpgradeOverlays(bagsOnly)
+local sig = { tostring(CysUpgrade.weights), CysUpgrade.activeProfileName or "", UnitLevel("player") or 0, CanDualWield() and "dw" or "" }
+for slot = 1, 19 do sig[#sig + 1] = GetInventoryItemLink("player", slot) or "-" end
+sig = table.concat(sig, ";")
+local carried, n, unknown = {}, 0, false
+for bag = 0, 4 do
+for slot = 1, (CC.GetContainerNumSlots(bag) or 0) do
+local link = CC.GetContainerItemLink(bag, slot)
+if link and not carried[link] then
+carried[link] = true
+n = n + 1
+if arrowFor[link] == nil then unknown = true end
+end
+end
+end
+if not bagsOnly or unknown or n ~= arrowCount or sig ~= arrowSig then wipe(arrowFor) end
+arrowCount, arrowSig = n, sig
 for bag = 0, 4 do
 local numSlots = CC.GetContainerNumSlots(bag) or 0
 for slot = 1, numSlots do
@@ -1808,7 +1828,10 @@ if btn then
 SetupUpwardUpgradeIcon(btn)
 local itemLink = CC.GetContainerItemLink(bag, slot)
 local showUpgrade = false
-if itemLink and IsItemValidForClass(itemLink) then
+local valid = itemLink and arrowFor[itemLink] == nil and IsItemValidForClass(itemLink)
+if itemLink and arrowFor[itemLink] ~= nil then
+showUpgrade = arrowFor[itemLink]
+elseif valid then
 UpdateWeightsFromRows()
 local itemScore = CysUpgrade:GetItemEP(itemLink, CysUpgrade.weights)
 if itemScore > 0 then
@@ -1818,6 +1841,10 @@ local lbl = UpgradeLabel(itemScore + (extra and extra.partnerEP or 0), eqLink, e
 showUpgrade = (lbl == "Upgrade" or lbl == "Big upgrade")
 end
 end
+end
+-- kept once the game has really loaded the item (a first look can come back empty)
+if itemLink and arrowFor[itemLink] == nil and GetItemInfo(itemLink) and (not valid or statCache[itemLink]) then
+arrowFor[itemLink] = showUpgrade
 end
 btn.CysUpgradeIcon:SetShown(showUpgrade)
 if btn.CysUpgradeBg then btn.CysUpgradeBg:SetShown(showUpgrade) end

@@ -60,7 +60,8 @@ local CONTENT_W   = COLS * STEP - SLOT_GAP
 local SIDEBAR_W   = 190
 local SIDEBAR_SLIM = 36 -- collapsed sidebar: icons only
 local function Slim() return CysBagsDB and CysBagsDB.sidebarSlim and true or false end
-local function SideW() return Slim() and SIDEBAR_SLIM or SIDEBAR_W end
+-- CysBags.one: the One bag style is showing (set by ApplyStyle). It has no sidebar.
+local function SideW() return CysBags.one and 0 or (Slim() and SIDEBAR_SLIM or SIDEBAR_W) end
 local HEADER_H    = 34
 local FOOTER_H    = 30
 local PAD         = 12
@@ -68,6 +69,7 @@ local SECTION_H   = 22
 local SECTION_GAP = 12
 local FRAME_H     = 540 -- default window height (resize it in /cui layout)
 local MIN_COLS, MAX_COLS = 6, 16
+local ONE = { minCols = 10, maxCols = 20, cols = 12, padV = 8 } -- One bag: column limits, room above and below the slots
 local FRAME_W     = CONTENT_W + SIDEBAR_W + PAD * 2 + 2
 
 local FIRST_BAG, LAST_BAG = 0, NUM_BAG_SLOTS or 4
@@ -187,12 +189,12 @@ local GetItemCooldown = (CC and CC.GetContainerItemCooldown) or GetContainerItem
 local GetNumFreeSlots = (CC and CC.GetContainerNumFreeSlots) or GetContainerNumFreeSlots
 local PickupItem = (CC and CC.PickupContainerItem) or PickupContainerItem
 
--- returns icon, count, locked, quality, link, itemID
+-- returns icon, count, locked, quality, link, itemID, bound
 local function GetSlotItem(bag, slot)
     if CC and CC.GetContainerItemInfo then
         local info = CC.GetContainerItemInfo(bag, slot)
         if not info then return end
-        return info.iconFileID, info.stackCount, info.isLocked, info.quality, info.hyperlink, info.itemID
+        return info.iconFileID, info.stackCount, info.isLocked, info.quality, info.hyperlink, info.itemID, info.isBound
     end
     local icon, count, locked, quality, _, _, link, _, _, itemID = GetContainerItemInfo(bag, slot)
     return icon, count, locked, quality, link, itemID
@@ -449,31 +451,47 @@ local function GetItemClass(itemID)
     end
     return c
 end
-local scanner = CreateFrame("GameTooltip", "CysBagsTooltipScanner", nil, "GameTooltipTemplate")
-scanner:SetOwner(WorldFrame, "ANCHOR_NONE")
 
-local function IsBoE(bag, slot)
-    scanner:ClearLines()
-    scanner:SetBagItem(bag, slot)
-    for i = 1, scanner:NumLines() do
-        local text = _G["CysBagsTooltipScannerTextLeft" .. i]:GetText()
-        if text then
-            if text == ITEM_BIND_ON_EQUIP or text:find("Bind on Equip", 1, true) then
-                return true
-            end
-        end
+-- Bind on Equip and not bound yet. Read from the item data: building a hidden tooltip for every item on every
+-- redraw (as this once did) made every tooltip addon run too, and the game stuttered while sorting.
+local boeCache = {} -- [itemID] = true / false once the item is loaded
+local function BindsOnEquip(itemID)
+    local b = boeCache[itemID]
+    if b == nil then
+        local name, _, _, _, _, _, _, _, _, _, _, _, _, bindType = GetItemInfo(itemID)
+        if not name then CysBags.needInfo = true return false end -- not loaded yet: asked again shortly
+        b = bindType == 2
+        boeCache[itemID] = b
     end
-    return false
+    return b
+end
+local function IsBoE(bag, slot)
+    local _, _, _, _, _, itemID, bound = GetSlotItem(bag, slot)
+    return itemID and not bound and BindsOnEquip(itemID) or false
 end
 -- Item level for gear you can wear (weapons and armor; not shirts or tabards)
 local GetILvl = (C_Item and C_Item.GetDetailedItemLevelInfo) or GetDetailedItemLevelInfo
 local NO_ILVL = { [""] = true, INVTYPE_NON_EQUIP_IGNORE = true, INVTYPE_BODY = true, INVTYPE_TABARD = true, INVTYPE_BAG = true }
+local levelCache, typeCache = {}, {} -- [link] = item level (false = not gear); [itemID] = "type sub-type" for the search
 local function GearLevel(link, itemID)
+    local known = levelCache[link]
+    if known ~= nil then return known or nil end
     local _, _, _, equipLoc, _, classID = GetItemInfoInstant(itemID)
-    if (classID ~= 2 and classID ~= 4) or not equipLoc or NO_ILVL[equipLoc] then return nil end
+    if (classID ~= 2 and classID ~= 4) or not equipLoc or NO_ILVL[equipLoc] then levelCache[link] = false return nil end
     local lvl = GetILvl and GetILvl(link)
     if not lvl then lvl = select(4, GetItemInfo(link)) end
-    if lvl and lvl > 1 then return lvl end
+    if not lvl then return nil end
+    levelCache[link] = lvl > 1 and lvl or false
+    return levelCache[link] or nil
+end
+local function TypeWords(itemID)
+    local t = typeCache[itemID]
+    if not t then
+        local _, itype, isub = GetItemInfoInstant(itemID)
+        t = lower((itype or "") .. " " .. (isub or ""))
+        if itype then typeCache[itemID] = t end
+    end
+    return t
 end
 
 local function Categorize(e)
@@ -539,11 +557,16 @@ end
 --------------------------------------------------------------------------------
 local setItemMap = {}        -- itemID -> setKey ("SET_Tank")
 local dynamicSetTitles = {}  -- setKey -> Title ("Set: Tank")
+ONE.sets = {}                -- itemID -> { every set it is in }, in the Equipment Manager's order
+ONE.order = {}               -- setKey -> 1, 2, 3... (its color, and its place in One bag)
 
 local function BuildSetLookup()
     wipe(setLookup)
     wipe(setItemMap)
     wipe(dynamicSetTitles)
+    wipe(ONE.sets)
+    wipe(ONE.order)
+    local at = 0
 
     -- Blizzard's own Equipment Manager
     if C_EquipmentSet and C_EquipmentSet.GetEquipmentSetIDs then
@@ -554,12 +577,17 @@ local function BuildSetLookup()
             if okInfo and setName and okItems and type(items) == "table" then
                 local setKey = "SET_" .. setName
                 dynamicSetTitles[setKey] = "Set: " .. setName
+                at = at + 1
+                ONE.order[setKey] = at
                 VALID_CATEGORY[setKey] = true
                 CATEGORY_TITLE[setKey] = "Set: " .. setName
                 for _, id in pairs(items) do
                     if type(id) == "number" and id > 0 then
                         setLookup[id] = true
                         setItemMap[id] = setItemMap[id] or setKey
+                        local l = ONE.sets[id]
+                        if not l then l = {}; ONE.sets[id] = l end
+                        if l[#l] ~= setKey then l[#l + 1] = setKey end -- two of the same ring count once
                     end
                 end
             end
@@ -688,6 +716,85 @@ local function GetItemButton(bag, slot)
     return btn
 end
 
+-- how strongly an item shows: dimmed when it doesn't match the search, or isn't in the set you lit up
+local function ItemAlpha(e)
+    local lit = ONE.lit
+    if lit and CysBags.one then
+        local hit = false
+        for _, k in ipairs(e and ONE.sets[e.itemID] or {}) do if k == lit then hit = true end end
+        if not hit then return 0.25 end
+    end
+    if not e then return (CysBags.search or "") == "" and 1 or 0.25 end
+    return MatchesSearch(e, CysBags.search) and 1 or 0.25
+end
+
+-- One bag marks: a color strip for the set(s) an item is in, a gold dot on new items, grey junk faded
+ONE.colors = { { 0.29, 0.56, 1 }, { 1, 0.33, 0.24 }, { 1, 0.6, 0.2 }, { 0.36, 0.8, 0.42 }, { 0.72, 0.45, 1 }, { 0.25, 0.82, 0.85 },
+    { 1, 0.5, 0.75 }, { 0.85, 0.85, 0.4 } }
+function ONE.Color(setKey) return ONE.colors[((ONE.order[setKey] or 1) - 1) % #ONE.colors + 1] end
+function ONE.Choice(key, default)
+    local a = CysUIDB and CysUIDB.automation
+    local v = a and a[key]
+    if v == nil then return default end
+    return v
+end
+function ONE.Marks(btn, e)
+    local on = CysBags.one and e
+    local m = btn.cysMarks
+    if m then
+        for i = 1, #m do m[i]:Hide() end
+        m.back:Hide(); m.dot:Hide(); m.ring:Hide()
+    end
+    local junk = on and e.quality == 0 and not e.isQuest and not ONE.sets[e.itemID] and Opt("bagFadeJunk")
+    btn.cysIcon:SetAlpha(junk and 0.45 or 1)
+    if junk then btn.cysIcon:SetDesaturated(true) end
+    if not on then return end
+    local sets = ONE.sets[e.itemID]
+    local n = sets and min(#sets, 3) or 0
+    if n == 0 and not e.isRecent then return end
+    if not m then
+        m = {}
+        m.back = btn:CreateTexture(nil, "OVERLAY", nil, 5)
+        m.back:SetColorTexture(0, 0, 0, 0.85)
+        m.back:SetPoint("BOTTOMLEFT", 1, 1); m.back:SetPoint("BOTTOMRIGHT", -1, 1); m.back:SetHeight(5)
+        m.ring = btn:CreateTexture(nil, "OVERLAY", nil, 5)
+        m.ring:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+        m.ring:SetVertexColor(0, 0, 0, 0.9)
+        m.ring:SetSize(9, 9); m.ring:SetPoint("TOPRIGHT", -2, -2)
+        m.dot = btn:CreateTexture(nil, "OVERLAY", nil, 6)
+        m.dot:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+        m.dot:SetVertexColor(C.accent[1], C.accent[2], C.accent[3], 1)
+        m.dot:SetSize(7, 7); m.dot:SetPoint("CENTER", m.ring, "CENTER", 0, 0)
+        btn.cysMarks = m
+    end
+    m.back:SetShown(n > 0)
+    local room = SLOT_SIZE - 2 - (n - 1) -- a 1 px gap between two colors
+    local x = 1
+    for i = 1, n do
+        local t = m[i]
+        if not t then t = btn:CreateTexture(nil, "OVERLAY", nil, 6); t:SetHeight(4); m[i] = t end
+        local w = i == n and (SLOT_SIZE - 1 - x) or floor(room / n)
+        local c = ONE.Color(sets[i])
+        t:SetColorTexture(c[1], c[2], c[3], 1)
+        t:SetWidth(w)
+        t:ClearAllPoints(); t:SetPoint("BOTTOMLEFT", x, 1)
+        t:Show()
+        x = x + w + 1
+    end
+    m.dot:SetShown(e.isRecent and true or false)
+    m.ring:SetShown(e.isRecent and true or false)
+end
+
+-- put a button at its place in the list; a button that is there already is left alone (cheap redraws)
+function ONE.Place(btn, x, y)
+    btn.cysPass = CysBags.pass
+    if btn.cysX ~= x or btn.cysY ~= y then
+        btn.cysX, btn.cysY = x, y
+        btn:ClearAllPoints()
+        btn:SetPoint("TOPLEFT", content, "TOPLEFT", x, -y)
+    end
+end
+
 local function UpdateButton(btn, e)
     btn.cysEntry = e
     btn.cysIcon:SetTexture(e.icon)
@@ -723,7 +830,8 @@ local function UpdateButton(btn, e)
     end
     btn.cysBoE:SetShown(e.isBoE and Opt("bagBoEText") and true or false)
 
-    btn:SetAlpha(MatchesSearch(e, CysBags.search) and 1 or 0.25)
+    ONE.Marks(btn, e)
+    btn:SetAlpha(ItemAlpha(e))
     UpdateButtonCooldown(btn)
 end
 
@@ -736,8 +844,15 @@ local function UpdateEmptyButton(btn)
     btn.cysCount:Hide()
     if btn.cysILvl then btn.cysILvl:Hide() end -- an empty slot keeps nothing from the item that left it
     if btn.cysBoE then btn.cysBoE:Hide() end
-    ShowBorder(btn.cysQuality, false)
-    btn:SetAlpha((CysBags.search or "") == "" and 1 or 0.25)
+    if CysBags.one then -- a thin edge, so the grid reads as slots
+        if btn:GetParent():GetID() > LAST_NORMAL_BAG then SetBorderColor(btn.cysQuality, 0.2, 0.36, 0.28) -- reagents only: a green tint
+        else SetBorderColor(btn.cysQuality, C.line[1], C.line[2], C.line[3]) end
+        ShowBorder(btn.cysQuality, true)
+    else
+        ShowBorder(btn.cysQuality, false)
+    end
+    ONE.Marks(btn, nil)
+    btn:SetAlpha(ItemAlpha(nil))
     UpdateButtonCooldown(btn)
 end
 
@@ -776,7 +891,7 @@ end
 function CysBags:Collect()
     for _, list in pairs(lists) do wipe(list) end
     for _, s in ipairs(SECTIONS) do lists[s.key] = lists[s.key] or {} end
-    local useRecent = Opt("bagRecent")
+    local useRecent = Opt(self.one and "bagNewMark" or "bagRecent")
     if useRecent then MarkRecent() end
     for _, t in pairs(slotEntries) do wipe(t) end
     wipe(counts)
@@ -800,7 +915,7 @@ function CysBags:Collect()
         local counted = bag >= FIRST_BAG and bag <= LAST_NORMAL_BAG
         if counted then total = total + slots end
         for slot = 1, slots do
-            local icon, count, locked, quality, link, itemID = GetSlotItem(bag, slot)
+            local icon, count, locked, quality, link, itemID, bound = GetSlotItem(bag, slot)
             if link then
                 if counted then used = used + 1 end
                 itemID = itemID or tonumber(link:match("item:(%d+)"))
@@ -812,13 +927,12 @@ function CysBags:Collect()
                     e.icon, e.count, e.locked = icon, count or 1, locked
                     e.quality = quality or select(3, GetItemInfo(link)) or 1
                     e.name, e.nameLower = GetItemName(link)
-                    local _, itype, isub = GetItemInfoInstant(itemID)
-                    e.typeLower = lower((itype or "") .. " " .. (isub or ""))
+                    e.typeLower = TypeWords(itemID)
                     e.isQuest = IsQuestSlot(bag, slot)
                     slotEntries[bag] = slotEntries[bag] or {}
                     slotEntries[bag][slot] = e
                     e.highlight = nil -- recomputed by ResolveCategory
-                    e.isBoE = IsBoE(bag, slot)
+                    e.isBoE = not bound and BindsOnEquip(itemID)
                     e.ilvl = GearLevel(link, itemID)
                     
                     local category = (bag == KEYRING and "KEYRING") or (bag > LAST_NORMAL_BAG and "REAGENT") or ResolveCategory(e)
@@ -878,14 +992,24 @@ function CysBags:Collect()
     end
 end
 
-function CysBags:Layout()
+-- buttons this redraw did not place
+function ONE.HideRest()
+    local pass = CysBags.pass
     for _, bag in ipairs(BAG_LIST) do
-        for _, btn in pairs(buttons[bag]) do btn:Hide() end
+        for _, btn in pairs(buttons[bag]) do
+            if btn.cysPass ~= pass and btn:IsShown() then btn:Hide() end
+        end
     end
+end
+
+function CysBags:Layout()
+    self.pass = (self.pass or 0) + 1
     for _, h in pairs(sectionHeaders) do h:Hide() end
     wipe(activeButtons)
     for _, f in ipairs(self.fillers or {}) do f:Hide() end
     for _, p in ipairs(self.plusSlots or {}) do p:Hide() end
+    for _, c in ipairs(ONE.chips or {}) do c:Hide() end
+    if self.one then return self:LayoutOne() end
     local usedFillers, usedPlus = 0, 0
     -- "+" at the end of a category: drop an item on it to move the item into that category
     local carrying = CursorHasItem() and true or false
@@ -973,8 +1097,7 @@ function CysBags:Layout()
                 local btn = GetItemButton(e.bag, e.slot)
                 local col = (i - 1) % COLS
                 local row = floor((i - 1) / COLS)
-                btn:ClearAllPoints()
-                btn:SetPoint("TOPLEFT", content, "TOPLEFT", col * STEP, -(y + row * STEP))
+                ONE.Place(btn, col * STEP, y + row * STEP)
                 UpdateButton(btn, e)
                 btn:Show()
                 activeButtons[#activeButtons + 1] = btn
@@ -1014,8 +1137,7 @@ function CysBags:Layout()
         local function PlaceSlot(bag, slot, e)
             i = i + 1
             local btn = GetItemButton(bag, slot)
-            btn:ClearAllPoints()
-            btn:SetPoint("TOPLEFT", content, "TOPLEFT", ((i - 1) % COLS) * STEP, -(floor((i - 1) / COLS) * STEP + extra))
+            ONE.Place(btn, ((i - 1) % COLS) * STEP, floor((i - 1) / COLS) * STEP + extra)
             if e then UpdateButton(btn, e) else UpdateEmptyButton(btn) end
             btn:Show()
             activeButtons[#activeButtons + 1] = btn
@@ -1134,6 +1256,7 @@ function CysBags:Layout()
         end
     end
 
+    ONE.HideRest()
     local contentH = max(y - SECTION_GAP, 1)
     content:SetHeight(contentH)
     self.emptyText:SetShown(not any)
@@ -1151,6 +1274,342 @@ function CysBags:Layout()
     self:FitHeight(max(self.allItemsH or allH, contentH))
 end
 
+--------------------------------------------------------------------------------
+-- One bag: every slot in one grid, like a single big bag (Bags page: Bag style)
+--   Never scrolls and stays small: the window is always exactly as tall as its slots, there are no headings (only a
+--   small gap between groups), and it adds columns by itself before it would get taller than the screen allows.
+--   Order: pinned items, the slots, equipment sets (or marked where they are), the reagent bag, the keys (key button).
+--------------------------------------------------------------------------------
+ONE.GAP, ONE.LINE = 8, 18 -- px between two groups; height of a line of text (bag name, set names)
+-- a bag's name (Split by bag): gold on the left, free slots on the right
+function ONE.Head(key, y, text, right)
+    local h = sectionHeaders[key]
+    if not h then
+        h = CreateFrame("Frame", nil, content)
+        h:SetSize(CONTENT_W, 14)
+        h.label = CreateText(h, 11, C.accent)
+        h.label:SetPoint("LEFT", 1, 0)
+        h.right = CreateText(h, 11, C.dim, "RIGHT")
+        h.right:SetPoint("RIGHT", -1, 0)
+        sectionHeaders[key] = h
+    end
+    h:SetWidth(CONTENT_W)
+    h.label:SetText(text)
+    h.right:SetText(right or "")
+    h:ClearAllPoints()
+    h:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+    h:Show()
+end
+function ONE.SetName(key)
+    return ((CATEGORY_TITLE[key] or key):gsub("^%a+: ", ""):gsub("^SET_", ""))
+end
+-- the key to the color strips: one short line of set names; click one to light up its items
+function ONE.Chip(i)
+    ONE.chips = ONE.chips or {}
+    local c = ONE.chips[i]
+    if c then return c end
+    c = CreateFrame("Button", nil, content)
+    c:SetHeight(14)
+    c.bar = c:CreateTexture(nil, "ARTWORK")
+    c.bar:SetSize(8, 8)
+    c.bar:SetPoint("LEFT", 1, 0)
+    c.label = CreateText(c, 11, C.text)
+    c.label:SetPoint("LEFT", 14, 0)
+    function c:Paint()
+        local t = (ONE.lit == self.key or self.hot) and C.accent or C.text
+        self.label:SetTextColor(t[1], t[2], t[3])
+    end
+    c:SetScript("OnEnter", function(s)
+        s.hot = true; s:Paint()
+        GameTooltip:SetOwner(s, "ANCHOR_TOP")
+        GameTooltip:SetText(ONE.SetName(s.key), 1, 1, 1)
+        GameTooltip:AddLine(ONE.lit == s.key and "Click to show everything again." or "Click to light up this set.", 0.8, 0.8, 0.8)
+        GameTooltip:Show()
+    end)
+    c:SetScript("OnLeave", function(s) s.hot = false; s:Paint(); GameTooltip:Hide() end)
+    c:SetScript("OnClick", function(s)
+        ONE.lit = ONE.lit ~= s.key and s.key or nil
+        for _, o in ipairs(ONE.chips) do o:Paint() end
+        CysBags:ApplySearch()
+        GameTooltip:Hide()
+    end)
+    ONE.chips[i] = c
+    return c
+end
+
+function CysBags:LayoutOne()
+    local marks = ONE.Choice("bagSetStyle", "block") == "marks"
+    local packed = ONE.Choice("bagEmpty", "all") == "one" -- the empty slots as one slot with a number
+    local split = ONE.Choice("bagSplitBags", false)
+    local bagFilter = self.bagFilter
+
+    -- 1) sort everything into groups: { { bag, slot, entry, number }, ..., title, right, names }
+    local groups = {}
+    local function Group() local g = {}; groups[#groups + 1] = g; return g end
+    local function Slots(g, bag, upTo, skip) -- a bag's slots into a group; empty ones as one slot if you like
+        local entries, free, at = slotEntries[bag], 0, nil
+        for slot = 1, upTo do
+            local e = entries and entries[slot]
+            if e then
+                if not (skip and skip(e)) then g[#g + 1] = { bag, slot, e } end
+            else
+                free = free + 1
+                if not packed then g[#g + 1] = { bag, slot } else at = at or slot end
+            end
+        end
+        return free, at
+    end
+    local pinned, inSet, have = {}, {}, {}
+    local function Lift(e) -- pinned items and (unless marked in place) set items leave the plain grid
+        if e.category == "PINNED" then pinned[#pinned + 1] = { e.bag, e.slot, e } return true end
+        if not marks and (setItemMap[e.itemID] or e.category == "SETS") then inSet[#inSet + 1] = { e.bag, e.slot, e } return true end
+    end
+    local grid = not split and Group() or nil
+    local free, freeBag, freeSlot = 0, nil, nil
+    for bag = FIRST_BAG, LAST_NORMAL_BAG do
+        local n = GetNumSlots(bag) or 0
+        if n > 0 and (not bagFilter or bagFilter == bag) then
+            local g = grid or Group()
+            local f, at = Slots(g, bag, n, Lift)
+            if split then
+                g.title = bag == 0 and (BACKPACK_TOOLTIP or "Backpack")
+                    or (C_Container and C_Container.GetBagName and C_Container.GetBagName(bag)) or ("Bag " .. bag)
+                g.right = f .. " free"
+                if at then g[#g + 1] = { bag, at, nil, f } end
+            elseif at then
+                free = free + f
+                if not freeBag then freeBag, freeSlot = bag, at end
+            end
+        end
+    end
+    if freeBag then grid[#grid + 1] = { freeBag, freeSlot, nil, free } end
+    -- pinned items simply come first
+    sort(pinned, function(a, b) return SortEntries(a[3], b[3]) end)
+    if split and #pinned > 0 then
+        tinsert(groups, 1, pinned)
+    elseif grid then
+        for i, c in ipairs(pinned) do tinsert(grid, i, c) end
+    end
+    if #inSet > 0 then
+        local function At(c) return ONE.order[setItemMap[c[3].itemID] or ""] or 999 end
+        sort(inSet, function(a, b)
+            local x, z = At(a), At(b)
+            if x ~= z then return x < z end
+            return SortEntries(a[3], b[3])
+        end)
+        groups[#groups + 1] = inSet
+    end
+    for _, list in pairs(slotEntries) do
+        for _, e in pairs(list) do for _, k in ipairs(ONE.sets[e.itemID] or {}) do have[k] = true end end
+    end
+    local names = {}
+    for k in pairs(have) do names[#names + 1] = k end
+    sort(names, function(a, b) return (ONE.order[a] or 0) < (ONE.order[b] or 0) end)
+    if ONE.lit and not have[ONE.lit] then ONE.lit = nil end
+    if #names > 0 then (marks and Group() or inSet).names = names end
+    if LAST_BAG > LAST_NORMAL_BAG and (not bagFilter or bagFilter == LAST_BAG) then
+        local n = GetNumSlots(LAST_BAG) or 0
+        if n > 0 then
+            local g = Group()
+            local f, at = Slots(g, LAST_BAG, n)
+            if at then g[#g + 1] = { LAST_BAG, at, nil, f } end
+            if split then g.title, g.right = "Reagent Bag", f .. " free" end
+        end
+    end
+    local keys = 0
+    for _ in pairs(slotEntries[KEYRING] or {}) do keys = keys + 1 end
+    if keys > 0 and CysBagsDB.oneKeys and not bagFilter then
+        local g = Group()
+        for slot = 1, GetNumSlots(KEYRING) do
+            local e = slotEntries[KEYRING][slot]
+            if e then g[#g + 1] = { KEYRING, slot, e } end
+        end
+        if split then g.title = "Keyring" end
+    end
+    if self.keyBtn and not bagFilter then self.keyBtn:SetShown(keys > 0); self.keyBtn:Paint() end
+
+    -- 2) how tall is that? Too tall for the screen: more columns, never a scroll bar
+    local function Height(cols)
+        local h = 0
+        for _, g in ipairs(groups) do
+            if #g > 0 or g.names then
+                if h > 0 then h = h + ONE.GAP end
+                if g.title or g.names then h = h + ONE.LINE end
+                if #g > 0 then h = h + ceil(#g / cols) * STEP - SLOT_GAP end
+            end
+        end
+        return max(h, SLOT_SIZE)
+    end
+    if not bagFilter then
+        local cols = max(ONE.minCols, min(tonumber(ONE.Choice("bagCols", ONE.cols)) or ONE.cols, ONE.maxCols))
+        local room = (UIParent:GetHeight() or 768) / ((frame:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)) * 0.85
+            - HEADER_H - FOOTER_H - ONE.padV * 2 - 2
+        while cols < ONE.maxCols and Height(cols) > room do cols = cols + 1 end
+        if cols ~= COLS or math.abs((frame:GetWidth() or 0) - ONE.Width(cols)) >= 1 then
+            self.styling = true
+            COLS = cols
+            CONTENT_W = COLS * STEP - SLOT_GAP
+            content:SetWidth(CONTENT_W)
+            self:SetWindowWidth(ONE.Width(cols))
+            self.styling = nil
+        end
+    end
+
+    -- 3) draw it
+    local y, chip = 0, 0
+    for gi, g in ipairs(groups) do
+        if #g > 0 or g.names then
+            if y > 0 then y = y + ONE.GAP end
+            if g.title then
+                ONE.Head("ONE_" .. gi, y, g.title, g.right)
+                y = y + ONE.LINE
+            elseif g.names then
+                local x = 0
+                for _, k in ipairs(g.names) do
+                    chip = chip + 1
+                    local c = ONE.Chip(chip)
+                    c.key = k
+                    local col = ONE.Color(k)
+                    c.bar:SetColorTexture(col[1], col[2], col[3], 1)
+                    c.label:SetText(ONE.SetName(k))
+                    local w = ceil(c.label:GetStringWidth()) + 16
+                    if x + w > CONTENT_W then break end -- one line only; the strips still show the rest
+                    c:SetWidth(w)
+                    c:ClearAllPoints()
+                    c:SetPoint("TOPLEFT", content, "TOPLEFT", x, -y)
+                    c:Paint()
+                    c:Show()
+                    x = x + w + 12
+                end
+                y = y + ONE.LINE
+            end
+            for i, c in ipairs(g) do
+                local btn = GetItemButton(c[1], c[2])
+                ONE.Place(btn, ((i - 1) % COLS) * STEP, y + floor((i - 1) / COLS) * STEP)
+                if c[3] then UpdateButton(btn, c[3]) else UpdateEmptyButton(btn) end
+                if c[4] then btn.cysCount:SetText(c[4]); btn.cysCount:Show() end
+                btn:Show()
+                activeButtons[#activeButtons + 1] = btn
+            end
+            if #g > 0 then y = y + ceil(#g / COLS) * STEP - SLOT_GAP end
+        end
+    end
+
+    ONE.HideRest()
+    y = max(y, SLOT_SIZE)
+    content:SetHeight(y)
+    scroll:SetVerticalScroll(0)
+    self.emptyText:Hide()
+    if not bagFilter then self.oneH = y end -- one bag picked in the footer: keep the window's size
+    self:FitHeight(max(self.oneH or y, y))
+end
+
+-- the header and footer of each style. One bag: search between the name and the icons, no sidebar.
+function CysBags:PlaceHeader()
+    local one = self.one
+    local sb = self.searchBox
+    sb:ClearAllPoints()
+    self.junkBtn:ClearAllPoints()
+    self.sortBtn:ClearAllPoints()
+    if not one then
+        sb:SetWidth(160)
+        sb:SetPoint("RIGHT", self.gearBtn, "LEFT", -10, 0)
+    end
+    local left = one and self.gearBtn or sb
+    if self.junkBtn:IsShown() then
+        self.junkBtn:SetPoint("RIGHT", left, "LEFT", -10, 0)
+        self.sortBtn:SetPoint("RIGHT", self.junkBtn, "LEFT", -8, 0)
+    else
+        self.sortBtn:SetPoint("RIGHT", left, "LEFT", -10, 0)
+    end
+    if one then
+        local de = _G.CysBagsDisenchantButton -- left of Sort, for Enchanters
+        sb:SetPoint("LEFT", header.addonTitle, "RIGHT", 12, 0)
+        sb:SetPoint("RIGHT", self.sortBtn, "LEFT", (de and de:IsShown()) and -36 or -10, 0)
+    end
+    header.title:SetShown(not one)
+    footer.bagSlots[1]:ClearAllPoints()
+    footer.bagSlots[1]:SetPoint("LEFT", footer, "LEFT", one and 62 or 112, 0)
+    if not one and self.keyBtn then self.keyBtn:Hide() end
+    sidebar:SetShown(not one)
+    scroll:ClearAllPoints()
+    if one then
+        scroll:SetPoint("TOPLEFT", header, "BOTTOMLEFT", PAD, -ONE.padV)
+        scroll:SetPoint("BOTTOMRIGHT", footer, "TOPRIGHT", -PAD, ONE.padV)
+    else
+        scroll:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", PAD, -PAD)
+        scroll:SetPoint("BOTTOMRIGHT", footer, "TOPRIGHT", -PAD, PAD)
+    end
+    self:UpdateHeader()
+end
+
+function ONE.Width(cols) return PAD * 2 + 2 + cols * STEP - SLOT_GAP end
+-- a new window width; the side nearest the screen edge stays where it is
+function CysBags:SetWindowWidth(want)
+    local from = frame:GetWidth() or want
+    local m = CysUI.movers and CysUI.movers.bags
+    if not m then frame:SetWidth(want) return end
+    CysUIDB.layout = CysUIDB.layout or {}
+    local e = CysUIDB.layout.bags or {}
+    CysUIDB.layout.bags = e
+    local cx, cy = frame:GetCenter()
+    local ux, uy = UIParent:GetCenter()
+    if cx and ux and math.abs(want - from) >= 1 then
+        local s = (frame:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+        e.point = "CENTER"
+        e.x = floor(cx * s - ux + (cx * s > ux and -1 or 1) * (want - from) * s / 2 + 0.5)
+        e.y = floor(cy * s - uy + 0.5)
+    end
+    e.width = want
+    CysUI:ApplyLayout("bags")
+end
+
+-- Bag style and Columns from the Bags page. Each style keeps its own width; the side of the window nearest the
+-- screen edge stays where it is. Waits for the end of a fight (the window can't change then).
+function CysBags:ApplyStyle()
+    if not frame then return end
+    if InCombatLockdown() and (frame:IsProtected() or self.buttonsProtected) then self.stylePending = true return end
+    self.stylePending = nil
+    CysUIDB.automation = CysUIDB.automation or {}
+    local auto = CysUIDB.automation
+    local one = auto.bagStyle == "one" and true or nil
+    local first = not self.styled
+    self.styled = true
+    if first and not one then return end -- Categories at login: everything is in place already
+    local from = floor((frame:GetWidth() or FRAME_W) + 0.5)
+    if one and not self.one and not first then auto.bagCatsW = from end
+    local changed = one ~= self.one
+    if not one and not changed then return end
+    self.one = one
+    if changed then
+        CysBagsDB.growUp = nil
+        ONE.lit = nil
+        self.bagFilter = nil
+        self:PlaceHeader()
+    end
+    local want = from
+    if one then
+        auto.bagCols = max(ONE.minCols, min(tonumber(auto.bagCols) or ONE.cols, ONE.maxCols))
+        want = ONE.Width(auto.bagCols)
+    elseif changed then
+        want = auto.bagCatsW or (SIDEBAR_W + PAD * 2 + 2 + 12 * STEP - SLOT_GAP)
+    end
+    COLS = nil -- re-flow for the new width
+    self.styling = true
+    local m = CysUI.movers and CysUI.movers.bags
+    if m then
+        m.opts.minW = one and ONE.Width(ONE.minCols) or (SIDEBAR_W + PAD * 2 + 2 + MIN_COLS * STEP - SLOT_GAP)
+        m.opts.maxW = one and ONE.Width(ONE.maxCols) or (SIDEBAR_W + PAD * 2 + 2 + MAX_COLS * STEP - SLOT_GAP)
+        m.defW = one and ONE.Width(ONE.cols) or FRAME_W
+    end
+    self:SetWindowWidth(want)
+    if COLS == nil then self:ApplySize(want) end
+    self.styling = nil
+    self.dirty = true
+    if frame:IsShown() then self:Refresh() end
+end
+
+
 local function AutoSize()
     local auto = CysUIDB and CysUIDB.automation
     return not (auto and auto.bagsAutoSize == false)
@@ -1159,8 +1618,9 @@ end
 -- Set the window height for the content; the top edge stays where it is (the window grows downwards)
 -- minOnly: only grow when the sidebar rows no longer fit (also with Auto-size off)
 function CysBags:FitHeight(contentH, minOnly)
-    if not frame or self.fitting or not (minOnly or AutoSize()) then return end
+    if not frame or self.fitting or not (minOnly or self.one or AutoSize()) then return end
     local minH = max(HEADER_H + FOOTER_H + (self.sidebarH or 320), 200) -- the sidebar's rows must still fit
+    if self.one then minH = 120 end
     local want
     if minOnly then
         want = floor(max(minH, frame:GetHeight() or 0) + 0.5)
@@ -1171,12 +1631,14 @@ function CysBags:FitHeight(contentH, minOnly)
         local tallest = (auto and tonumber(auto.bagsMaxH)) or 650
         local maxH = floor(min((UIParent:GetHeight() or 900) * 0.85, tallest))
         want = floor(max(minH, min(want, maxH)) + 0.5)
+        if self.one then want = floor(max(minH, HEADER_H + FOOTER_H + 2 + ONE.padV * 2 + contentH) + 0.5) end -- always all of it
     end
     if math.abs((frame:GetHeight() or 0) - want) < 1 then return end
     self.fitting = true
     local s = (frame:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
     local top = frame:GetTop()
     local cx = frame:GetCenter()
+    local oldH = frame:GetHeight()
     frame:SetHeight(want)
     local m = CysUI and CysUI.movers and CysUI.movers.bags
     if m and top and cx and CysUI.ApplyLayout then
@@ -1188,6 +1650,11 @@ function CysBags:FitHeight(contentH, minOnly)
         e.point = "CENTER"
         e.x = floor(cx * s - ux + 0.5)
         e.y = floor(top * s - want * s / 2 - uy + 0.5)
+        -- up or down is decided once, and again after you drag the window: else it would creep along the screen
+        if self.one and CysBagsDB.growUp == nil then CysBagsDB.growUp = (top - oldH / 2) * s < uy end
+        if self.one and CysBagsDB.growUp then -- low on the screen: One bag grows upwards
+            e.y = floor((top - oldH) * s + want * s / 2 - uy + 0.5)
+        end
         e.width = e.width or floor(frame:GetWidth() + 0.5)
         e.height = want
         CysUI:ApplyLayout("bags")
@@ -1202,9 +1669,12 @@ end
 -- Layout mode resizes the window: its width decides how many item columns fit (the height just
 -- gives the list more or less room), so the content is re-flowed whenever the column count changes.
 function CysBags:ApplySize(w)
-    local cols = floor((w - SideW() - PAD * 2 - 2 + SLOT_GAP) / STEP)
-    cols = max(MIN_COLS, min(cols, MAX_COLS))
+    local cols = floor((w - SideW() - PAD * 2 - 2 + SLOT_GAP) / STEP + 0.02) -- (a width of 466.99 is still 12 columns)
+    if self.one then cols = max(ONE.minCols, min(cols, ONE.maxCols)) else cols = max(MIN_COLS, min(cols, MAX_COLS)) end
     if cols == COLS then return end
+    if self.one and not self.styling and CysUIDB and CysUIDB.automation then
+        CysUIDB.automation.bagCols = cols -- dragged with the grip: the Columns setting follows
+    end
     COLS = cols
     CONTENT_W = COLS * STEP - SLOT_GAP
     if content then
@@ -1255,6 +1725,7 @@ function CysBags:SetSidebarSlim(on)
 end
 
 function CysBags:UpdateSidebar()
+    if self.one then return end -- not shown in One bag
     local dropping = CursorHasItem() and true or false
     -- empty categories leave the sidebar (switch: /cui > Automation); they come back while an item is on the cursor
     local auto = CysUIDB and CysUIDB.automation
@@ -1364,7 +1835,8 @@ end
 function CysBags:UpdateHeader()
     -- quiet title: light word, dim count (the gold stays on the Cys's Bags name)
     -- (the free-slot count lives in the footer only)
-    header.title:SetText("|cFFE0E0E0Inventory|r")
+    header.title:SetText(self.sorting and "|cFFFFD100Sorting...|r" or "|cFFE0E0E0Inventory|r")
+    header.addonTitle:SetText(self.one and self.sorting and "Sorting..." or "Cys's Bags")
 end
 
 function CysBags:UpdateBagSlots()
@@ -1392,41 +1864,61 @@ function CysBags:UpdateFooter()
     -- white, amber when 5 or fewer are left, red at 2 or fewer
     local free = self.free or 0
     local col = (free <= 2 and "FFFF4D40") or (free <= 5 and "FFFFA733") or "FFFFFFFF"
-    footer.free:SetText("|cFFFFD100Free slots:|r |c" .. col .. free .. "|r")
+    if self.one then footer.free:SetText("|c" .. col .. free .. "|r |cFF8A8A8Afree|r")
+    else footer.free:SetText("|cFFFFD100Free slots:|r |c" .. col .. free .. "|r") end
     footer.gold:SetText(GetCoinTextureString(GetMoney()))
     self:UpdateBagSlots()
 end
 
 function CysBags:UpdateCooldowns()
-    if not (frame and frame:IsShown()) then return end
+    if not (frame and frame:IsShown()) or CysBags.sorting then return end
     for i = 1, #activeButtons do UpdateButtonCooldown(activeButtons[i]) end
 end
 
 function CysBags:ApplySearch()
-    local s = self.search
     for i = 1, #activeButtons do
         local btn = activeButtons[i]
-        local e = btn.cysEntry
-        if e then
-            btn:SetAlpha(MatchesSearch(e, s) and 1 or 0.25)
-        else
-            btn:SetAlpha(s == "" and 1 or 0.25) -- empty slot
-        end
+        btn:SetAlpha(ItemAlpha(btn.cysEntry))
     end
 end
 
 function CysBags:Refresh()
     if not frame then return end
-    -- If the item buttons are protected, we can't move them in combat; stay dirty and retry after.
-    if InCombatLockdown() and self.buttonsProtected then return end
+    -- If the item buttons are protected, we can't move them in combat: what each slot holds is still kept up to
+    -- date (a few times a second at most); the list itself is redrawn after the fight.
+    if InCombatLockdown() and self.buttonsProtected then
+        if self.dirty ~= "fight" then
+            local now = GetTime()
+            if now - (self.fightAt or 0) < 0.2 then return end
+            self.fightAt = now
+            self:Collect()
+            for i = 1, #activeButtons do
+                local btn = activeButtons[i]
+                local bag, slot = btn:GetParent():GetID(), btn:GetID()
+                local e = slotEntries[bag] and slotEntries[bag][slot]
+                if e then UpdateButton(btn, e) else UpdateEmptyButton(btn) end
+            end
+            self:UpdateFooter()
+            self.dirty = "fight" -- nothing to do until something changes or the fight ends
+        end
+        return
+    end
     self.dirty = false
     self:Collect()
     self:Layout()
     self:UpdateSidebar()
     self:UpdateHeader()
     self:UpdateFooter()
-    -- Trigger CysUpgrade overlay check
-    if _G.UpdateCysBagsUpgradeOverlays then pcall(_G.UpdateCysBagsUpgradeOverlays) end
+    -- Trigger CysUpgrade overlay check (true = only the bags changed, so known verdicts are kept)
+    if _G.UpdateCysBagsUpgradeOverlays then pcall(_G.UpdateCysBagsUpgradeOverlays, true) end
+    -- an item the game had not loaded yet: look again in a moment (a few times at most)
+    if self.needInfo then
+        self.needInfo = nil
+        self.infoTries = (self.infoTries or 0) + 1
+        if self.infoTries <= 5 then C_Timer.After(0.6, function() CysBags.dirty = true end) end
+    else
+        self.infoTries = 0
+    end
 end
 
 function CysBags:SetFilter(key)
@@ -1451,6 +1943,12 @@ end
 -- (not saved as your tab: closing the bags puts back the tab you had)
 function CysBags:ToggleKeyring()
     if not frame then return end
+    if self.one then -- One bag: the keys come and go at the bottom
+        CysBagsDB.oneKeys = not (frame:IsShown() and CysBagsDB.oneKeys) or nil
+        self.dirty = true
+        self:Open()
+        return
+    end
     if frame:IsShown() and self.filter == "KEYRING" then self:Close(); return end
     if not self.keyHook then
         self.keyHook = true
@@ -1607,14 +2105,11 @@ end
 --------------------------------------------------------------------------------
 -- Sorting
 --------------------------------------------------------------------------------
--- We move the items ourselves (not C_Container.SortBags), so the categories hold: one
--- pick-up/drop per tick, waiting for the server to unlock the slots in between.
--- Only normal bags are touched (backpack + bags of family 0). Ammo / profession
--- bags and the keyring are left alone, so a move can never be rejected by a bag
--- that doesn't accept the item.
-local CATEGORY_RANK = {}
-for i, s in ipairs(SECTIONS) do CATEGORY_RANK[s.key] = i end
-
+-- We move the items ourselves (not C_Container.SortBags), so the categories hold. The whole order is worked out
+-- at once and many moves that don't touch each other go out together, a few per frame; then we wait for the server
+-- to unlock the slots and look again. The window stands still meanwhile and is redrawn once at the end, so sorting
+-- costs no frames. Only normal bags are touched (backpack + bags of family 0). Ammo / profession bags and the
+-- keyring are left alone, so a move can never be rejected by a bag that doesn't accept the item.
 local sorter = CreateFrame("Frame")
 sorter:Hide()
 sorter.running = false
@@ -1625,278 +2120,280 @@ local function GetBagFamily(bag)
     return family or 0
 end
 
-local function SameStack(a, b)
-    if not a or not b then return a == b end
-    return a.itemID == b.itemID and a.count == b.count and a.name == b.name
-end
-
-local function SortBefore(a, b)
-    if a.rank ~= b.rank then return a.rank < b.rank end
-    if a.quality ~= b.quality then return a.quality > b.quality end
-    if a.name ~= b.name then return a.name < b.name end
-    if a.itemID ~= b.itemID then return a.itemID < b.itemID end
-    return a.count > b.count
-end
-
 local function StopSort(message)
-    sorter.running = false
-    sorter.returnTo = nil
+    sorter.running, CysBags.sorting = false, nil
+    sorter.plan = nil
     sorter:Hide()
     if CysBags.sortBtn then CysBags.sortBtn.icon:SetVertexColor(0.8, 0.8, 0.8) end
+    if CysBags.sortCover then CysBags.sortCover:Hide() end
     CysBags.dirty = true
+    if header then CysBags:UpdateHeader() end
     if message then print("|cFFFFD100Cys's Bags|r: " .. message) end
 end
 
--- pos[i] = {bag, slot}; cur[i] = item snapshot or nil (empty); n = number of sortable slots
-local function SnapshotSortSlots()
-    local pos, cur, n, anyLocked = {}, {}, 0, false
-    for bag = FIRST_BAG, LAST_NORMAL_BAG do
-        if GetBagFamily(bag) == 0 then
-            for slot = 1, (GetNumSlots(bag) or 0) do
-                n = n + 1
-                pos[n] = { bag, slot }
-                local _, count, locked, quality, link, itemID = GetSlotItem(bag, slot)
-                if locked then anyLocked = true end
-                if link then
-                    local e = {
-                        bag = bag, slot = slot, link = link,
-                        itemID = itemID or tonumber(link:match("item:(%d+)")),
-                        count = count or 1, quality = quality or 1,
-                        isQuest = IsQuestSlot(bag, slot),
-                    }
-                    e.name = GetItemName(link)
-                    e.rank = CATEGORY_RANK[ResolveCategory(e)] or 99
-                    cur[n] = e
+do
+    local REAGENT_BAG = LAST_BAG > LAST_NORMAL_BAG and LAST_BAG or nil
+    local BATCH    = 24  -- most moves sent before we wait for the server
+    local FRAME_MS = 2   -- time one frame may spend on moves
+    local SETTLE   = 0.05 -- how often we look whether the slots are unlocked
+
+    function sorter:Begin()
+        BuildSetLookup()
+        self.running, CysBags.sorting = true, true
+        self.moves, self.same, self.lastSig, self.age, self.waited, self.plan = 0, 0, nil, 1, 0, nil
+        self.noReagent, self.noMerge, self.tried = {}, {}, nil
+        self.info, self.rank = {}, {} -- what each item is, worked out once per sort
+        -- category order = the order of your sidebar; each equipment set stays together
+        local cat = {}
+        for i, s in ipairs(SECTIONS) do cat[s.key] = i end
+        for key, at in pairs(ONE.order) do cat[key] = (cat.SETS or 1) + at / 1000 end
+        if cat.SETS then cat.SETS = cat.SETS + 0.9 end
+        self.cat = cat
+        if CysBags.sortCover then CysBags.sortCover:Show() end
+        if header then CysBags:UpdateHeader() end
+    end
+
+    local function Info(link)
+        local c = sorter.info[link]
+        if c then return c end
+        local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+        local name, _, _, _, _, _, _, most, _, _, _, _, _, _, _, _, reagent = fn(link)
+        c = { most = type(most) == "number" and most or 1, reagent = reagent == true }
+        if name then sorter.info[link] = c end
+        return c
+    end
+
+    -- pos[i] = { bag, slot }; cur[i] = what is in it (nil = empty). Returns nil while a slot is still locked.
+    local function Snapshot(reagent)
+        local pos, cur, n = {}, {}, 0
+        for bag = reagent and REAGENT_BAG or FIRST_BAG, reagent and REAGENT_BAG or LAST_NORMAL_BAG do
+            if reagent or GetBagFamily(bag) == 0 then
+                for slot = 1, (GetNumSlots(bag) or 0) do
+                    local _, count, locked, quality, link, itemID, bound = GetSlotItem(bag, slot)
+                    if locked then return nil end
+                    n = n + 1
+                    pos[n] = { bag, slot }
+                    if link then
+                        itemID = itemID or tonumber(link:match("item:(%d+)"))
+                        local e = { bag = bag, slot = slot, link = link, itemID = itemID, count = count or 1, quality = quality or 1 }
+                        e.name = GetItemName(link)
+                        local known = sorter.rank[link .. (bound and "b" or "") .. (reagent and "r" or "")]
+                        if not known then
+                            known = {}
+                            if reagent then
+                                local _, _, _, _, _, cls, sub = GetItemInfoInstant(itemID)
+                                known.rank = (cls or 99) * 1000 + (sub or 99)
+                            else
+                                e.isQuest = IsQuestSlot(bag, slot)
+                                e.isBoE = not bound and BindsOnEquip(itemID)
+                                known.quest = e.isQuest
+                                known.rank = sorter.cat[ResolveCategory(e)] or 99
+                            end
+                            sorter.rank[link .. (bound and "b" or "") .. (reagent and "r" or "")] = known
+                        end
+                        e.rank, e.isQuest = known.rank, known.quest
+                        e.key = e.rank .. ":" .. itemID .. ":" .. e.count .. ":" .. e.name -- equal keys = same stack to us
+                        cur[n] = e
+                    end
+                end
+            end
+        end
+        return pos, cur, n
+    end
+
+    local function SortBefore(a, b)
+        if a.rank ~= b.rank then return a.rank < b.rank end
+        if a.quality ~= b.quality then return a.quality > b.quality end
+        if a.name ~= b.name then return a.name < b.name end
+        if a.itemID ~= b.itemID then return a.itemID < b.itemID end
+        return a.count > b.count
+    end
+    -- reagent bag: class and sub-class (cloth, leather, metal & stone, herb...), name, fullest stack first
+    local function ReagentBefore(a, b)
+        if a.rank ~= b.rank then return a.rank < b.rank end
+        if a.name ~= b.name then return a.name < b.name end
+        if a.itemID ~= b.itemID then return a.itemID < b.itemID end
+        return a.count > b.count
+    end
+
+    local function Add(plan, kind, from, e, to, there)
+        plan[#plan + 1] = { from[1], from[2], to[1], to[2], src = e.link, dst = there and there.link or nil,
+            kind = kind, id = e.itemID, count = e.count }
+    end
+
+    -- WoW Forever reagent bag: before sorting, fill it from the ordinary bags. First top up its partial stacks, then
+    -- put crafting reagents into its empty slots. An item the bag refuses is not tried again in this sort.
+    local function PlanReagents(plan, pos, cur, n)
+        for _, op in ipairs(sorter.tried or {}) do
+            local _, count, _, _, _, id = GetSlotItem(op[1], op[2])
+            if id == op.id and count == op.count then sorter.noReagent[id] = true end -- it never moved
+        end
+        sorter.tried = nil
+        if not REAGENT_BAG or not Opt("bagSortReagent") then return true end
+        local slots = GetNumSlots(REAGENT_BAG) or 0
+        if slots == 0 then return true end
+        local used = {}
+        local function Source(itemID)
+            for i = 1, n do
+                local e = cur[i]
+                if e and not used[i] and not e.isQuest and not sorter.noReagent[e.itemID]
+                    and ((itemID and e.itemID == itemID) or (not itemID and Info(e.link).reagent)) then
+                    used[i] = true
+                    return pos[i], e
+                end
+            end
+        end
+        local empty = {}
+        for slot = 1, slots do
+            local _, count, locked, _, link, itemID = GetSlotItem(REAGENT_BAG, slot)
+            if locked then return false end
+            if not link then
+                empty[#empty + 1] = slot
+            elseif (count or 1) < Info(link).most and #plan < BATCH then
+                local from, e = Source(itemID)
+                if from then Add(plan, "reagent", from, e, { REAGENT_BAG, slot }, { link = link }) end
+            end
+        end
+        if #plan == 0 then -- top-ups first: what is left over of a stack then goes into an empty slot
+            for _, slot in ipairs(empty) do
+                if #plan >= BATCH then break end
+                local from, e = Source(nil)
+                if not from then break end
+                Add(plan, "reagent", from, e, { REAGENT_BAG, slot }, nil)
+            end
+        end
+        if #plan > 0 then sorter.tried = plan end
+        return true
+    end
+
+    -- merge partial stacks of the same item, two by two
+    local function PlanMerge(plan, pos, cur, n)
+        local open = {}
+        for i = 1, n do
+            local e = cur[i]
+            if e and not sorter.noMerge[e.itemID] and #plan < BATCH then
+                local most = Info(e.link).most
+                if most > 1 and e.count < most then
+                    local first = open[e.itemID]
+                    if first then
+                        Add(plan, "merge", pos[i], e, pos[first], cur[first])
+                        open[e.itemID] = nil
+                    else
+                        open[e.itemID] = i
+                    end
                 end
             end
         end
     end
-    return pos, cur, n, anyLocked
-end
 
--- WoW Forever reagent bag: before sorting, fill it from the ordinary bags. First top up its partial stacks,
--- then put crafting reagents into its empty slots. An item the bag refuses bounces back to where it came from
--- and is not tried again in this sort.
-local REAGENT_BAG = LAST_BAG > LAST_NORMAL_BAG and LAST_BAG or nil
-
-local function IsReagent(link)
-    local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
-    local ok, r = pcall(function() return select(17, fn(link)) end)
-    return ok and r == true
-end
-
-local function MaxStack(link)
-    local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
-    local ok, n = pcall(function() return select(8, fn(link)) end)
-    return ok and type(n) == "number" and n or nil
-end
-
--- one move into the reagent bag, or nil when there is nothing (more) to move
-local function ReagentStep(pos, cur, n)
-    local rbag = REAGENT_BAG
-    if not rbag or not Opt("bagSortReagent") then return end
-    local rslots = GetNumSlots(rbag) or 0
-    if rslots == 0 then return end
-    sorter.noReagent = sorter.noReagent or {}
-    -- a reagent move from last tick that left the item where it was: the bag refused it
-    local t = sorter.reagentTry
-    if t then
-        sorter.reagentTry = nil
-        local _, _, _, _, _, id = GetSlotItem(t[1], t[2])
-        if id == t[3] then sorter.noReagent[t[3]] = true end
-    end
-    local function From(itemID, wantReagent)
+    -- swaps that put stacks where they belong; each slot is used once per round
+    local function PlanOrder(plan, pos, cur, n, before)
+        local want, m = {}, 0
+        for i = 1, n do if cur[i] then m = m + 1; want[m] = cur[i] end end
+        sort(want, before)
+        local wrong, spare = {}, {}
         for i = 1, n do
-            local e = cur[i]
-            if e and not e.isQuest and not sorter.noReagent[e.itemID]
-                and ((itemID and e.itemID == itemID) or (not itemID and wantReagent and IsReagent(e.link))) then
-                return pos[i], e
+            local c, w = cur[i], want[i]
+            if (c and c.key) ~= (w and w.key) then
+                if w then wrong[#wrong + 1] = i end
+                if c then
+                    local l = spare[c.key]
+                    if not l then l = {}; spare[c.key] = l end
+                    l[#l + 1] = i
+                end
             end
         end
+        local used = {}
+        for _, i in ipairs(wrong) do
+            if #plan >= BATCH then break end
+            if not used[i] then
+                local best
+                for _, j in ipairs(spare[want[i].key] or {}) do
+                    if not used[j] then
+                        best = best or j
+                        if cur[i] and want[j] and cur[i].key == want[j].key then best = j break end -- puts both right
+                    end
+                end
+                if best then
+                    used[i], used[best] = true, true
+                    Add(plan, "swap", pos[best], cur[best], pos[i], cur[i])
+                end
+            end
+        end
+        return #wrong > 0
     end
-    local function Move(src, e, bag, slot)
-        PickupItem(src[1], src[2])
-        PickupItem(bag, slot)
-        sorter.returnTo = src -- an overflow or a refused item goes back
-        sorter.reagentTry = { src[1], src[2], e.itemID }
+
+    -- what to do next: a list of moves, nil = wait (locked) or finished
+    local function Plan()
+        local pos, cur, n = Snapshot(false)
+        if not pos then return nil end
+        local plan = { at = 1 }
+        if not PlanReagents(plan, pos, cur, n) then return nil end
+        local left = false
+        if #plan == 0 then PlanMerge(plan, pos, cur, n) end
+        if #plan == 0 then left = PlanOrder(plan, pos, cur, n, SortBefore) end
+        if #plan == 0 and not left and REAGENT_BAG then
+            pos, cur, n = Snapshot(true)
+            if not pos then return nil end
+            PlanMerge(plan, pos, cur, n)
+            if #plan == 0 then left = PlanOrder(plan, pos, cur, n, ReagentBefore) end
+        end
+        if #plan == 0 then
+            StopSort(left and "Sort stopped: couldn't find an item to move." or "Bags sorted.")
+            return nil
+        end
+        -- the same first move again and again: the game refuses it
+        local op = plan[1]
+        local sig = op.kind .. op[1] .. "." .. op[2] .. ">" .. op[3] .. "." .. op[4] .. op.src .. op.count
+        if sig == sorter.lastSig then sorter.same = sorter.same + 1 else sorter.lastSig, sorter.same = sig, 0 end
+        if sorter.same >= 4 then
+            if op.kind == "merge" then
+                sorter.noMerge[op.id] = true
+                sorter.same = 0
+                return nil
+            end
+            StopSort("Sort stopped: an item couldn't be moved.")
+            return nil
+        end
+        if sorter.moves >= 500 then StopSort("Sort stopped (too many moves).") return nil end
+        return plan
+    end
+
+    -- one move; false when the slots are not what they were (something came in or went out): look again
+    local function Move(op)
+        local _, _, lockedA, _, a = GetSlotItem(op[1], op[2])
+        local _, _, lockedB, _, b = GetSlotItem(op[3], op[4])
+        if lockedA or lockedB or a ~= op.src or b ~= op.dst then return false end
+        PickupItem(op[1], op[2])
+        PickupItem(op[3], op[4])
+        if CursorHasItem() then ClearCursor() end -- refused: the item goes back to its slot
         sorter.moves = sorter.moves + 1
         return true
     end
-    -- 1) top up partial stacks already in the reagent bag
-    local empty
-    for slot = 1, rslots do
-        local _, count, locked, _, link, itemID = GetSlotItem(rbag, slot)
-        if locked then return true end -- still settling: wait
-        if link then
-            local max = MaxStack(link)
-            if max and (count or 1) < max and not sorter.noReagent[itemID] then
-                local src, e = From(itemID)
-                if src then return Move(src, e, rbag, slot) end
+
+    sorter:SetScript("OnUpdate", function(self, elapsed)
+        if InCombatLockdown() then StopSort("Sort stopped: you entered combat.") return end
+        if CursorHasItem() then return end -- you are holding something: wait until you put it down
+        local plan = self.plan
+        if plan then
+            local t0 = debugprofilestop()
+            while plan.at <= #plan do
+                local op = plan[plan.at]
+                plan.at = plan.at + 1
+                if not Move(op) then plan.at = #plan + 1 end
+                if debugprofilestop() - t0 > FRAME_MS then break end
             end
-        elseif not empty then
-            empty = slot
+            if plan.at > #plan then self.plan, self.age, self.waited = nil, 0, 0 end
+            return
         end
-    end
-    -- 2) a crafting reagent from the ordinary bags into the first empty slot
-    if empty then
-        local src, e = From(nil, true)
-        if src then return Move(src, e, rbag, empty) end
-    end
+        self.age = self.age + elapsed
+        if self.age < SETTLE then return end
+        self.waited = self.waited + self.age
+        self.age = 0
+        if self.waited > 8 then StopSort("Sort stopped: the game kept an item locked.") return end
+        self.plan = Plan()
+    end)
 end
-
--- Reagent bag order: item class, then sub-class (cloth, leather, metal & stone, herb...), name, fullest stack first
-local function ReagentBefore(a, b)
-    if a.cls ~= b.cls then return a.cls < b.cls end
-    if a.sub ~= b.sub then return a.sub < b.sub end
-    if a.name ~= b.name then return a.name < b.name end
-    if a.itemID ~= b.itemID then return a.itemID < b.itemID end
-    return a.count > b.count
-end
-
-local function SnapshotReagentSlots()
-    local pos, cur, n, anyLocked = {}, {}, 0, false
-    local bag = REAGENT_BAG
-    for slot = 1, (GetNumSlots(bag) or 0) do
-        n = n + 1
-        pos[n] = { bag, slot }
-        local _, count, locked, quality, link, itemID = GetSlotItem(bag, slot)
-        if locked then anyLocked = true end
-        if link then
-            itemID = itemID or tonumber(link:match("item:(%d+)"))
-            local _, _, _, _, _, cls, sub = GetItemInfoInstant(itemID)
-            cur[n] = {
-                bag = bag, slot = slot, link = link, itemID = itemID,
-                count = count or 1, quality = quality or 1,
-                name = GetItemName(link) or "", cls = cls or 99, sub = sub or 99,
-            }
-        end
-    end
-    return pos, cur, n, anyLocked
-end
-
--- Gives up if the exact same move keeps failing (e.g. an item that refuses to move).
-local function Attempt(signature)
-    if signature == sorter.lastSig then
-        sorter.same = sorter.same + 1
-    else
-        sorter.lastSig, sorter.same = signature, 0
-    end
-    if sorter.same >= 5 then
-        StopSort("Sort stopped: an item couldn't be moved.")
-        return false
-    end
-    return true
-end
-
--- One step of ordering a set of slots: merge partial stacks, then put the first out-of-place slot right.
--- Returns true when it moved something (or stopped the sort), false when the slots are already in order.
-local function OrderStep(pos, cur, n, before, tag)
-
-    -- 1) merge partial stacks of the same item
-    local firstPartial = {}
-    for i = 1, n do
-        local e = cur[i]
-        if e then
-            local maxStack = select(8, GetItemInfo(e.link))
-            if maxStack and maxStack > 1 and e.count < maxStack then
-                local first = firstPartial[e.itemID]
-                if first then
-                    if Attempt(tag .. "m" .. i .. ":" .. first) then
-                        local src, dst = pos[i], pos[first]
-                        PickupItem(src[1], src[2])
-                        PickupItem(dst[1], dst[2])
-                        sorter.returnTo = src -- any overflow goes back where it came from
-                        sorter.moves = sorter.moves + 1
-                    end
-                    return true
-                end
-                firstPartial[e.itemID] = i
-            end
-        end
-    end
-
-    -- 2) put the first out-of-place slot right, one swap per tick
-    local items, m = {}, 0
-    for i = 1, n do
-        if cur[i] then
-            m = m + 1
-            items[m] = cur[i]
-        end
-    end
-    sort(items, before)
-
-    for i = 1, m do
-        local want = items[i]
-        if not SameStack(cur[i], want) then
-            local from
-            for j = i + 1, n do
-                local c = cur[j]
-                if c and SameStack(c, want) and not SameStack(c, items[j]) then
-                    from = j
-                    break
-                end
-            end
-            if not from then
-                StopSort("Sort stopped: couldn't find an item to move.")
-            elseif Attempt(tag .. "s" .. i .. ":" .. from) then
-                local src, dst = pos[from], pos[i]
-                PickupItem(src[1], src[2])
-                PickupItem(dst[1], dst[2])
-                sorter.returnTo = src -- whatever was in the destination is now on the cursor
-                sorter.moves = sorter.moves + 1
-            end
-            return true
-        end
-    end
-
-    return false
-end
-
-local function SortStep()
-    if CursorHasItem() then
-        -- finish our own swap: put the displaced stack into the slot we picked from
-        local r = sorter.returnTo
-        if r then
-            sorter.returnTo = nil
-            PickupItem(r[1], r[2])
-        end
-        return -- otherwise the cursor is the player's: wait
-    end
-    sorter.returnTo = nil
-
-    local pos, cur, n, anyLocked = SnapshotSortSlots()
-    if anyLocked then return end -- the previous move is still settling
-    if sorter.moves >= 500 then
-        StopSort("Sort stopped (too many moves).")
-        return
-    end
-
-    -- 0) fill the reagent bag (WoW Forever)
-    if ReagentStep(pos, cur, n) then return end
-
-    -- 1+2) the ordinary bags: merge stacks, then order by category
-    if OrderStep(pos, cur, n, SortBefore, "") then return end
-
-    -- 3) the reagent bag (WoW Forever): like reagents together (ore with ore, herbs with herbs...)
-    if REAGENT_BAG then
-        local rpos, rcur, rn, rlocked = SnapshotReagentSlots()
-        if rlocked then return end
-        if OrderStep(rpos, rcur, rn, ReagentBefore, "r") then return end
-    end
-
-    StopSort("Bags sorted.")
-end
-
-sorter:SetScript("OnUpdate", function(self, elapsed)
-    self.elapsed = (self.elapsed or 0) + elapsed
-    if self.elapsed < 0.12 then return end
-    self.elapsed = 0
-    if InCombatLockdown() then
-        StopSort("Sort stopped: you entered combat.")
-        return
-    end
-    SortStep()
-end)
 
 -- Sort button / "/cysbags sort": start the sorter, or stop it if it is already running
 function CysBags:ToggleSort()
@@ -1912,15 +2409,13 @@ function CysBags:ToggleSort()
         print("|cFFFFD100Cys's Bags|r: put down the item on your cursor first.")
         return
     end
-    sorter.running = true
-    sorter.moves, sorter.same, sorter.lastSig, sorter.returnTo, sorter.elapsed = 0, 0, nil, nil, 0
-    sorter.noReagent, sorter.reagentTry = {}, nil
+    sorter:Begin()
     if CysBags.sortBtn then CysBags.sortBtn.icon:SetVertexColor(1, 0.35, 0.35) end -- red while sorting: click again to stop
     sorter:Show()
 end
 
 --------------------------------------------------------------------------------
--- Guide window (gear button in the header)
+-- Guide window
 --------------------------------------------------------------------------------
 local GOLD = "|cFFFFD100"
 local GUIDE_LINES = {
@@ -2229,7 +2724,10 @@ function CysBags:CreateFrames()
             local startH
             grip:HookScript("OnMouseDown", function() startH = frame:GetHeight() end)
             grip:HookScript("OnMouseUp", function()
-                if startH and math.abs((frame:GetHeight() or 0) - startH) > 2 and CysUIDB then
+                CysBagsDB.growUp = nil
+                if CysBags.one then -- the grip picks the columns; the height always fits the slots
+                    CysBags.dirty = true
+                elseif startH and math.abs((frame:GetHeight() or 0) - startH) > 2 and CysUIDB then
                     CysUIDB.automation = CysUIDB.automation or {}
                     if CysUIDB.automation.bagsAutoSize ~= false then
                         CysUIDB.automation.bagsAutoSize = false
@@ -2270,6 +2768,7 @@ function CysBags:CreateFrames()
     header:SetScript("OnDragStop", function()
         if LayoutControlled() then
             if CysUI.StopWindowDrag then CysUI:StopWindowDrag("bags") end
+            CysBagsDB.growUp = nil
             return
         end
         frame:StopMovingOrSizing()
@@ -2302,7 +2801,7 @@ function CysBags:CreateFrames()
     -- Guide button (gear icon) sits just left of the X
     local gearBtn = CreateFrame("Button", nil, header)
     gearBtn:SetSize(16, 16)
-    gearBtn:SetPoint("RIGHT", close, "LEFT", -8, 0)
+    gearBtn:SetPoint("RIGHT", close, "LEFT", -6, 0)
     local gearTex = gearBtn:CreateTexture(nil, "ARTWORK")
     gearTex:SetAllPoints()
     gearTex:SetTexture("Interface\\Icons\\Trade_Engineering")
@@ -2311,19 +2810,20 @@ function CysBags:CreateFrames()
     gearBtn:SetScript("OnEnter", function(s)
         gearTex:SetVertexColor(1, 1, 1)
         GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
-        GameTooltip:SetText("Guide & Commands")
+        GameTooltip:SetText("Bag options", 1, 1, 1)
+        GameTooltip:AddLine("Pick your layout: Categories or One bag, columns, equipment sets and more.", 0.8, 0.8, 0.8, true)
         GameTooltip:Show()
     end)
     gearBtn:SetScript("OnLeave", function()
         gearTex:SetVertexColor(0.8, 0.8, 0.8)
         GameTooltip:Hide()
     end)
-    gearBtn:SetScript("OnClick", function() CysBags:ToggleGuide() end)
-    gearBtn:Hide() -- the old standalone guide button: gone from the header (Sort and Junk icons sit by the search box)
+    gearBtn:SetScript("OnClick", function() if CysUI.OpenConfig then CysUI:OpenConfig("Bags") end end)
+    self.gearBtn = gearBtn
 
     local sb = CreateFrame("EditBox", "CysBagsSearchBox", header)
     sb:SetSize(160, 22)
-    sb:SetPoint("RIGHT", close, "LEFT", -10, 0)
+    sb:SetPoint("RIGHT", gearBtn, "LEFT", -10, 0)
     sb:SetAutoFocus(false)
     sb:SetMaxLetters(40)
     sb:SetFont(CysUICompat.Font(), CysUICompat.FontSize(11), "")
@@ -2386,6 +2886,36 @@ function CysBags:CreateFrames()
         footer.bagSlots[i] = btn
     end
 
+    -- One bag: a key next to the bags shows or hides the keyring's keys
+    local kb = CreateFrame("Button", nil, footer)
+    kb:SetSize(BAGSLOT_SIZE, BAGSLOT_SIZE)
+    kb:SetPoint("LEFT", footer.bagSlots[#footer.bagSlots], "RIGHT", BAGSLOT_GAP, 0)
+    SolidTexture(kb, "BACKGROUND", C.slot):SetAllPoints()
+    kb.icon = kb:CreateTexture(nil, "ARTWORK")
+    kb.icon:SetPoint("TOPLEFT", 1, -1); kb.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+    kb.icon:SetTexture(SIDEBAR_ICONS.KEYRING)
+    kb.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    CreateBorder(kb, 1, C.border, "BORDER")
+    kb.active = CreateBorder(kb, 2, C.accent, "OVERLAY", 7)
+    function kb:Paint()
+        local on = CysBagsDB.oneKeys and true or false
+        ShowBorder(self.active, on)
+        self.icon:SetAlpha(on and 1 or 0.6)
+    end
+    kb:SetScript("OnClick", function()
+        CysBagsDB.oneKeys = not CysBagsDB.oneKeys or nil
+        CysBags.dirty = true
+    end)
+    kb:SetScript("OnEnter", function(s)
+        GameTooltip:SetOwner(s, "ANCHOR_TOP")
+        GameTooltip:SetText("Keyring", 1, 1, 1)
+        GameTooltip:AddLine("Click to show or hide your keys.", 0.8, 0.8, 0.8)
+        GameTooltip:Show()
+    end)
+    kb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    kb:Hide()
+    self.keyBtn = kb
+
     -- Sort and "destroy cheapest junk" live down here, next to the bag slots
     -- (both are small icons in the header, just left of the search box)
     local function HeaderIcon(btn, texture)
@@ -2419,8 +2949,7 @@ function CysBags:CreateFrames()
     local junkBtn = CreateFrame("Button", nil, header)
     HeaderIcon(junkBtn, "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01")
     junkBtn.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    junkBtn:SetPoint("RIGHT", self.searchBox, "LEFT", -10, 0)
-    sortBtn:SetPoint("RIGHT", junkBtn, "LEFT", -8, 0)
+    self.junkBtn = junkBtn -- placed by PlaceHeader
     junkBtn:SetScript("OnEnter", function(s)
         s.icon:SetVertexColor(1, 1, 1)
         GameTooltip:SetOwner(s, "ANCHOR_TOP")
@@ -2446,7 +2975,6 @@ function CysBags:CreateFrames()
     local cf = CysUIDB and CysUIDB.conflicts
     if cf and cf.DropTheCheapestThing == "theirs" then
         junkBtn:Hide()
-        sortBtn:ClearAllPoints(); sortBtn:SetPoint("RIGHT", self.searchBox, "LEFT", -10, 0)
     end
 
     ---------------------------------------------------------------- sidebar
@@ -2666,12 +3194,13 @@ function CysBags:CreateFrames()
 
     ---------------------------------------------------------------- main panel
     scroll = CreateFrame("ScrollFrame", nil, frame)
-    scroll:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", PAD, -PAD)
-    scroll:SetPoint("BOTTOMRIGHT", footer, "TOPRIGHT", -PAD, PAD)
+    self:PlaceHeader()
     scroll:EnableMouseWheel(true)
     scroll:SetScript("OnMouseWheel", function(s, delta)
-        local newVal = s:GetVerticalScroll() - delta * (STEP * 1.5)
-        s:SetVerticalScroll(max(0, min(newVal, s:GetVerticalScrollRange())))
+        -- the list's own height decides, not the game's scroll range: that also counts button art sticking out past
+        -- the slots, so a list that fits could still slide. One bag always fits: it never moves.
+        local range = CysBags.one and 0 or max(0, (content:GetHeight() or 0) - (s:GetHeight() or 0))
+        s:SetVerticalScroll(max(0, min(s:GetVerticalScroll() - delta * (STEP * 1.5), range)))
     end)
     scroll:SetScript("OnScrollRangeChanged", function(s, _, yRange)
         yRange = yRange or s:GetVerticalScrollRange()
@@ -2687,6 +3216,14 @@ function CysBags:CreateFrames()
     self.emptyText:SetWidth(CONTENT_W)
     self.emptyText:SetText("No items")
     self.emptyText:Hide()
+
+    -- while sorting, the list stands still and takes no clicks (the items are on the move underneath)
+    local cover = CreateFrame("Frame", nil, frame)
+    cover:SetAllPoints(scroll)
+    cover:SetFrameLevel(scroll:GetFrameLevel() + 60)
+    cover:EnableMouse(true)
+    cover:Hide()
+    self.sortCover = cover
 
     -- Bag "holder" frames: ContainerFrameItemButtonTemplate reads the bag ID from its parent
     for _, bag in ipairs(BAG_LIST) do
@@ -2711,17 +3248,19 @@ function CysBags:CreateFrames()
         sb:ClearFocus()
         if sb:GetText() ~= "" then sb:SetText("") end -- reopen with no search (clears the game's bag search too)
         CysBags.bagFilter = nil -- reopen showing every bag
+        ONE.lit = nil
         CysBags:ClearRecent() -- New Items empties once you have seen them
         if CysBags.editor then CysBags.editor:Hide() end
     end)
     -- Only runs while visible. Coalesces bursts of BAG_UPDATE into one rebuild per frame.
     frame:SetScript("OnUpdate", function()
+        if sorter.running then return end -- one redraw at the end of the sort, not one per move
         if CysBags.dirty then CysBags:Refresh() end
         local carrying = CursorHasItem() and true or false
         if carrying ~= CysBags.carrying then -- show / hide the drop outlines on the sidebar
             CysBags.carrying = carrying
             CysBags:UpdateSidebar()
-            if Opt("bagPlusSlots") then CysBags.dirty = true end -- Pinned / your categories open up as drop spots
+            if Opt("bagPlusSlots") and not CysBags.one then CysBags.dirty = true end -- Pinned / your categories open up as drop spots
         end
     end)
 end
@@ -2847,6 +3386,7 @@ function CysBags.InstallSplitBox()
 end
 
 function CysBags:PreCreateButtons()
+    self:ApplyStyle()
     if not frame or InCombatLockdown() then return end
     for _, bag in ipairs(BAG_LIST) do
         for slot = 1, (GetNumSlots(bag) or 0) do
@@ -3086,7 +3626,7 @@ end
 
 local events = CreateFrame("Frame")
 
-events:SetScript("OnEvent", function(_, event, arg1)
+events:SetScript("OnEvent", function(_, event, arg1, arg2)
     if event == "ADDON_LOADED" then
         if arg1 ~= ADDON_NAME then return end
         events:UnregisterEvent("ADDON_LOADED")
@@ -3102,6 +3642,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
             CysBags.restoredFilter = true
         end
         CysBags:CreateFrames()
+        CysBags:ApplyStyle()
         events:RegisterEvent("PLAYER_LOGIN")
         events:RegisterEvent("PLAYER_ENTERING_WORLD")
         events:RegisterEvent("PLAYER_REGEN_DISABLED")
@@ -3127,10 +3668,17 @@ events:SetScript("OnEvent", function(_, event, arg1)
         CysBags:BindBagKeys()
 
     elseif event == "PLAYER_REGEN_DISABLED" then
+        -- last moment the buttons can move: end a running sort and draw what is really in the slots
+        if sorter.running then
+            StopSort("Sort stopped: you entered combat.")
+            if frame and frame:IsShown() then CysBags:Refresh() end
+        end
         CysBags:CombatStart()
 
     elseif event == "PLAYER_REGEN_ENABLED" then
         CysBags:CombatEnd()
+        CysBags.dirty = true
+        if CysBags.stylePending then CysBags:ApplyStyle() end
         C_Timer.After(3, function() if not seenCounts then CysBags:ClearRecent() end end) -- New Items baseline
 
     elseif event == "BAG_UPDATE" then
@@ -3143,7 +3691,17 @@ events:SetScript("OnEvent", function(_, event, arg1)
         CysBags:UpdateCooldowns()
 
     elseif event == "ITEM_LOCK_CHANGED" then
-        CysBags.dirty = true
+        -- only the grey-out of that one item changes: no redraw of the whole window
+        if sorter.running then return end
+        local btn = arg2 and buttons[arg1] and buttons[arg1][arg2]
+        if btn and btn.cysEntry and btn:IsShown() then
+            local _, _, locked = GetSlotItem(arg1, arg2)
+            btn.cysEntry.locked = locked
+            btn.cysIcon:SetDesaturated(locked and true or false)
+            ONE.Marks(btn, btn.cysEntry)
+        elseif not arg2 and frame and frame:IsShown() then
+            CysBags:UpdateBagSlots()
+        end
 
     elseif event == "UNIT_INVENTORY_CHANGED" then
         if arg1 == "player" then CysBags.dirty = true end
@@ -3245,9 +3803,7 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
     btn:SetAttribute("macrotext", "")
     local function Anchor()
         btn:ClearAllPoints()
-        local left = CysBags.sortBtn
-        if left and left:IsShown() then btn:SetPoint("RIGHT", left, "LEFT", -8, 0)
-        else btn:SetPoint("RIGHT", CysBags.searchBox, "LEFT", -10, 0) end
+        btn:SetPoint("RIGHT", CysBags.sortBtn, "LEFT", -8, 0)
     end
     Anchor()
 
@@ -3325,6 +3881,7 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
         if InCombatLockdown() then return end
         local known = Knows()
         btn:SetShown(known)
+        if CysBags.one then CysBags:PlaceHeader() end -- the search box makes room for it
         if not known then deMode = false end
         ShowBorder(btn.edges, deMode)
         btn.icon:SetVertexColor(deMode and 1 or 0.8, deMode and 0.75 or 0.8, deMode and 1 or 0.8)
