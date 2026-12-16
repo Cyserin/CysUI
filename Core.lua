@@ -546,6 +546,7 @@ if CysChangelog then
                   "Damage Meter: optional - show Deaths after a wipe until the next pull, and reset the meter in a new instance (never, ask or always).",
               },
               improved = {
+                  "Character window: a cleaner sheet. Near-black with a thin dark edge, word tabs under the window instead of the big icons on the side, your average item level big above the stats in the color of your gear, and stat numbers in the color of their group. Enchant names take the color of what they give (stats green, defense blue, hit and haste lavender, named ones like Crusader amber), a missing one is red. The zoom and turn buttons moved to the top corner, so they no longer cover your character. To go back to the older look, untick Character: clean sheet look under Skins and reload.",
                   "Nameplates: mobs keep their normal color while you are alone without a pet. The orange warning (it's on you) only shows when someone else could be holding it.",
                   "Nameplates: easier to read. Mob names are white, health numbers are white and sit on the right, and the bars have the same soft shading as the unit frames.",
                   "Nameplates: your target has one clear gold edge. The side marks are off now and can be ticked back on.",

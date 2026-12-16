@@ -391,10 +391,11 @@ end
 -- Equipment slots: flat dark boxes with a thin edge that takes the colour of the item, like the rest of the UI
 local SLOT_NAMES = { "Head", "Neck", "Shoulder", "Back", "Chest", "Shirt", "Tabard", "Wrist", "Hands", "Waist", "Legs",
     "Feet", "Finger0", "Finger1", "Trinket0", "Trinket1", "MainHand", "SecondaryHand", "Ranged", "Ammo" }
+local SHEET -- the clean character sheet, filled in further down
 local function PaintSlot(b)
     local id = b:GetID()
     local q = id and GetInventoryItemQuality and GetInventoryItemQuality("player", id)
-    local col = T.line -- plain items and empty slots: a quiet edge; green and better take the item colour
+    local col = SHEET.On() and SHEET.line or T.line -- plain items and empty slots: a quiet edge; green and better take the item colour
     local c = q and q >= 2 and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
     if c then col = { c.r, c.g, c.b } end
     b.cysSlotColor = col
@@ -521,6 +522,247 @@ local function SkinForeverSideTab(tab)
     Paint()
 end
 
+--------------------------------------------------------------------------------
+-- Clean character sheet (switch `charsheet`, on by default): near-black window with a thin dark edge, word tabs
+-- under the window instead of the big icons on the side, the average item level big above the stats, stat numbers
+-- in the color of their group, small grey model buttons in the top corner. Off = the older look.
+-- Blizzard's own tabs and buttons stay and keep doing the work: they are only faded, sized and placed.
+--------------------------------------------------------------------------------
+SHEET = {
+    ink = { 0.043, 0.047, 0.055, 0.985 }, line = { 0.17, 0.18, 0.20, 1 },
+    tab = { 0.030, 0.033, 0.040, 0.96 }, tabOn = { 0.085, 0.092, 0.108, 0.98 },
+    grey = { 0.66, 0.67, 0.70 }, white = { 0.95, 0.95, 0.95 },
+    names = { "Character", "Reputation", "Skills", "PvP", "Currency", "Statistics" },
+    shift = -10, -- the stats leave room for the scroll bar: tabs and item level sit over their middle
+    cat = setmetatable({}, { __mode = "k" }), -- stat row data -> color of its group
+}
+function SHEET.On()
+    if SHEET.state == nil then -- read once: switching the look needs a /reload, like every skin
+        local db = CysUIDB and CysUIDB.skins
+        local f = Get("CharacterFrame")
+        SHEET.state = (f and f.ModeTabs and f.ModeTabs.Tabs and not (db and (db.charsheet == false or db.characterForever == false))) and true or false
+    end
+    return SHEET.state
+end
+-- how far down the right side the panes (stats, Equipment, Titles) start
+function SHEET.Top()
+    local db = CysUIDB and CysUIDB.skins
+    if SHEET.On() and not (db and db.slotilvl == false) then return 62 end -- room for the item level
+    return 42
+end
+function SHEET.Panel(f)
+    local bd = Own(CreateFrame("Frame", nil, f))
+    bd:SetAllPoints(f)
+    bd:SetFrameLevel(max(f:GetFrameLevel() - 1, 0))
+    W.Texture(bd, "BACKGROUND", SHEET.ink):SetAllPoints()
+    W.Border(bd, 1, SHEET.line, "BORDER")
+    f.cysPanel = bd
+    return bd
+end
+
+-- the word tabs under the window
+function SHEET.PaintTab(t)
+    local on = t.SelectedTexture and t.SelectedTexture:IsShown()
+    local c = on and SHEET.white or t.cysHover and T.glow or SHEET.grey
+    t.cysLabel:SetTextColor(c[1], c[2], c[3])
+    local bg = on and SHEET.tabOn or SHEET.tab
+    t.cysFill:SetColorTexture(bg[1], bg[2], bg[3], bg[4])
+    t.cysLine:SetShown(on and true or false)
+end
+function SHEET.LayoutTabs()
+    local f = Get("CharacterFrame")
+    if not (f and f.ModeTabs) then return end
+    local shown, text = {}, 0
+    for _, t in ipairs(f.ModeTabs.Tabs) do
+        if t.cysLabel and t:IsShown() then
+            t.cysW = floor(t.cysLabel:GetStringWidth() + 0.5)
+            text = text + t.cysW
+            shown[#shown + 1] = t
+        end
+    end
+    if #shown == 0 then return end
+    local room = f:GetWidth()
+    if CysUICompat.Secret(room) or not room or room < 100 then room = 631 end
+    -- the WowSims exporter hangs its button under the right corner: leave it its spot
+    local sims = Get("WSECharacterFrameButton")
+    if sims and sims:IsShown() then room = room - (sims:GetWidth() or 70) - 6 end
+    local pad = max(6, min(32, floor((room - text) / #shown)))
+    local x = 0
+    for _, t in ipairs(shown) do
+        local w = t.cysW + pad
+        t:ClearAllPoints()
+        t:SetSize(w, 25)
+        t:SetPoint("TOPLEFT", f, "BOTTOMLEFT", x, 1)
+        x = x + w - 1 -- neighbors share an edge
+    end
+end
+function SHEET.Tabs(f)
+    for i, t in ipairs(f.ModeTabs.Tabs) do
+        if not t.cysLabel then
+            for _, k in ipairs({ "Background", "SelectedTexture", "TabGlow", "HighlightTexture", "Icon" }) do
+                if t[k] and t[k].SetAlpha then t[k]:SetAlpha(0) end
+            end
+            t.cysFill = Own(t:CreateTexture(nil, "BACKGROUND", nil, -6))
+            t.cysFill:SetAllPoints()
+            for _, e in ipairs(W.Border(t, 1, SHEET.line, "BORDER")) do Own(e) end
+            t.cysLabel = Own(W.Text(t, 11, SHEET.grey, "CENTER"))
+            t.cysLabel:SetPoint("CENTER", 0, 0)
+            t.cysLabel:SetText(SHEET.names[i] or t.tooltipText or "")
+            t.cysLine = Own(W.Texture(t, "OVERLAY", T.glow))
+            t.cysLine:SetHeight(2)
+            t.cysLine:SetPoint("BOTTOMLEFT", 1, 1)
+            t.cysLine:SetPoint("BOTTOMRIGHT", -1, 1)
+            local function Paint() SHEET.PaintTab(t) end
+            if t.SetChecked then hooksecurefunc(t, "SetChecked", Paint) end
+            t:HookScript("OnEnter", function()
+                t.cysHover = true; Paint()
+                if GameTooltip:GetOwner() == t then GameTooltip:Hide() end -- it would only repeat the word
+            end)
+            t:HookScript("OnLeave", function() t.cysHover = false; Paint() end)
+        end
+        SHEET.PaintTab(t)
+    end
+    if not SHEET.tabHook then
+        SHEET.tabHook = true
+        if f.UpdateTabLayout then hooksecurefunc(f, "UpdateTabLayout", function() Safe(SHEET.LayoutTabs) end) end
+        W.OnBorderStyle(function() for _, t in ipairs(f.ModeTabs.Tabs) do if t.cysLabel then SHEET.PaintTab(t) end end end)
+    end
+    SHEET.LayoutTabs()
+end
+
+-- zoom / turn / reset: small grey icons in the top left corner, clear of the model
+function SHEET.Controls(f)
+    local ms = Get("CharacterModelScene")
+    local c = ms and ms.ControlFrame
+    if not c then return end
+    if not c.cysPlaced then
+        c.cysPlaced = true
+        c:SetScale(0.72)
+        c:SetFrameLevel(max(c:GetFrameLevel(), 512)) -- above the title strip
+        c:ClearAllPoints()
+        c:SetPoint("TOPLEFT", f, "TOPLEFT", 2, 1)
+    end
+    for _, k in ipairs({ "zoomInButton", "zoomOutButton", "rotateLeftButton", "rotateRightButton", "resetButton" }) do
+        local b = c[k]
+        if b then
+            for _, art in ipairs({ "NormalTexture", "PushedTexture" }) do if b[art] then b[art]:SetAlpha(0) end end
+            if b.Icon then b.Icon:SetDesaturated(true); b.Icon:SetVertexColor(0.9, 0.9, 0.9) end
+        end
+    end
+end
+
+-- the arrow that hides the stats: a thin chevron in the bottom corner of the model side. The other tabs have
+-- lists there, so on those it keeps Blizzard's spot at the top.
+function SHEET.Toggle(f)
+    local b, left = f.RightPaneToggleButton, f.LeftPaneHost
+    if not (b and left) then return end
+    if not b.cysGlyph then
+        for _, g in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetHighlightTexture" }) do
+            local t = b[g] and b[g](b)
+            if t then t:SetAlpha(0) end
+        end
+        b.cysGlyph = Own(W.Glyph(b, "left", 9, SHEET.grey, 1.5))
+        b.cysGlyph:SetPoint("CENTER")
+        b:HookScript("OnEnter", function() b.cysGlyph:SetColor(T.glow) end)
+        b:HookScript("OnLeave", function() b.cysGlyph:SetColor(SHEET.grey) end)
+    end
+    b.cysGlyph:SetKind(f.rightPaneCollapsed and "right" or "left")
+    if SHEET.divider then SHEET.divider:SetShown(not f.rightPaneCollapsed) end
+    local pd = Get("PaperDollFrame")
+    b:ClearAllPoints()
+    if pd and pd:IsShown() then
+        b:SetPoint("BOTTOMRIGHT", left, "BOTTOMRIGHT", -2, 2)
+    else
+        b:SetPoint("TOPRIGHT", left, "TOPRIGHT", -6, -6)
+    end
+end
+
+-- "Level 60 Warrior": white, the number gold, the class in its own color (Blizzard colors that part)
+function SHEET.LevelText()
+    local fs = Get("CharacterLevelText")
+    if not fs then return end
+    fs:SetTextColor(SHEET.white[1], SHEET.white[2], SHEET.white[3])
+    local ok, text = pcall(fs.GetText, fs)
+    if not ok or CysUICompat.Secret(text) or type(text) ~= "string" then return end
+    local before, level, after = text:match("^([^|%d]-)(%d+)(.*)$") -- only when the level comes before the class color
+    if level then fs:SetText(before .. "|cFFFFD100" .. level .. "|r" .. after) end
+end
+
+-- thin grey scroll bar, no arrows
+function SHEET.ScrollBar(sb)
+    if not sb or sb.cysSkinned or not sb.Track then return end
+    sb.cysSkinned = true
+    Blank(sb)
+    Blank(sb.Track)
+    for _, k in ipairs({ "Back", "Forward" }) do if sb[k] then sb[k]:SetAlpha(0) end end
+    local th = sb.Track.Thumb
+    if not th then return end
+    Blank(th)
+    local bar = Own(th:CreateTexture(nil, "OVERLAY"))
+    bar:SetColorTexture(0.42, 0.43, 0.47, 0.9)
+    bar:SetWidth(3)
+    bar:SetPoint("TOP"); bar:SetPoint("BOTTOM")
+end
+
+-- enchant names in the colors of the stat groups beside them: stats green, defense blue, hit / crit / haste /
+-- power lavender, speed / health / mana teal; enchants with a name of their own (Crusader, Fiery Weapon) amber
+SHEET.enchColor = { stat = "6FDB68", def = "76A8FF", power = "B294FF", life = "5FD8CE", named = "FFC04D" }
+SHEET.enchWord = {}
+for group, words in pairs({
+    stat = "agi str stam int spi stats agility strength stamina intellect spirit",
+    def = "def defense armor res resistance block dodge parry shield absorption",
+    power = "haste crit hit ap rap sp healing dmg damage attack threat",
+    life = "hp mp mana health speed run",
+}) do
+    for w in words:gmatch("%a+") do SHEET.enchWord[w] = group end
+end
+function SHEET.EnchantPaint(text)
+    return (text:gsub("[^/]+", function(part)
+        local group = "named"
+        for w in part:lower():gmatch("%a+") do
+            if SHEET.enchWord[w] then group = SHEET.enchWord[w]; break end
+        end
+        return "|cFF" .. SHEET.enchColor[group] .. part .. "|r"
+    end))
+end
+
+-- the color of a stat row's group (General, Weapons...), lightened a little so the number reads well
+function SHEET.RowColor(fr)
+    local ok, data = pcall(function() return fr.GetElementData and fr:GetElementData() end)
+    if not ok or type(data) ~= "table" then return nil end
+    if not SHEET.cat[data] then
+        for _, name in ipairs({ "CharacterStatsPaneScrollBox", "CharacterStatsPanePetScrollBox" }) do
+            local pane, cur = Get(name), nil
+            for _, e in ipairs(pane and type(pane.elementData) == "table" and pane.elementData or {}) do
+                if e.isHeader then
+                    local c = SHEET.CatColor(e.name)
+                    cur = { c[1] * 0.7 + 0.3, c[2] * 0.7 + 0.3, c[3] * 0.7 + 0.3 }
+                elseif cur then
+                    SHEET.cat[e] = cur
+                end
+            end
+        end
+    end
+    return SHEET.cat[data]
+end
+
+function SHEET.Refresh(f)
+    SHEET.Tabs(f)
+    SHEET.Controls(f)
+    SHEET.Toggle(f)
+    TitleText(Get("CharacterFrameTitleText"))
+    local pd = Get("PaperDollFrame")
+    for _, pane in ipairs({ Get("CharacterStatsPaneScrollBox") or false, Get("CharacterStatsPanePetScrollBox") or false,
+        pd and pd.TitleManagerPane or false, pd and pd.EquipmentManagerPane or false }) do
+        if pane then Safe(SHEET.ScrollBar, pane.ScrollBar) end
+    end
+    if not SHEET.levelHook and PaperDollFrame_SetLevel then
+        SHEET.levelHook = true
+        hooksecurefunc("PaperDollFrame_SetLevel", function() Safe(SHEET.LevelText) end)
+        Safe(SHEET.LevelText)
+    end
+end
+
 -- The tabs above the stats (Character / Equipment / Titles, plus Pet for pet classes): gold text tabs with an
 -- underline on the selected one. Blizzard's own buttons stay (their art is only faded); after Blizzard lays
 -- them out, they are sized to their text and set in one centered row.
@@ -538,10 +780,11 @@ end
 local function LayoutStatTabs()
     local host = Get("PaperDollSidebarTabs")
     if not host then return end
-    local shown, total, gap = {}, 0, 6
+    local sheet = SHEET.On()
+    local shown, total, gap = {}, 0, sheet and 4 or 6
     for _, t in ipairs(statTabs) do
         if t:IsShown() then
-            local w = floor(t.cysLabel:GetStringWidth() + 0.5) + 14
+            local w = floor(t.cysLabel:GetStringWidth() + 0.5) + (sheet and 10 or 14)
             t:SetSize(w, 22)
             shown[#shown + 1] = t
             total = total + w
@@ -549,6 +792,7 @@ local function LayoutStatTabs()
     end
     total = total + gap * max(#shown - 1, 0)
     local x = -total / 2
+    if sheet then x = max(floor(x + SHEET.shift), -108) end -- wide fonts: stay clear of the line between the two sides
     for _, t in ipairs(shown) do
         t:ClearAllPoints()
         t:SetPoint("TOPLEFT", host, "TOP", x, -15)
@@ -599,7 +843,7 @@ local function SkinForeverStatTabs()
     -- Stats, Equipment Manager and Titles all hang from the bottom of Blizzard's stone strip at the top of the
     -- right side; with text tabs it only needs to clear the tab row, so the panes start right under the tabs
     local stone = Get("CharacterFrameRightPaneHostStoneBg")
-    if stone and stone.SetHeight then stone:SetHeight(42) end
+    if stone and stone.SetHeight then stone:SetHeight(SHEET.Top()) end
     if not statTabsHooked and hooksecurefunc and PaperDollFrame_UpdateSidebarTabLayout then
         statTabsHooked = true
         hooksecurefunc("PaperDollFrame_UpdateSidebarTabLayout", function() Safe(LayoutStatTabs) end)
@@ -629,6 +873,7 @@ local function StatCatColor(name)
     end
     return T.glow
 end
+SHEET.CatColor = StatCatColor
 local function StyleStatRow(fr)
     if not fr or fr.cysOwn then return end
     if fr.Title and not fr.Value then
@@ -658,7 +903,8 @@ local function StyleStatRow(fr)
         fr.cysCatR:SetColorTexture(c[1], c[2], c[3], 0.6)
     elseif fr.Value then
         if fr.Label then fr.Label:SetTextColor(0.82, 0.82, 0.82) end
-        fr.Value:SetTextColor(1, 1, 1)
+        local c = SHEET.On() and SHEET.RowColor(fr)
+        if c then fr.Value:SetTextColor(c[1], c[2], c[3]) else fr.Value:SetTextColor(1, 1, 1) end
     end
 end
 local function StyleStatRows(box)
@@ -675,18 +921,25 @@ local function SkinCharacterForever()
     if not f or f.cysForeverSkin then return end
     f.cysForeverSkin = true
     Strip(f)
-    local panel = Panel(f, 0, 0, 0, 0)
+    local sheet = SHEET.On()
+    local panel = sheet and SHEET.Panel(f) or Panel(f, 0, 0, 0, 0)
     SkinClose(f.CloseButton or Get("CharacterFrameCloseButton"), panel)
     TitleText(Get("CharacterFrameTitleText"))
-    if f.TitleContainer then Blank(f.TitleContainer) end
+    if f.TitleContainer then
+        Blank(f.TitleContainer)
+        -- Blizzard leaves room for the portrait on the left; without it the name sits in the true middle
+        if sheet then f.TitleContainer:SetPoint("TOPLEFT", f, "TOPLEFT", 24, -1) end
+    end
     -- a hairline between the model side and the stats side, in place of Blizzard's stone divider
     local left = f.LeftPaneHost
     if left then
         local line = Own(f:CreateTexture(nil, "ARTWORK"))
-        line:SetColorTexture(T.line[1], T.line[2], T.line[3], 1)
+        local c, inset = sheet and SHEET.line or T.line, sheet and 8 or 0
+        line:SetColorTexture(c[1], c[2], c[3], 1)
         line:SetWidth(1)
-        line:SetPoint("TOPLEFT", left, "TOPRIGHT", 0, 0)
-        line:SetPoint("BOTTOMLEFT", left, "BOTTOMRIGHT", 0, 0)
+        line:SetPoint("TOPLEFT", left, "TOPRIGHT", 0, -inset)
+        line:SetPoint("BOTTOMLEFT", left, "BOTTOMRIGHT", 0, inset)
+        if sheet then SHEET.divider = line end
     end
     -- left side: the rock strip behind "Level 5 Shaman" becomes a flat band with a gold line, and the race
     -- picture behind the model goes, so the model stands on the dark panel
@@ -696,6 +949,8 @@ local function SkinCharacterForever()
         for _, k in ipairs({ "TopBackgroundStrip", "TopBackgroundStripBottomEdge" }) do
             if strip[k] then strip[k]:SetAlpha(0) end
         end
+    end
+    if strip and not strip.cysBand and not sheet then -- the clean sheet has no band, only the words
         -- same look as the stat headers on the right: a flat band set in from the edges, gold line under it
         local src = strip.TopBackgroundStrip or strip
         local band = Own(strip:CreateTexture(nil, "ARTWORK"))
@@ -783,7 +1038,8 @@ local function SkinCharacterForever()
         Safe(ForeverFadeTree, f, 0)
         Safe(HookLists, f, 0)
         local tabs = f.ModeTabs and f.ModeTabs.Tabs
-        if tabs then for _, t in ipairs(tabs) do Safe(SkinForeverSideTab, t); if t.cysPaint then Safe(t.cysPaint) end end end
+        if sheet then Safe(SHEET.Refresh, f)
+        elseif tabs then for _, t in ipairs(tabs) do Safe(SkinForeverSideTab, t); if t.cysPaint then Safe(t.cysPaint) end end end
     end
     local function Later()
         Refresh()
@@ -2329,7 +2585,7 @@ local INFO_SLOTS = {
     { "CharacterLegsSlot", 7, "R", ench = true }, { "CharacterFeetSlot", 8, "R", ench = true },
     { "CharacterFinger0Slot", 11, "R" }, { "CharacterFinger1Slot", 12, "R" },
     { "CharacterTrinket0Slot", 13, "R" }, { "CharacterTrinket1Slot", 14, "R" },
-    { "CharacterMainHandSlot", 16, "R", ench = true }, { "CharacterSecondaryHandSlot", 17, "DOWN", ench = true, offhand = true },
+    { "CharacterMainHandSlot", 16, "R", ench = true }, { "CharacterSecondaryHandSlot", 17, "DOWN", ench = true, offhand = true, split = true },
     { "CharacterRangedSlot", 18, "DOWN" },
 }
 -- the off hand only counts when it is a shield or a weapon (not a held-in-off-hand item)
@@ -2421,15 +2677,28 @@ local function SlotStrings(s, btn, store)
         local j = s[3] == "L" and "LEFT" or "RIGHT"
         t.il:SetJustifyH(j); t.en:SetJustifyH(j)
     end
+    if s[3] == "L" or s[3] == "R" then -- second half of a two-stat enchant (clean sheet)
+        local side = s[3] == "L" and "LEFT" or "RIGHT"
+        t.en2 = btn:CreateFontString(nil, "OVERLAY")
+        t.en2:SetFont(CysUICompat.Font(), CysUICompat.FontSize(10), "OUTLINE")
+        t.en2:SetTextColor(0.88, 0.88, 0.90)
+        t.en2:SetJustifyH(side)
+        t.en2:SetPoint("TOP" .. side, t.en, "BOTTOM" .. side, 0, 0)
+    end
     store[s[1]] = t
     return t
 end
 -- stacked (item level on top, enchant under it) when both show; one alone sits level with the slot
 local function PlaceSlot(s, btn, t, hasIl, hasEn)
-    local mode = (hasIl and "i" or "") .. (hasEn and "e" or "")
+    local mode = (hasIl and "i" or "") .. (hasEn and "e" or "") .. (t.two and "2" or "")
     if t.mode == mode then return end
     t.mode = mode
     t.il:ClearAllPoints(); t.en:ClearAllPoints()
+    if s[3] == "DOWN" and s.split and SHEET.On() then -- enchant above the slot, item level under it
+        t.il:SetPoint("TOP", btn, "BOTTOM", 0, -3)
+        t.en:SetPoint("BOTTOM", btn, "TOP", 0, 4)
+        return
+    end
     if s[3] == "DOWN" then
         t.il:SetPoint("TOP", btn, "BOTTOM", 0, -3)
         if hasIl then t.en:SetPoint("TOP", t.il, "BOTTOM", 0, -1) else t.en:SetPoint("TOP", btn, "BOTTOM", 0, -3) end
@@ -2443,8 +2712,8 @@ local function PlaceSlot(s, btn, t, hasIl, hasEn)
     local p, rp, x = "LEFT", "RIGHT", 6
     if s[3] == "R" then p, rp, x = "RIGHT", "LEFT", -6 end
     if hasIl and hasEn then
-        t.il:SetPoint("TOP" .. p, btn, "TOP" .. rp, x, -3)
-        t.en:SetPoint("TOP" .. p, t.il, "BOTTOM" .. p, 0, -2)
+        t.il:SetPoint("TOP" .. p, btn, "TOP" .. rp, x, t.two and 1 or -3) -- three lines fill the slot's height
+        t.en:SetPoint("TOP" .. p, t.il, "BOTTOM" .. p, 0, t.two and -1 or -2)
     else
         t.il:SetPoint(p, btn, rp, x, 0)
         t.en:SetPoint(p, btn, rp, x, 0)
@@ -2477,9 +2746,21 @@ local function FillSlots(unit, slots, store)
                 if enchant > 0 then enText, enGood = ShortEnchant(EnchantName(s[2], unit)) or "Enchanted", true else enText = "No enchant" end
             end
             t.il:SetText(ilText or "")
+            local second
+            if enGood and t.en2 and unit == "player" and SHEET.On() then -- "+4 Def/+10 Stam" would run over the model
+                local a, b = enText:match("^([^/]+)/([^/]+)$")
+                if a then enText, second = a, b end
+            end
+            t.two = second ~= nil
+            if enGood and SHEET.On() then
+                enText = SHEET.EnchantPaint(enText)
+                second = second and SHEET.EnchantPaint(second)
+            end
+            if t.en2 then t.en2:SetText(second or "") end
             t.en:SetText(enText or "")
             if enText then
-                if enGood then t.en:SetTextColor(0.45, 0.85, 0.45) else t.en:SetTextColor(0.75, 0.35, 0.32) end
+                if enGood and SHEET.On() then t.en:SetTextColor(0.88, 0.88, 0.90)
+                elseif enGood then t.en:SetTextColor(0.45, 0.85, 0.45) else t.en:SetTextColor(0.75, 0.35, 0.32) end
             end
             PlaceSlot(s, btn, t, ilText ~= nil, enText ~= nil)
         end
@@ -2505,35 +2786,51 @@ local function UpdateAvgItemLevel()
     if not avgText or not GetAverageItemLevel then return end
     local ok, overall, equipped = pcall(GetAverageItemLevel)
     if not ok or type(equipped) ~= "number" or equipped < 1 then avgText.num:SetText(""); avgText.lbl:SetText(""); return end
+    avgText.overall, avgText.equipped = overall, equipped
+    if avgText.sheet then
+        avgText.num:SetText(format("%.2f", equipped))
+        -- in the color most of your gear has
+        local sum, n = 0, 0
+        for _, s in ipairs(INFO_SLOTS) do
+            local q = GetInventoryItemQuality and GetInventoryItemQuality("player", s[2])
+            if type(q) == "number" then sum, n = sum + min(q, 5), n + 1 end
+        end
+        local c = n > 0 and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[floor(sum / n + 0.5)]
+        if c then avgText.num:SetTextColor(c.r, c.g, c.b) end
+        return
+    end
     avgText.num:SetText(tostring(floor(equipped)))
     avgText.lbl:SetText("item level")
-    avgText.overall, avgText.equipped = overall, equipped
 end
 local function SkinAvgItemLevel()
     local pd = Get("PaperDollFrame")
-    local host = pd and pd.TopBackgroundStripHost
+    -- clean sheet: big above the stats (its parent only shows on the Character tab with the stats open)
+    local sheet = SHEET.On() and Get("PaperDollSidebarTabs")
+    local host = sheet or (pd and pd.TopBackgroundStripHost)
     if avgText or not host then return end
     local f = Own(CreateFrame("Frame", nil, host))
     f:SetFrameLevel(host:GetFrameLevel() + 5)
     -- just left of Blizzard's arrow button (hides the stats side), which sits at the right end of the band
     local toggle = CharacterFrame and CharacterFrame.RightPaneToggleButton
-    if toggle then f:SetPoint("RIGHT", toggle, "LEFT", -4, 0) else f:SetPoint("RIGHT", host, "RIGHT", -40, -1) end
+    if sheet then f:SetPoint("TOP", Get("CharacterFrameRightPaneHost") or host, "TOP", SHEET.shift, -49)
+    elseif toggle then f:SetPoint("RIGHT", toggle, "LEFT", -4, 0) else f:SetPoint("RIGHT", host, "RIGHT", -40, -1) end
     f:SetSize(90, 26)
     local num = f:CreateFontString(nil, "OVERLAY")
     num:SetFont(CysUICompat.Font(), CysUICompat.FontSize(20), "OUTLINE")
-    num:SetPoint("RIGHT", f, "RIGHT", 0, 0)
+    if sheet then num:SetPoint("CENTER", f, "CENTER", 0, 0) else num:SetPoint("RIGHT", f, "RIGHT", 0, 0) end
     num:SetTextColor(T.glow[1], T.glow[2], T.glow[3])
     local lbl = f:CreateFontString(nil, "OVERLAY")
     lbl:SetFont(CysUICompat.Font(), CysUICompat.FontSize(10), "OUTLINE")
     lbl:SetPoint("BOTTOMRIGHT", num, "BOTTOMLEFT", -4, 2)
     lbl:SetTextColor(T.text[1], T.text[2], T.text[3])
-    avgText = { frame = f, num = num, lbl = lbl }
+    avgText = { frame = f, num = num, lbl = lbl, sheet = sheet and true or false }
     f:SetScript("OnEnter", function(self)
         if not avgText.equipped then return end
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
         GameTooltip:AddLine("Average item level", T.glow[1], T.glow[2], T.glow[3])
-        GameTooltip:AddDoubleLine("Equipped", tostring(floor(avgText.equipped)), 1, 1, 1, 1, 1, 1)
-        GameTooltip:AddDoubleLine("Best in your bags", tostring(floor(avgText.overall or 0)), 1, 1, 1, 1, 1, 1)
+        local how = avgText.sheet and "%.2f" or "%d"
+        GameTooltip:AddDoubleLine("Equipped", format(how, floor(avgText.equipped * 100 + 0.5) / 100), 1, 1, 1, 1, 1, 1)
+        GameTooltip:AddDoubleLine("Best in your bags", format(how, floor((avgText.overall or 0) * 100 + 0.5) / 100), 1, 1, 1, 1, 1, 1)
         GameTooltip:Show()
     end)
     f:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -2541,6 +2838,11 @@ local function SkinAvgItemLevel()
     ev:RegisterEvent("PLAYER_AVG_ITEM_LEVEL_UPDATE")
     ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
     ev:SetScript("OnEvent", function() if CharacterFrame and CharacterFrame:IsShown() then Safe(UpdateAvgItemLevel) end end)
+    local petPane = sheet and Get("CharacterStatsPanePetScrollBox")
+    if petPane then
+        petPane:HookScript("OnShow", function() f:Hide() end)
+        petPane:HookScript("OnHide", function() f:Show() end)
+    end
     -- the pet tab swaps the band to the pet's level: hide ours there
     if PetPaperDollFrame and PetPaperDollFrame.HookScript then
         PetPaperDollFrame:HookScript("OnShow", function() f:Hide() end)
@@ -4314,6 +4616,7 @@ Skins.list = {
     { key = "objtracker", label = "Quest tracker: soft dark background", apply = SkinObjectiveTracker },
     { key = "options",   label = "Game options and key bindings", apply = SkinOptions },
     { key = "chatconfig", label = "Chat settings window", apply = SkinChatConfig },
+    { key = "charsheet", label = "Character: clean sheet look (word tabs below, colored numbers)", apply = function() end },
     { key = "slotilvl",  label = "Character + Inspect: item levels and big average item level", apply = SkinSlotItemLevels },
     { key = "enchants",  label = "Character + Inspect: enchant check on every enchantable slot", apply = SkinEnchants },
     { key = "statcolors", label = "Character: colored stat headers, soft labels, white values", apply = function() end },

@@ -96,6 +96,7 @@ Gold-and-dark look for the Blizzard windows: Esc menu, character, reputation, sk
 - **Forever unit frames**: health and mana numbers and percentages, plus the **mana cost** of the spell you are casting.
 - **Forever cast bars**: target and nameplate cast bars run off the game's own cast timer.
 - **Kill Tracker** and **dropped totems** work in combat on Forever; skin errors link to **GitHub issues** with a click-to-copy box; settings search forgives longer words.
+- **Character sheet** (WoW Forever): a clean near-black character window with word tabs under it, the average item level big above the stats, stat numbers in the color of their group, item level and enchant next to every slot. The older look is one switch away (Skins > Character: clean sheet look).
 - **Forever skins**: the new character window and Blizzard's built-in damage meter, plus Forever's right-click menus.
 - **Settings search** in the `/cui` top bar, and a **Cys's UI page under Options > AddOns**.
 - **Heal prediction** on Forever uses real incoming heals from every healer.
