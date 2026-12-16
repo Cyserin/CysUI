@@ -3715,7 +3715,8 @@ function SHEET.InspectGear(unit)
             end
             -- "Battlegear of Might (3/8)" on the item's tooltip names the set and how many pieces it has
             local okT, data = pcall(function() return C_TooltipInfo.GetInventoryItem(unit, s[2]) end)
-            for _, line in ipairs(okT and data and data.lines or {}) do
+            local lines = okT and data and data.lines or {}
+            for at, line in ipairs(lines) do
                 local text = line.leftText
                 if type(text) == "string" and not CysUICompat.Secret(text) then
                     local name, _, all = text:match("^(.-) %((%d+)/(%d+)%)$")
@@ -3725,7 +3726,18 @@ function SHEET.InspectGear(unit)
                             byName[name] = { name = name, have = 0, all = tonumber(all) }
                             info.sets[#info.sets + 1] = byName[name]
                         end
-                        byName[name].have = byName[name].have + 1
+                        local set = byName[name]
+                        set.have = set.have + 1
+                        set.all = max(set.all, tonumber(all))
+                        if set.all < 2 then -- the game says "(4/0)" for some sets: count the pieces listed under the name
+                            local n = 0
+                            for k = at + 1, #lines do
+                                local t = lines[k].leftText
+                                if type(t) ~= "string" or CysUICompat.Secret(t) or not t:find("%S") or t:find("^%s*%(") or t:find(":") then break end
+                                n = n + 1
+                            end
+                            if n >= 2 and n <= 12 then set.all = n end
+                        end
                         break
                     end
                 end
@@ -3897,7 +3909,11 @@ function SHEET.FillInspect(f, levels)
         end
         for i = 1, min(#info.sets, 3) do
             local set = info.sets[i]
-            Row(set.name, set.have .. " / " .. set.all, set.have >= set.all and { 0.44, 0.86, 0.41 } or SHEET.white)
+            if set.all >= set.have then
+                Row(set.name, set.have .. " / " .. set.all, set.have >= set.all and { 0.44, 0.86, 0.41 } or SHEET.white)
+            else
+                Row(set.name, set.have .. " pieces", SHEET.white) -- how many there are isn't known
+            end
         end
         y = y - 5
     end

@@ -262,12 +262,18 @@ function GL.Color(b, unit)
 end
 
 -- health -----------------------------------------------------------------------
+function GL.Gone(unit)
+    if CysUICompat.Plain(UnitIsConnected(unit)) == false then return "Offline" end
+    if CysUICompat.Flag(UnitIsDeadOrGhost(unit)) and not (UnitIsFeignDeath and CysUICompat.Flag(UnitIsFeignDeath(unit))) then return "Dead" end
+    return false
+end
+-- dead, alive or offline changed without this frame hearing about it: the game can send the health of someone who was
+-- just resurrected while it still counts them as a ghost, and nothing after that. Checked with the range, twice a second.
+function GL.Changed(b, unit) return UnitExists(unit) and b.cysGone ~= nil and b.cysGone ~= GL.Gone(unit) end
 function GL.Health(b, unit, textMode)
     unit = unit or b.unit
     if not unit or not UnitExists(unit) then return end
-    local off = CysUICompat.Plain(UnitIsConnected(unit)) == false
-    local dead = not off and CysUICompat.Flag(UnitIsDeadOrGhost(unit)) and not (UnitIsFeignDeath and CysUICompat.Flag(UnitIsFeignDeath(unit)))
-    local gone = off and "Offline" or dead and "Dead" or false
+    local gone = GL.Gone(unit)
     if b.cysGone ~= gone then
         b.cysGone = gone
         GL.Color(b, unit)
@@ -581,12 +587,15 @@ end
 local function RebuildDispels() CysUICompat.RebuildDispels() end
 RF.RebuildDispels = RebuildDispels
 
+local UpdatePower
 local function UpdateHealth(b)
+    local was = b.cysGone
     GL.Health(b, b.unit, DB().healthText)
+    if was ~= b.cysGone then UpdatePower(b); GL.Aggro(b, b.unit) end -- died, resurrected, went offline
 end
 
 local function PowerOn() return MODES[RF.mode or "10"].power and DB().powerBar end
-local function UpdatePower(b)
+function UpdatePower(b)
     local unit = b.unit
     if not unit or not UnitExists(unit) then return end
     -- mana users only: it is what a healer looks for; everyone else keeps the full height for health
@@ -674,6 +683,7 @@ Refresh = Guard("Raid frames", Refresh) -- WoW Forever: a locked value skips one
 local function UpdateRange(b)
     local unit = b.unit
     if not unit or not UnitExists(unit) then return end
+    if GL.Changed(b, unit) then Refresh(b) end
     local alpha = 1
     if DB().rangeFade and not UnitIsUnit(unit, "player") and UnitInRange then
         local inRange, checked = UnitInRange(unit)
@@ -1030,7 +1040,7 @@ local function OnEvent(_, event, unit)
         if b then UpdateRes(b) end
     elseif event == "UNIT_FLAGS" then -- died or released
         local b = byUnit[unit]
-        if b then UpdateHealth(b); UpdateAggro(b) end
+        if b then UpdateHealth(b) end
     elseif POWER[event] then
         local b = byUnit[unit]
         if b then UpdatePower(b) end

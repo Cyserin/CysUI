@@ -579,6 +579,7 @@ if CysChangelog then
               },
               fixed = {
                   "Raid frames: the missing health number shows again, also in combat.",
+                  "Raid frames: a player who was just resurrected gets their class color back right away. Before, the frame could stay grey.",
                   "Raid and party frames: the dispel outline goes by the cures you know yourself. Before, it could light up for debuffs only someone else in the raid can remove.",
                   "Combo points: the marks above the target frame now change as soon as your points do, also in combat.",
                   "Damage Meter: DPS and fight length are right again when the game's own fight clock has been running for hours. Mid-fight the DPS part is left out until the fight ends; before, it showed a long number like 0.31003967043027.",

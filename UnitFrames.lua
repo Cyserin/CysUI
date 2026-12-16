@@ -1469,6 +1469,7 @@ function UF.StartRangeCheck()
             if f.IsShown and f:IsShown() then
                 local alpha = 1
                 local locked
+                if f.cysCell and not UF.partyPreview and CUI.GroupLook.Changed(f, f.unit) then UF:Update(f) end -- resurrected, released...
                 if UF.partyPreview and f.cysCell then
                     locked = true -- the preview sets its own
                 elseif f.cysCell and f.cysGone == "Offline" then
