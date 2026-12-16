@@ -212,9 +212,36 @@ function W.ShowBorder(edges, show)
     for i = 1, #edges do edges[i]:SetShown(show) end
 end
 
+-- The settings window (Config.lua marks its frame with .cysSettings) uses a softer gold for text and grey buttons, so
+-- gold there only marks titles, what is selected and what needs a reload. Pages don't have to know: anything built
+-- with W.Text / W.Button inside the window follows by itself.
+W.SOFT = Hex("E8B54A")
+W.GREY = Hex("A0A7B1") -- second-level text
+W.SETTINGS_W = 566     -- width of a settings page
+function W.InSettings(frame)
+    for _ = 1, 12 do
+        if not frame then return false end
+        if frame.cysSettings then return true end
+        frame = frame.GetParent and frame:GetParent()
+    end
+    return false
+end
+function W.Soften(fs)
+    local setText, setColor = fs.SetText, fs.SetTextColor
+    function fs:SetText(text, ...)
+        if type(text) == "string" then text = text:gsub("|c[fF][fF][fF][fF][dD]100", "|cFFE8B54A") end
+        return setText(self, text, ...)
+    end
+    function fs:SetTextColor(r, g, b, a)
+        if r == T.accent[1] and g == T.accent[2] and b == T.accent[3] then r, g, b = W.SOFT[1], W.SOFT[2], W.SOFT[3] end
+        return setColor(self, r, g, b, a or 1)
+    end
+end
+
 function W.Text(parent, size, color, justify)
     local fs = parent:CreateFontString(nil, "OVERLAY")
     fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(size or 11), "")
+    if W.InSettings(parent) then W.Soften(fs) end
     local c = color or T.text
     fs:SetTextColor(c[1], c[2], c[3])
     fs:SetJustifyH(justify or "LEFT")
@@ -309,6 +336,7 @@ end
 -- Every button has the same flat dark look with gold text. A "primary" button (the main action, or the
 -- selected choice in a row of options) gets a gold edge and a faint gold tint instead of a solid fill.
 local PRIMARY_TINT = 0.16
+local QUIET_TEXT = { 0.79, 0.81, 0.84 } -- plain buttons in the settings window
 local DANGER_TEXT = { 1, 0.55, 0.5 } -- buttons that wipe things (b.danger = true)
 local function PaintButton(b, hover)
     local base = T.button
@@ -324,6 +352,7 @@ local function PaintButton(b, hover)
         W.SetBorder(b.edges, hover and T.glow or T.line)
     end
     local lc = b.danger and DANGER_TEXT or T.accent
+    if b.quiet and not b.danger and not b.primary then lc = hover and T.desc or QUIET_TEXT end
     b.label:SetTextColor(lc[1], lc[2], lc[3])
 end
 
@@ -331,6 +360,7 @@ function W.Button(parent, width, height, label, primary)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(width, height)
     b.primary = primary and true or false
+    b.quiet = W.InSettings(parent)
     b.bg = W.Texture(b, "BACKGROUND", T.button)
     b.bg:SetAllPoints()
     b.edges = W.Border(b, 1, T.line, "BORDER")
@@ -367,16 +397,34 @@ local TRACK_W, TRACK_H, KNOB = 28, 14, 10
 local OFF_TRACK = { 0.24, 0.24, 0.24 }
 local OFF_KNOB = { 0.62, 0.62, 0.62 }
 local OFF_LABEL = { 0.74, 0.74, 0.74 }
+local ROW_TRACK = { 0.165, 0.19, 0.22 } -- the same, in the settings window
+-- a label in a settings row: one size bigger, and a long one wraps onto a second line instead of reaching the control
+local function FitRowLabel(fs, room)
+    fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(13), "")
+    fs:SetWidth(0)
+    local natural = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth() or 0
+    if natural > room then
+        fs:SetWidth(room)
+        fs:SetJustifyH("LEFT")
+        fs:SetWordWrap(true)
+        if fs.SetMaxLines then fs:SetMaxLines(2) end
+    end
+    return fs:GetStringHeight() or 14
+end
+W.FitRowLabel = FitRowLabel
 -- "Fast loot (takes everything at once)" -> the label in white, the part in brackets as a softer note after it;
 -- "(reload)" becomes a small gold tag. Labels without a closing bracketed part are left alone.
-local NOTE_HEX, TAG_HEX = "|cFFA8A196", "|cFFC9A24A"
+local NOTE_HEX, TAG_HEX = "|cFFA0A7B1", "|cFFE8B54A"
 function W.RowLabel(label)
     if type(label) ~= "string" then return label end
     local main, extra = label:match("^(.-)%s+%(([^()]+)%)%s*$")
     if not main or main == "" then return label end
     local reload = false
     local low = extra:lower()
-    if low == "reload" or low == "needs a /reload" or low == "needs a reload" then reload, extra = true, nil
+    if low == "reload" or low == "needs a /reload" or low == "needs a reload" or low == "requires /reload" or low == "needs /reload" then
+        reload, extra = true, nil
+    elseif low:find("needs a /?reload$") then -- "turning off needs a /reload": a note, not a tag
+        extra = extra:gsub("/reload", "reload")
     else
         local rest = extra:match("^(.-),?%s*reload$")
         if rest and rest ~= "" then reload, extra = true, rest end
@@ -437,6 +485,18 @@ function W.Checkbox(parent, label, get, set)
         if c.label.SetMaxLines then c.label:SetMaxLines(2) end
     end
     c:SetWidth(TRACK_W + 10 + max(labelW, 40))
+    c.isSwitch = true
+    local inSettings = W.InSettings(parent)
+    local offTrack = inSettings and ROW_TRACK or OFF_TRACK
+    -- a settings row: the name on the left, the switch at the right edge
+    function c:SetRow(rowW)
+        self:SetWidth(rowW)
+        box:ClearAllPoints()
+        box:SetPoint("RIGHT", 0, 0)
+        self.label:ClearAllPoints()
+        self.label:SetPoint("LEFT", 0, 0)
+        self:SetHeight(max(20, FitRowLabel(self.label, rowW - TRACK_W - 16) + 4))
+    end
 
     local function Slide(self, elapsed)
         local diff = self.knobTo - self.knobX
@@ -450,12 +510,19 @@ function W.Checkbox(parent, label, get, set)
     end
     function c:Paint()
         local on = self.on
-        local tc = on and T.brand or OFF_TRACK
+        local tc = on and T.brand or offTrack
         self.track:Color(tc[1], tc[2], tc[3], 1)
         local kc = on and T.dark or OFF_KNOB
         self.knob:SetVertexColor(kc[1], kc[2], kc[3], 1)
         local lc = self.hot and T.accent or (on and T.text or OFF_LABEL)
         self.label:SetTextColor(lc[1], lc[2], lc[3])
+        if self.dim then
+            local b = T.bg
+            local function Dim(v, k) return b[k] + (v - b[k]) * 0.4 end
+            self.track:Color(Dim(tc[1], 1), Dim(tc[2], 2), Dim(tc[3], 3), 1)
+            self.knob:SetVertexColor(Dim(kc[1], 1), Dim(kc[2], 2), Dim(kc[3], 3), 1)
+            self.label:SetTextColor(Dim(OFF_LABEL[1], 1), Dim(OFF_LABEL[2], 2), Dim(OFF_LABEL[3], 3))
+        end
     end
     function c:Refresh(animate)
         local on = get() and true or false
@@ -472,7 +539,12 @@ function W.Checkbox(parent, label, get, set)
     end
     function c:SetActive(on)
         if on then self:Enable() else self:Disable() end
-        self:SetAlpha(on and 1 or 0.45)
+        if inSettings then -- dimmed by color: see-through parts would show through each other
+            self.dim = not on
+            self:Paint()
+        else
+            self:SetAlpha(on and 1 or 0.45)
+        end
     end
     c:SetScript("OnClick", function(self)
         set(not get())
@@ -492,7 +564,18 @@ end
 function W.Dropdown(parent, width, options, get, set, prefix)
     -- a dark field like a text box: the choice in white on the left, a gold chevron on the right
     local b = CreateFrame("Button", nil, parent)
-    b.isDropdown = true -- (the settings window keeps these clear of their labels, see ClearLabels in Config.lua)
+    b.isDropdown = true
+    b.prefix = prefix
+    local inSettings = W.InSettings(parent)
+    local function Case(text) return inSettings and (text:gsub("^%l", string.upper)) or text end
+    -- "Where: on the bags" / "Where: its own spot": the shared first part is the setting's name
+    local cut = 0
+    if inSettings and not prefix and type(options) == "table" and #options > 1 then
+        local name = options[1][2]:match("^([^:|]+: )")
+        for _, o in ipairs(options) do if name and o[2]:sub(1, #name) ~= name then name = nil end end
+        if name then b.prefix, cut = name, #name end
+    end
+    local function Choice(opt) return Case(cut > 0 and opt[2]:sub(cut + 1) or opt[2]) end
     b:SetSize(width, 22)
     b.bg = W.Texture(b, "BACKGROUND", T.field)
     b.bg:SetAllPoints()
@@ -551,7 +634,28 @@ function W.Dropdown(parent, width, options, get, set, prefix)
     list:SetScript("OnHide", function() catcher:Hide(); b.open = false; b:Paint() end)
 
     local function Text(opt)
-        return (prefix or "") .. opt[2]
+        return (b.prefix or "") .. Choice(opt)
+    end
+    -- a settings row: "Health text: percent" becomes the name on the left of the row and just the choice in the box
+    function b:TakeLabel()
+        if self.prefix and not self.rowLabel then
+            self.rowLabel = W.Text(self, 13, T.text)
+            self.rowLabel:SetText(W.RowLabel((self.prefix:gsub(":%s*$", ""))))
+            self.prefix = nil
+            self:Refresh()
+        end
+        return self.rowLabel
+    end
+    function b:SetRow(rowW, x)
+        local w = (self.longest or 0) > 240 and 300 or 240
+        self:SetWidth(w)
+        local fs = self.rowLabel
+        if fs then
+            fs:ClearAllPoints()
+            fs:SetPoint("LEFT", self, "LEFT", w - rowW + (x or 0), 0)
+            return FitRowLabel(fs, rowW - w - 14 - (x or 0))
+        end
+        return 0
     end
     function b:Refresh()
         local cur = get()
@@ -579,6 +683,7 @@ function W.Dropdown(parent, width, options, get, set, prefix)
         row.label:SetPoint("LEFT", 10, 0)
         row.label:SetPoint("RIGHT", -6, 0)
         row.label:SetWordWrap(false)
+        if inSettings then W.Soften(row.label) end
         function row:Paint()
             local c = self.current and T.accent or (self.hot and T.desc or T.text)
             self.label:SetTextColor(c[1], c[2], c[3])
@@ -602,16 +707,18 @@ function W.Dropdown(parent, width, options, get, set, prefix)
         for i, o in ipairs(opts) do
             local row = rows[i] or MakeRow(i)
             row.value = o[1]
-            row.label:SetText(o[2])
+            row.label:SetText(Choice(o))
             row:Show()
         end
         for i = #opts + 1, #rows do rows[i]:Hide() end
-        local listW = width
+        local listW, longest = b:GetWidth(), 0
         for i = 1, #opts do
             local fs = rows[i].label
             local tw = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth() or 0
+            longest = math.max(longest, math.ceil(tw + 34))
             listW = math.max(listW, math.ceil(tw + 26))
         end
+        b.longest = longest
         listW = math.min(listW, 480)
         list:SetSize(listW, #opts * ROW + 6)
         for _, row in ipairs(rows) do row:SetWidth(listW - 8) end
@@ -687,6 +794,13 @@ function W.Stepper(parent, label, get, set, minValue, maxValue, step, suffix)
     -- a long label widens the row instead of sliding under the slider
     local needW = (f.label:GetStringWidth() or 0) + SLIDER_W + VALUE_W + 30
     if needW > 320 then f:SetWidth(needW) end
+    f.isStepper = true
+    local inSettings = W.InSettings(parent)
+    -- a settings row: the name on the left, slider and number at the right edge
+    function f:SetRow(rowW)
+        self:SetWidth(rowW)
+        self:SetHeight(max(22, FitRowLabel(self.label, rowW - SLIDER_W - VALUE_W - 30) + 4))
+    end
 
     local function Snap(v)
         v = minValue + math.floor((v - minValue) / step + 0.5) * step
@@ -701,7 +815,8 @@ function W.Stepper(parent, label, get, set, minValue, maxValue, step, suffix)
     box:SetAutoFocus(false)
     box:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "")
     box:SetJustifyH("CENTER")
-    box:SetTextColor(T.accent[1], T.accent[2], T.accent[3])
+    local numberColor = inSettings and T.text or T.accent
+    box:SetTextColor(numberColor[1], numberColor[2], numberColor[3])
     box:SetMaxLetters(8)
     W.Texture(box, "BACKGROUND", T.field):SetAllPoints()
     box.edges = W.Border(box, 1, T.line, "BORDER")
@@ -716,7 +831,8 @@ function W.Stepper(parent, label, get, set, minValue, maxValue, step, suffix)
     bar:SetHeight(4)
     bar:SetPoint("LEFT", 0, 0); bar:SetPoint("RIGHT", 0, 0)
     local back = Pill(bar, "BORDER", 0, SLIDER_W, 4)
-    back:Color(OFF_TRACK[1], OFF_TRACK[2], OFF_TRACK[3], 1)
+    local offTrack = inSettings and ROW_TRACK or OFF_TRACK
+    back:Color(offTrack[1], offTrack[2], offTrack[3], 1)
     local fillF = CreateFrame("Frame", nil, bar)
     fillF:SetHeight(4)
     fillF:SetPoint("LEFT", 0, 0)
@@ -829,18 +945,19 @@ function W.Header(parent, text, width)
     local h = CreateFrame("Frame", nil, parent)
     h:SetSize(width or 400, 22)
     if parent and parent.cysSettingsPage then
-        -- settings page: a gold title in capitals with a soft rule under it; the card behind the section
-        -- is drawn by the settings window once the page is laid out
+        -- settings page: a gold title with a soft rule under it; the settings window places it (see Arrange in Config.lua)
+        h:SetHeight(24)
         h.isCardTitle = true
         parent.cysHeaders = parent.cysHeaders or {}
         parent.cysHeaders[#parent.cysHeaders + 1] = h
-        h.label = W.Text(h, 12, T.accent)
-        h.label:SetPoint("LEFT", 4, 0)
-        h.label:SetText(type(text) == "string" and text:upper() or text)
+        h.label = W.Text(h, 14, T.accent)
+        h.label:SetPoint("LEFT", 0, 1)
+        h.label:SetText((W.RowLabel(text):gsub("|cFFE8B54Areload|r", "|cFFA0A7B1needs a reload|r")))
+        h.title = text
         local rule = W.Texture(h, "ARTWORK", T.line)
         rule:SetHeight(1)
-        rule:SetPoint("BOTTOMLEFT", 4, 0)
-        rule:SetPoint("BOTTOMRIGHT", -4, 0)
+        rule:SetPoint("BOTTOMLEFT", 0, 0)
+        rule:SetPoint("BOTTOMRIGHT", 0, 0)
         h.bar = rule
         return h
     end
@@ -868,21 +985,23 @@ end
 -- A short intro and a bulleted list in one block whose height follows its text (wrapped lines hang under their own
 -- text). Items are "text" or { "Gold label", "text" }. Returns the block; its bottom edge moves with the content.
 function W.Notes(parent, x, y, width, intro, items)
-    -- on a settings page the text stays inside the section's card (a wide font used to run it onto the edge)
-    if parent.cysSettingsPage and type(x) == "number" and x + width > 470 then width = 470 - x end
+    local settings = parent.cysSettingsPage and type(x) == "number"
+    if settings then width = W.SETTINGS_W - x end -- the full width of the page
     local box = CreateFrame("Frame", nil, parent)
     box:SetPoint("TOPLEFT", x, y)
     box:SetSize(width, 20)
     local used = 0
+    local lines = {}
     local function Line(w, color)
-        local fs = W.Text(box, 11, color or T.desc)
+        local fs = W.Text(box, settings and 12 or 11, color or (settings and QUIET_TEXT) or T.desc)
         fs:SetWidth(w)
         fs:SetJustifyH("LEFT")
         fs:SetJustifyV("TOP")
         fs:SetSpacing(3)
         return fs
     end
-    local function Add(fs, ox)
+    local function Add(fs, ox, dot)
+        lines[#lines + 1] = { fs, ox, dot }
         fs:SetPoint("TOPLEFT", box, "TOPLEFT", ox, -used)
         used = used + (fs:GetStringHeight() or 12) + 4
     end
@@ -899,7 +1018,17 @@ function W.Notes(parent, x, y, width, intro, items)
         dot:SetPoint("TOPLEFT", box, "TOPLEFT", 6, -used)
         local txt = Line(width - 22)
         txt:SetText(label and ("|cFFFFD100" .. label .. "|r - " .. text) or text)
-        Add(txt, 20)
+        Add(txt, 20, dot)
+    end
+    -- text can only be measured for sure once it is on screen: the settings window runs this again when the page shows
+    function box:Reflow()
+        used = 0
+        for _, l in ipairs(lines) do
+            l[1]:SetPoint("TOPLEFT", box, "TOPLEFT", l[2], -used)
+            if l[3] then l[3]:SetPoint("TOPLEFT", box, "TOPLEFT", 6, -used) end
+            used = used + (l[1]:GetStringHeight() or 12) + 4
+        end
+        box:SetHeight(math.max(used, 14))
     end
     box:SetHeight(math.max(used, 14))
     -- keep the page scrollable down to the end of the block

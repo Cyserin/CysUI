@@ -1318,7 +1318,6 @@ CUI:RegisterModule({
 CUI:RegisterPage("Nameplates", function(page)
     local db = DB()
     local width = 480
-    W.Header(page, "Nameplates", width):SetPoint("TOPLEFT", 0, -4)
     -- older saves: fill in defaults that used to be set on first view
     if db.fadeOthers == nil then db.fadeOthers = true end
     if db.castTime == nil then db.castTime = true end
@@ -1331,12 +1330,7 @@ CUI:RegisterPage("Nameplates", function(page)
     local y = -38
     local function Section(title)
         y = y - 10
-        local s = W.Text(page, 11, T.accent)
-        s:SetPoint("TOPLEFT", 4, y)
-        s:SetText(title:upper())
-        local line = W.Texture(page, "ARTWORK", T.line)
-        line:SetPoint("TOPLEFT", 4, y - 16)
-        line:SetSize(width, 1)
+        W.Header(page, title, width):SetPoint("TOPLEFT", 0, y)
         y = y - 28
     end
     local function Check(label, key, after)
@@ -1373,31 +1367,53 @@ CUI:RegisterPage("Nameplates", function(page)
     end
 
     Section("Threat")
-    local status = W.Text(page, 11, T.desc)
+    -- the colors of the role in use, as little bars (the same colors as ThreatColor)
+    local legend = CreateFrame("Frame", nil, page)
+    legend:SetSize(W.SETTINGS_W, 18)
+    legend.parts = {}
+    for i = 1, 4 do
+        local p = { bar = W.Texture(legend, "ARTWORK", { 1, 1, 1 }), text = W.Text(legend, 12, W.GREY) }
+        p.bar:SetSize(18, 6)
+        if i == 1 then p.bar:SetPoint("LEFT", 0, 0) else p.bar:SetPoint("LEFT", legend.parts[i - 1].text, "RIGHT", 18, 0) end
+        p.text:SetPoint("LEFT", p.bar, "RIGHT", 6, 0)
+        legend.parts[i] = p
+    end
+    local COLORS = {
+        tank = { { "You hold it", 0.3, 0.85, 0.4 }, { "Losing it", 1, 0.82, 0.2 }, { "Other tank has it", 0.25, 0.55, 1 }, { "Loose", 1, 0.5, 0 } },
+        dps = { { "About to pull", 1, 0.82, 0.2 }, { "It's on you", 1, 0.45, 0.05 } },
+    }
+    local status = W.Text(page, 12, T.text)
+    status:SetJustifyH("LEFT")
     local function Describe()
         NP.RefreshRole()
         local m = db.threat or "auto"
         local role = m == "auto" and (NP.autoRole or "dps") or m
-        if m == "off" then status:SetText("Plates keep their class and reaction colors.") return end
-        local why = m == "auto" and (" (" .. (NP.autoWhy or "") .. ")") or ""
-        status:SetText("Right now: " .. (role == "tank" and "Tank" or "Damage / Healer") .. why .. ".")
+        local list = COLORS[role == "tank" and "tank" or "dps"]
+        legend:SetShown(m ~= "off")
+        for i, p in ipairs(legend.parts) do
+            local c = list[i]
+            p.bar:SetShown(c ~= nil)
+            p.text:SetShown(c ~= nil)
+            if c then
+                p.bar:SetColorTexture(c[2], c[3], c[4], 1)
+                p.text:SetText(c[1])
+            end
+        end
+        if m == "off" then status:SetText("Plates keep their class and reaction colors.")
+        elseif m == "auto" then
+            status:SetText("Right now: |cFFFFD100" .. (role == "tank" and "Tank" or "Damage / Healer") .. "|r (" .. (NP.autoWhy or "")
+                .. "). Auto goes by your group role. Alone it reads Defensive Stance, Bear Form, Rockbiter or a Protection build.")
+        elseif role == "tank" then status:SetText("Always the tank colors.")
+        else status:SetText("Always the damage colors, in a group or with a pet.") end
     end
     Drop("Threat coloring (the whole bar)", {
         { "auto", "Auto: follow my role" }, { "tank", "Tank" }, { "dps", "Damage / Healer" }, { "off", "Off" },
     }, "threat", "auto", function() Describe(); NP:ApplyAll() end)
-    status:SetPoint("TOPLEFT", 24, y + 6)
-    status:SetWidth(width - 24)
-    status:SetJustifyH("LEFT")
-    y = y - 18
-    local notes = W.Text(page, 11, T.text)
-    notes:SetPoint("TOPLEFT", 24, y)
-    notes:SetWidth(width - 24)
-    notes:SetJustifyH("LEFT")
-    notes:SetSpacing(3)
-    notes:SetText("|cFFFFD100Tank|r - green: you hold it, yellow: losing it, blue: another tank has it, orange: loose\n"
-        .. "|cFFFFD100Damage / Healer|r - yellow: about to pull, orange: it's on you (group or pet only)\n"
-        .. "|cFFFFD100Auto|r - your group role; solo it reads Defensive Stance, Bear Form, Rockbiter or a Protection build")
-    y = y - 62
+    legend:SetPoint("TOPLEFT", 4, y)
+    y = y - 22
+    status:SetPoint("TOPLEFT", 4, y)
+    status:SetWidth(width)
+    y = y - 34
     CheckOn("Tank: yellow when you are losing the mob", "losingWarn")
     CheckOn("Tank: blue when another tank holds the mob", "coTank")
     CheckOn("Damage: yellow when you are about to pull", "pullWarn")

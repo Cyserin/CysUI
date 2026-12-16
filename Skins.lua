@@ -5201,15 +5201,15 @@ CUI:RegisterPage("Skins", function(page)
     local styles = W.AvailableBorderStyles()
     for i, st in ipairs(styles) do
         local b = CreateFrame("Button", nil, page)
-        b:SetSize(90, 26)
-        b:SetPoint("TOPLEFT", 4 + ((i - 1) % 5) * 94, -34 - math.floor((i - 1) / 5) * 30)
+        b:SetSize(108, 26)
+        b:SetPoint("TOPLEFT", ((i - 1) % 5) * 114, -34 - math.floor((i - 1) / 5) * 30)
         W.Texture(b, "BACKGROUND", T.button):SetAllPoints()
         b.edges = W.Border(b, 1, T.line, "BORDER")
         local sw = W.Texture(b, "ARTWORK", W.BorderStyleColor(st.key))
         sw:SetSize(12, 12)
         sw:SetPoint("LEFT", 6, 0)
-        local label = W.Text(b, 10, T.text)
-        label:SetPoint("LEFT", 22, 0)
+        local label = W.Text(b, 11, T.text)
+        label:SetPoint("LEFT", 24, 0)
         label:SetText(st.label)
         b:SetScript("OnClick", function()
             CysUIDB.borderColor = st.key
@@ -5230,28 +5230,20 @@ CUI:RegisterPage("Skins", function(page)
     -- Window style (Clean: near-black, thin dark edges / Warm: brown, quieter edges / Classic: flat black, full edges)
     -- and the UI font
     W.Header(page, "Window style and font", width):SetPoint("TOPLEFT", 0, -100 - extra)
-    local function Picker(x, label, opts, get, set)
-        local l = W.Text(page, 12, T.accent)
-        l:SetPoint("TOPLEFT", x, -130 - extra)
-        l:SetText(label)
-        local d = W.Dropdown(page, 150, opts, get, set)
-        d:SetPoint("TOPLEFT", x, -148 - extra)
-        return d
+    local function Picker(row, label, opts, get, set)
+        W.Dropdown(page, 240, opts, get, set, label .. " (reload): "):SetPoint("TOPLEFT", 4, -130 - extra - row * 26)
     end
     local wsOpts, fontOpts = {}, {}
     for _, st in ipairs(W.WINDOW_STYLES) do wsOpts[#wsOpts + 1] = { st.key, st.label } end
     for _, ft in ipairs(CysUICompat.FONTS) do fontOpts[#fontOpts + 1] = { ft.key, ft.label } end
-    Picker(4, "Window style", wsOpts, function() return CysUIDB.windowStyle or "clean" end, function(v)
+    Picker(0, "Window style", wsOpts, function() return CysUIDB.windowStyle or "clean" end, function(v)
         CysUIDB.windowStyle = v
         CUI:Print("Window style changed. Type /reload to apply it.")
     end)
-    local fontPick = Picker(170, "Font", fontOpts, function() return CysUIDB.font or "cys" end, function(v)
+    Picker(1, "Font", fontOpts, function() return CysUIDB.font or "cys" end, function(v)
         CysUIDB.font = v
         CUI:Print("Font changed. Type /reload to apply it.")
     end)
-    local wsNote = W.Text(page, 11, T.desc)
-    wsNote:SetPoint("LEFT", fontPick, "RIGHT", 12, 0)
-    wsNote:SetText("Both need a /reload.")
     extra = extra + 84
 
     W.Header(page, "Skins", width):SetPoint("TOPLEFT", 0, -100 - extra)

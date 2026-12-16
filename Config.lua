@@ -11,11 +11,15 @@ local T = W.T
 local format = string.format
 local max = math.max
 
-local WIDTH, HEIGHT = 760, 600
-local SIDEBAR_W, HEADER_H, FOOTER_H, PAD = 180, 60, 36, 16
-local CONTENT_W = WIDTH - SIDEBAR_W - PAD * 2 - 2
-local VIEW_H = HEIGHT - HEADER_H - FOOTER_H - PAD * 2 - 2 -- visible height of a page
-local CARD_PAD = 8 -- room left of each page for the section cards
+local WIDTH, HEIGHT = 820, 640
+local SIDEBAR_W, HEADER_H, FOOTER_H = 200, 46, 40
+local PAD, PAD_R = 24, 28                        -- room left and right of a page
+local TITLE_H, TAB_H = 52, 28                    -- the page's name above it, and its tabs
+local CONTENT_W = W.SETTINGS_W                   -- WIDTH - SIDEBAR_W - PAD - PAD_R - 2
+local VIEW_H = HEIGHT - HEADER_H - FOOTER_H - TITLE_H - 2 -- visible height of a page
+local CARD_PAD = 8                               -- a row's light under the mouse reaches this far past the page
+local ROW_LINE = { 0.09, 0.106, 0.13 }           -- hairline between rows
+local SIDE_TEXT = { 0.79, 0.81, 0.84 }
 
 -- sidebar grouping: { heading (nil = none), { page titles in order } }
 local GROUPS = {
@@ -47,13 +51,12 @@ local MERGED = {
     { "Leveling",       { "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Characters" }, "Quests & Characters" },
 }
 local TAB_NAMES = { PlayerAuras = "Player Auras", ["Cys's UI Users"] = "Cys's UI Users" }
-local TAB_H = 30
 
 
 -- Class pages live under CLASS: a General page (works for every class), then a heading for your own class
 -- (in its class color) with that class's pages under it. Only your own class is listed.
 local CLASS_GENERAL = { "Level-Up Spells", "Spell Ranks", "Talent Planner", "Heal Advisor", "Class Macros" }
-local LABELS = { General = "Home" } -- sidebar text when it differs from the page title
+local LABELS = { General = "Home", New = "What's new" } -- sidebar text when it differs from the page title
 local tabGroup = {} -- page index -> { name, pages = { indices } } for pages shown as tabs
 -- Pages shown as one: their settings stack on one page (one card per section), in this order. The parts'
 -- titles still open it (CysUI:OpenConfig("Micro Menu") lands on Data Panels).
@@ -144,6 +147,15 @@ local CLASSES = {
     { "WARRIOR", "Warrior", 0.78, 0.61, 0.43 },
 }
 
+-- a small gold dot: something new here (until it has been opened once)
+local function NewDot(parent)
+    local d = parent:CreateTexture(nil, "OVERLAY")
+    d:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+    d:SetSize(6, 6)
+    d:SetVertexColor(W.SOFT[1], W.SOFT[2], W.SOFT[3], 1)
+    return d
+end
+
 local window
 local pageButtons, pageFrames = {}, {}
 local current
@@ -156,8 +168,7 @@ local function UpdateFooter()
     local prof = CUI.ProfilePending and CUI:ProfilePending()
     local pending = CUI:HasPendingReload() or prof ~= nil
     window.reload:SetPrimary(pending)
-    window.hint:SetText(prof and ("|cFFFFD100Reload to load the " .. prof .. " profile.|r")
-        or (pending and "|cFFFFD100Changes need a UI reload to take effect.|r" or ""))
+    window.hint:SetText(prof and ("Reload to load " .. prof) or (pending and "Changes need a reload" or ""))
     if window.profileDD then window.profileDD:Refresh() end
 end
 CUI.UpdateSettingsFooter = UpdateFooter
@@ -205,9 +216,7 @@ local function RefreshMemory(page)
     local col, word = MemColor(total)
     local t = page.memTile
     t.value:SetText(FmtMem(total))
-    t.sub:SetText(Hex(col) .. word .. "|r  |cFFA8A196under " .. MEM_YELLOW .. " MB is light|r")
-    t.fill:SetVertexColor(col[1], col[2], col[3], 1)
-    t.fill:SetWidth(math.max(2, math.min(1, (total / 1024) / MEM_RED) * (t:GetWidth() - 24)))
+    t.sub:SetText(Hex(col) .. word .. "|r")
     if page.RefreshTiles then page:RefreshTiles() end
 end
 
@@ -226,13 +235,13 @@ end
 -- a one-line box with text you can select and copy
 local function CopyField(parent, width, text)
     local f = CreateFrame("Frame", nil, parent)
-    f:SetSize(width, 22)
+    f:SetSize(width, 26)
     W.Texture(f, "BACKGROUND", T.field):SetAllPoints()
     W.Border(f, 1, T.line, "BORDER")
     local eb = CreateFrame("EditBox", nil, f)
     eb:SetPoint("TOPLEFT", 6, 0)
     eb:SetPoint("BOTTOMRIGHT", -6, 0)
-    eb:SetFont(CysUICompat.Font(), CysUICompat.FontSize(11), "")
+    eb:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "")
     eb:SetTextColor(T.text[1], T.text[2], T.text[3])
     eb:SetAutoFocus(false)
     eb:SetText(text)
@@ -245,53 +254,48 @@ end
 
 CUI:RegisterPage("General", function(page)
     local W2 = CONTENT_W
-    local title = W.Text(page, 18, T.text)
-    title:SetPoint("TOPLEFT", 4, -4)
-    title:SetText("Welcome back, |cFFFFD100" .. (UnitName("player") or "friend") .. "|r")
-    local ver = W.Text(page, 11, T.desc)
-    ver:SetPoint("LEFT", title, "RIGHT", 10, -1)
-    ver:SetText((CUI.newerVersion and ("|cFF6CB6FFv" .. CUI.newerVersion .. " is out|r") or ""))
-    local desc = W.Text(page, 12, T.desc)
-    desc:SetPoint("TOPLEFT", 4, -30)
-    desc:SetWidth(W2 - 8)
-    desc:SetJustifyH("LEFT")
-    desc:SetText("A light, minimal UI built from small modules that share one look. Type |cFFFFD100/cui|r any time to come back here.")
+    local desc = W.Text(page, 13, W.GREY)
+    desc:SetPoint("TOPLEFT", 0, 0)
+    desc:SetText("Type |cFFFFD100/cui|r any time to come back here.")
 
-    -- four tiles: memory, modules, profile, what's new
-    local gap = 8
-    local tileW = math.floor((W2 - 8 - gap * 3) / 4)
+    -- a strip of four: memory, modules, profile, version
+    local strip = CreateFrame("Frame", nil, page)
+    strip:SetPoint("TOPLEFT", 0, -30)
+    strip:SetSize(W2, 74)
+    local l1, l2 = W.Texture(strip, "ARTWORK", T.line), W.Texture(strip, "ARTWORK", T.line)
+    l1:SetPoint("TOPLEFT"); l1:SetPoint("TOPRIGHT"); l1:SetHeight(1)
+    l2:SetPoint("BOTTOMLEFT"); l2:SetPoint("BOTTOMRIGHT"); l2:SetHeight(1)
+    local tileW = math.floor(W2 / 4)
     local function Tile(i, label, onClick)
-        local t = CreateFrame("Button", nil, page)
-        t:SetSize(tileW, 66)
-        t:SetPoint("TOPLEFT", 4 + (i - 1) * (tileW + gap), -56)
-        W.Texture(t, "BACKGROUND", T.card):SetAllPoints()
-        t.edges = W.Border(t, 1, T.line, "BORDER")
-        t.label = W.Text(t, 10, T.desc)
-        t.label:SetPoint("TOPLEFT", 10, -9)
-        t.label:SetText(label)
-        t.value = W.Text(t, 17, T.text)
-        t.value:SetPoint("TOPLEFT", 10, -23)
-        t.value:SetPoint("RIGHT", -8, 0)
-        t.value:SetJustifyH("LEFT")
-        t.value:SetWordWrap(false)
-        t.sub = W.Text(t, 10, T.desc)
-        t.sub:SetPoint("BOTTOMLEFT", 10, 8)
-        t.sub:SetPoint("RIGHT", -6, 0)
-        t.sub:SetJustifyH("LEFT")
-        t.sub:SetWordWrap(false)
-        if onClick then
-            t:SetScript("OnClick", onClick)
-            t:SetScript("OnEnter", function(s) W.SetBorder(s.edges, T.glow); if s.tip then s.tip(s) end end)
-            t:SetScript("OnLeave", function(s) W.SetBorder(s.edges, T.line); GameTooltip:Hide() end)
+        local t = CreateFrame("Button", nil, strip)
+        t:SetSize(tileW, 72)
+        t:SetPoint("TOPLEFT", (i - 1) * tileW, -1)
+        local inset = i == 1 and 0 or 12
+        if i > 1 then
+            local ln = W.Texture(t, "ARTWORK", T.line)
+            ln:SetPoint("TOPLEFT"); ln:SetPoint("BOTTOMLEFT"); ln:SetWidth(1)
         end
+        t.hl = t:CreateTexture(nil, "BACKGROUND")
+        t.hl:SetColorTexture(1, 1, 1, 0.035)
+        t.hl:SetAllPoints()
+        t.hl:Hide()
+        local function Line(size, color, y)
+            local fs = W.Text(t, size, color)
+            fs:SetPoint("TOPLEFT", inset, y)
+            fs:SetPoint("RIGHT", -6, 0)
+            fs:SetWordWrap(false)
+            return fs
+        end
+        t.label = Line(12, W.GREY, -9)
+        t.label:SetText(label)
+        t.value = Line(17, T.text, -26)
+        t.sub = Line(12, T.accent, -50)
+        t:SetScript("OnClick", onClick)
+        t:SetScript("OnEnter", function(s) s.hl:Show(); if s.tip then s.tip(s) end end)
+        t:SetScript("OnLeave", function(s) s.hl:Hide(); GameTooltip:Hide() end)
         return t
     end
-    local mem = Tile(1, "MEMORY", function() RefreshMemory(page) end)
-    mem.track = W.Texture(mem, "ARTWORK", T.line)
-    mem.track:SetPoint("BOTTOMLEFT", 10, 23); mem.track:SetPoint("BOTTOMRIGHT", -14, 23); mem.track:SetHeight(3)
-    mem.fill = mem:CreateTexture(nil, "ARTWORK", nil, 1)
-    mem.fill:SetTexture("Interface\\Buttons\\WHITE8X8")
-    mem.fill:SetPoint("LEFT", mem.track, "LEFT"); mem.fill:SetHeight(3); mem.fill:SetWidth(2)
+    local mem = Tile(1, "Memory", function() RefreshMemory(page) end)
     mem.tip = function(s)
         GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
         GameTooltip:AddLine("Addon memory", 1, 0.82, 0)
@@ -300,49 +304,45 @@ CUI:RegisterPage("General", function(page)
         GameTooltip:Show()
     end
     page.memTile = mem
-    local mods = Tile(2, "MODULES", function() CUI:OpenConfig("Modules") end)
-    local prof = Tile(3, "PROFILE", function() CUI:OpenConfig("Profiles") end)
-    local news = Tile(4, "WHAT'S NEW", function()
+    local mods = Tile(2, "Modules", function() CUI:OpenConfig("Modules") end)
+    local prof = Tile(3, "Profile", function() CUI:OpenConfig("Profiles") end)
+    local news = Tile(4, "Version", function()
         if CysChangelog and CysChangelog.order[1] then CysChangelog:Show(CysChangelog.order[1]) end
     end)
     function page:RefreshTiles()
         local on, all = ModuleCounts()
-        mods.value:SetText(on .. " |cFFA8A196of " .. all .. " on|r")
-        mods.sub:SetText("|cFFFFD100Manage modules|r")
-        local active = CUI.ActiveProfile and CUI:ActiveProfile() or "Default"
-        prof.value:SetText(active)
+        mods.value:SetText(on .. " of " .. all)
+        mods.sub:SetText("Manage")
+        prof.value:SetText(CUI.ActiveProfile and CUI:ActiveProfile() or "Default")
         local pend = CUI.ProfilePending and CUI:ProfilePending()
-        prof.sub:SetText(pend and ("|cFFFFD100" .. pend .. " after reload|r") or "|cFFFFD100Swap or share|r")
-        news.value:SetText("v" .. CUI:GetVersion("CysUI"))
-        news.sub:SetText("|cFFFFD100View the changelog|r")
+        prof.sub:SetText(pend and (pend .. " after reload") or "Swap or share")
+        news.value:SetText(CUI:GetVersion("CysUI"))
+        news.sub:SetText("Changelog")
     end
 
-    local y = -138
-    W.Header(page, "Windows and input", W2):SetPoint("TOPLEFT", 0, y)
-    y = y - 30
+    -- (the window places the rows: the numbers here only give the order, see Arrange)
+    local y = -120
+    local function Header(text) W.Header(page, text, W2):SetPoint("TOPLEFT", 0, y); y = y - 30 end
     local function Check(label, get, set)
-        local c = W.Checkbox(page, label, get, set)
-        c:SetPoint("TOPLEFT", 4, y)
-        y = y - 26
-        return c
+        W.Checkbox(page, label, get, set):SetPoint("TOPLEFT", 0, y)
+        y = y - 30
     end
-    Check("Open windows side by side like Blizzard's (reload)",
+    Header("Windows and input")
+    Check("Open windows side by side, like Blizzard's (reload)",
         function() return CysUIDB.stackWindows ~= false end,
         function(v) CysUIDB.stackWindows = v and true or false end)
     Check("Cys's UI button in the Esc menu (reload)",
         function() return CysUIDB.menuButton ~= false end,
         function(v) CysUIDB.menuButton = v and true or false end)
-    Check("Mouse wheel changes sliders (off: the wheel only scrolls the page)",
+    Check("Mouse wheel changes sliders (off: it only scrolls)",
         function() return CysUIDB.wheelSliders == true end,
         function(v) CysUIDB.wheelSliders = v and true or false end)
     Check("Tell me when a newer version is out (via guild and group)",
         function() return CysUIDB.update and CysUIDB.update.enabled ~= false end,
         function(v) CysUIDB.update = CysUIDB.update or {}; CysUIDB.update.enabled = v and true or false end)
 
-    y = y - 14
-    W.Header(page, "Tools", W2):SetPoint("TOPLEFT", 0, y)
-    y = y - 32
-    local bw = math.floor((W2 - 8 - 16) / 3)
+    Header("Tools")
+    local bw = math.floor((W2 - 16) / 3)
     local tools = {
         { "Layout mode", function() CUI:ToggleLayout() end, true },
         { "Reset all positions", function() CUI:ResetAllMovers() end },
@@ -360,21 +360,18 @@ CUI:RegisterPage("General", function(page)
     for i, t in ipairs(tools) do
         local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
         local b = W.Button(page, bw, 26, t[1], t[3])
-        b:SetPoint("TOPLEFT", 4 + col * (bw + 8), y - row * 34)
+        b:SetPoint("TOPLEFT", col * (bw + 8), y - row * 34)
         b:SetScript("OnClick", t[2])
         if t[1] == "Reset everything" then b.danger = true; b:SetPrimary(false) end
     end
     y = y - math.ceil(#tools / 3) * 34 - 12
 
-    W.Header(page, "Links and bug reports", W2):SetPoint("TOPLEFT", 0, y)
-    local gh = CopyField(page, 300, "https://github.com/Cyserin/CysUI")
-    gh:SetPoint("TOPLEFT", 4, y - 32)
-    local note = W.Text(page, 11, T.desc)
-    note:SetPoint("TOPLEFT", gh, "BOTTOMLEFT", 0, -8)
-    note:SetWidth(W2 - 12)
-    note:SetJustifyH("LEFT")
-    note:SetText("Found a bug? Press |cFFFFD100Copy debug info|r, then post it with a screenshot at the address above under Issues.")
-    page.contentHeight = -y + 100
+    Header("Found a bug?")
+    CopyField(page, 230, "https://github.com/Cyserin/CysUI"):SetPoint("TOPLEFT", 0, y)
+    local note = W.Text(page, 12, W.GREY)
+    note:SetPoint("TOPLEFT", 0, y - 32)
+    note:SetWidth(W2)
+    note:SetText("Press |cFFFFD100Copy debug info|r and post it there under Issues, with a screenshot.")
     RefreshMemory(page)
     if CUI.OnProfilesChanged then CUI:OnProfilesChanged(function() if page.RefreshTiles then page:RefreshTiles() end end) end
 end, RefreshMemory)
@@ -383,11 +380,11 @@ end, RefreshMemory)
 -- Modules page
 --------------------------------------------------------------------------------
 local STATUS = {
-    active  = "|cFF4FD66BActive|r",
-    enable  = "|cFFFFD100Reload to enable|r",
-    disable = "|cFFFFD100Reload to disable|r",
-    off     = "|cFF777777Off|r",
-    rests   = "|cFF777777Not loaded at 60|r",
+    active  = "", -- on and running: the switch says it
+    enable  = "|cFFFFD100Reload to turn on|r",
+    disable = "|cFFFFD100Reload to turn off|r",
+    off     = "",
+    rests   = "|cFFA0A7B1Not loaded at 60|r",
     wake    = "|cFFFFD100Reload to load it|r",
     rest    = "|cFFFFD100Reload to put it away|r",
 }
@@ -415,11 +412,17 @@ local function RefreshModules(page)
         else
             row.status:SetText(STATUS.off)
         end
-        row.open:SetShown(def.open ~= nil and on and def.loadedEnabled and not blocked and not def.resting)
+        local hasNote = (row.status:GetText() or "") ~= ""
+        row.open:SetShown(not hasNote and def.open ~= nil and on and def.loadedEnabled and not blocked and not def.resting)
         if row.keep then
             row.keep:Refresh()
             row.keep:SetActive(on)
         end
+    end
+    for _, h in ipairs(page.moduleHeads) do
+        local n = 0
+        for _, key in ipairs(h.keys) do if CUI:IsModuleEnabled(key) then n = n + 1 end end
+        h.count:SetText(n .. " of " .. #h.keys .. " on")
     end
     UpdateFooter()
 end
@@ -433,17 +436,86 @@ local MODULE_GROUPS = {
     { "Leveling tools",   { "xpbar", "killtracker", "runs", "levelup", "ranks", "talentplan", "queststart" } },
 }
 
+-- One line per module. (The full description shows as a tooltip; a module without a line here shows the start of it.)
+local SHORT = {
+    interrupt = "Says when you interrupt a cast, and whose kick is ready",
+    automation = "Small time-savers: fast loot, auto quests, declining duels",
+    waypoints = "An arrow to any spot: Alt+click the world map, or /way",
+    scale = "A pixel-perfect size for your screen",
+    vendor = "Sell junk and repair at vendors",
+    durability = "A line when your gear needs repairing",
+    infobar = "Slim bars with gold, durability, FPS, clock and more",
+    chat = "Flat chat windows, tabs in one strip, a Copy button",
+    tooltip = "Flat tooltips with rarity borders and sell prices",
+    minimap = "Square minimap with zone name and coordinates",
+    mmbuttons = "One button that gathers every addon's minimap button",
+    unitframes = "Player, target, target of target, pet and party",
+    raidframes = "10, 20 and 40 players: dispels, heals, cooldowns, aggro",
+    castbar = "Yours and your target's, with the time left",
+    nameplates = "Threat as the bar color, debuffs, interrupt colors",
+    bossframes = "Every boss of the fight, and the other tank",
+    raiddebuffs = "Raid debuffs on your target, from anyone",
+    killtracker = "How many more kills to the next level",
+    xpbar = "A slim XP bar with rested XP",
+    characters = "Rested XP, gold and items of all your characters",
+    hello = "Marks other players who run Cys's UI",
+    markwheel = "Hold a key and pick a raid marker from a ring",
+    weaponswap = "Two weapon sets on one key, in combat too",
+    trinkets = "Buttons to use and swap your two trinkets",
+    grouploot = "Flat Need / Greed boxes",
+    micromenu = "Character, spellbook and menus as a small panel",
+    playerAuras = "Your own buffs and debuffs, movable",
+    actionbars = "Movable flat bars 1-8, pet and stance bars",
+    skins = "The Cys look on the game's own windows",
+    friends = "A light friends window, with ignore list",
+    bags = "All your bags in one window, sorted into categories",
+    upgrade = "Scores gear with your stat weights and marks upgrades",
+    skills = "A short line when a weapon skill or profession goes up",
+    mail = "Tick mails, then open or return them together",
+    totems = "A totem bar with timers and loadouts",
+    levelup = "Which spells are worth buying when you level up",
+    ranks = "What you can train now, what it costs, what comes later",
+    talentplan = "Plan your talents and have them learned as you level",
+    healadvisor = "Which heal rank to use with your gear",
+    warrior = "Battle Shout and Overpower alerts",
+    damagemeters = "The Cys look for Details!",
+    meter = "Damage, healing and more from the game's own meter",
+    rolls = "Tracks /roll for loot and announces the winner",
+    missingbuffs = "What you are missing between pulls and on ready checks",
+    buffhelper = "One click per group member missing your buff",
+    combattext = "Damage, heals and misses as numbers by your frames",
+    threat = "Group threat list, and your threat by the target frame",
+    consumables = "Food and potion macros, a consumable bar, a restock list",
+    cooldowns = "Your cooldowns, buffs and timers in the Cys look",
+    resource = "Your rage, energy or mana as its own bar",
+    swing = "Your auto attack as a thin bar",
+    alerts = "One spot for everything that warns you",
+    manatick = "The five-second rule and regen ticks on your mana bar",
+    queststart = "A pop-up for items that start a quest",
+    crates = "What the crates in your bags still need",
+    recipes = "Materials for the recipes you track",
+    flight = "Time left and landing time on a flight",
+    clickcast = "Cast by clicking unit frames",
+    clickres = "Left-click a dead group member to resurrect them",
+    recruit = "Finds players without a guild and whispers them",
+    questlist = "Your tracked quests, grouped by zone",
+    runs = "Times dungeon runs and counts their XP",
+    pvptimers = "Countdown bars for battlegrounds and your PvP flag",
+    classmacros = "Shares macros between characters of one class",
+}
+
 CUI:RegisterPage("Modules", function(page)
-    local intro = W.Text(page, 11, T.desc)
-    intro:SetPoint("TOPLEFT", 0, -4)
+    page.cysOwnLayout = true -- placed by Relayout below, not by the window
+    local intro = W.Text(page, 13, W.GREY)
+    intro:SetPoint("TOPLEFT", 0, 0)
     intro:SetWidth(CONTENT_W)
-    intro:SetText("Untick a module to switch it off - the game's own version takes over again after a reload. Switches are saved for this character only.")
+    intro:SetText("Off means the game's own version takes over after a reload. Saved per character.")
 
     -- "only the modules that are off" filter. The list is worked out when you tick it (or reopen the page),
     -- so a module you switch back on stays in view instead of jumping away under the mouse.
     local onlyOff, offAtFilter = false, {}
     local Relayout
-    local filter = W.Checkbox(page, "Only show modules that are turned off",
+    local filter = W.Checkbox(page, "Only show modules that are off",
         function() return onlyOff end,
         function(v)
             onlyOff = v and true or false
@@ -453,94 +525,107 @@ CUI:RegisterPage("Modules", function(page)
             end
             if Relayout then Relayout() end
         end)
-    local allOn = W.Text(page, 11, T.text)
+    filter:SetRow(CONTENT_W)
+    local allOn = W.Text(page, 13, T.text)
     allOn:SetText("Every module is on.")
     allOn:Hide()
 
-    page.rows = {}
-    local stack = {} -- headers and cards in display order (placed by Relayout below)
+    page.rows, page.moduleHeads = {}, {}
+    local stack = {} -- headers and rows in display order (placed by Relayout below)
     local allowed, placed = {}, {}
     for _, key in ipairs(CUI.order) do
         if CUI:ClassAllowed(CUI.modules[key]) then allowed[key] = true end -- other classes' modules stay hidden
     end
-    local layout = {} -- flat list of { header = "..." } / { key = "..." }
+    local groups = {}
     for _, g in ipairs(MODULE_GROUPS) do
-        local items = {}
+        local keys = {}
         for _, key in ipairs(g[2]) do
-            if allowed[key] and not placed[key] then items[#items + 1] = { key = key }; placed[key] = true end
+            if allowed[key] and not placed[key] then keys[#keys + 1] = key; placed[key] = true end
         end
-        if #items > 0 then
-            layout[#layout + 1] = { header = g[1] }
-            for _, it in ipairs(items) do layout[#layout + 1] = it end
-        end
+        if #keys > 0 then groups[#groups + 1] = { g[1], keys } end
     end
     local others = {}
     for _, key in ipairs(CUI.order) do
-        if allowed[key] and not placed[key] then others[#others + 1] = { key = key } end
+        if allowed[key] and not placed[key] then others[#others + 1] = key end
     end
-    if #others > 0 then
-        layout[#layout + 1] = { header = "Other" }
-        for _, it in ipairs(others) do layout[#layout + 1] = it end
-    end
-    for _, item in ipairs(layout) do
-      if item.header then
-        local h = W.Text(page, 11, T.accent)
-        h:SetText(string.upper(item.header))
-        local ln = W.Texture(page, "ARTWORK", T.line)
-        ln:SetSize(CONTENT_W, 1)
-        stack[#stack + 1] = { header = h, line = ln }
-      else
-        local key = item.key
+    if #others > 0 then groups[#groups + 1] = { "Other", others } end
+
+    local function MakeRow(key)
         local def = CUI.modules[key]
         local row = CreateFrame("Frame", nil, page)
-        row:SetSize(CONTENT_W, 62)
+        row:SetSize(CONTENT_W, 46)
         row.def = def
+        row.line = W.Texture(row, "ARTWORK", ROW_LINE)
+        row.line:SetPoint("BOTTOMLEFT"); row.line:SetPoint("BOTTOMRIGHT"); row.line:SetHeight(1)
 
-        W.Texture(row, "BACKGROUND", T.card):SetAllPoints()
-        W.Border(row, 1, T.line, "BORDER")
-
-        local version = def.addon and CUI:GetVersion(def.addon) or CUI:GetVersion("CysUI")
-        row.cb = W.Checkbox(row, "|cFFFFD100" .. def.name .. "|r  |cFF777777v" .. version .. "|r",
+        local cb = W.Checkbox(row, def.name,
             function() return CUI:IsModuleEnabled(key) end,
             function(on) CUI:SetModuleEnabled(key, on) end)
-        row.cb:SetPoint("TOPLEFT", 10, -8)
-        row.cb.onChange = function() RefreshModules(page) end
+        row.cb = cb
+        cb:SetRow(CONTENT_W)
+        cb:SetHeight(42)
+        cb:SetPoint("TOPLEFT", 0, -2)
+        cb.label:ClearAllPoints()
+        cb.label:SetPoint("TOPLEFT", 0, -4)
+        cb.onChange = function() RefreshModules(page) end
 
-        row.desc = W.Text(row, 11, T.desc)
-        row.desc:SetPoint("TOPLEFT", 34, -28)
-        row.desc:SetWidth(CONTENT_W - 120)
-        row.desc:SetJustifyV("TOP")
-        row.desc:SetText(def.desc or "")
+        row.desc = W.Text(cb, 12, W.GREY)
+        row.desc:SetPoint("BOTTOMLEFT", 0, 4)
+        row.desc:SetWidth(CONTENT_W - 96)
+        row.desc:SetWordWrap(false)
+        row.desc:SetText(SHORT[key] or def.desc or "")
+        cb:HookScript("OnEnter", function(s)
+            if not def.desc then return end
+            GameTooltip:SetOwner(s, "ANCHOR_BOTTOMRIGHT", -200, 0)
+            GameTooltip:AddLine(def.name, 1, 0.82, 0)
+            GameTooltip:AddLine(def.desc, 1, 1, 1, true)
+            GameTooltip:AddLine("v" .. (def.addon and CUI:GetVersion(def.addon) or CUI:GetVersion("CysUI")), 0.63, 0.65, 0.69)
+            GameTooltip:Show()
+        end)
+        cb:HookScript("OnLeave", function() GameTooltip:Hide() end)
+
+        row.status = W.Text(cb, 12, T.accent, "RIGHT")
+        row.status:SetPoint("TOPRIGHT", -44, -5)
+
+        row.open = CreateFrame("Button", nil, cb)
+        row.open:SetSize(44, 24)
+        row.open:SetPoint("RIGHT", -36, 0)
+        row.open.label = W.Text(row.open, 12, T.text, "CENTER")
+        row.open.label:SetPoint("CENTER")
+        row.open.label:SetText("Open")
+        row.open:SetScript("OnEnter", function(s) s.label:SetTextColor(W.SOFT[1], W.SOFT[2], W.SOFT[3]) end)
+        row.open:SetScript("OnLeave", function(s) s.label:SetTextColor(T.text[1], T.text[2], T.text[3]) end)
+        row.open:SetScript("OnClick", function() if def.open then def.open() end end)
 
         if CUI.LEVELING[key] then -- they put themselves away on a level 60 character
             row.keep = W.Checkbox(row, "Keep it at level 60" .. ((CUI.startLevel or 0) >= CUI.LEVEL_CAP and " (reload)" or ""),
                 function() return not CUI:HidesAtMax(key) end,
                 function(on) CUI:SetHidesAtMax(key, not on) end)
-            row.keep:SetPoint("TOPLEFT", row.desc, "BOTTOMLEFT", 0, -6)
+            row.keep:SetRow(CONTENT_W - 16)
+            row.keep:SetPoint("TOPLEFT", 16, -46)
             row.keep.onChange = function() RefreshModules(page) end
+            row:SetHeight(74)
         end
-
-        row.status = W.Text(row, 11, T.text, "RIGHT")
-        row.status:SetPoint("TOPRIGHT", -10, -10)
-
-        row.open = W.Button(row, 60, 20, "Open")
-        row.open:SetPoint("BOTTOMRIGHT", -10, 8)
-        row.open:SetScript("OnClick", function() if def.open then def.open() end end)
-
         page.rows[#page.rows + 1] = row
-        stack[#stack + 1] = { row = row }
-      end
+        return row
+    end
+    for _, g in ipairs(groups) do
+        local h = W.Header(page, g[1], CONTENT_W)
+        h.count = W.Text(h, 12, W.GREY, "RIGHT")
+        h.count:SetPoint("RIGHT", 0, 0)
+        h.keys = g[2]
+        page.moduleHeads[#page.moduleHeads + 1] = h
+        stack[#stack + 1] = { header = h }
+        for _, key in ipairs(g[2]) do stack[#stack + 1] = { row = MakeRow(key) } end
     end
 
-    -- Stack headers and cards top to bottom. Each card grows with its description so long
-    -- text never runs into the next one. Text can only be measured once it is on screen,
-    -- so this runs again every time the page is shown.
+    -- Stack headers and rows top to bottom
     Relayout = function()
-        local y = -(math.ceil(intro:GetStringHeight() or 12) + 8)
+        local y = -(math.ceil(intro:GetStringHeight() or 14) + 8)
         filter:ClearAllPoints()
-        filter:SetPoint("TOPLEFT", 4, y)
-        y = y - 28
-        -- which cards show, and which headers still have a card under them
+        filter:SetPoint("TOPLEFT", 0, y)
+        y = y - 26
+        -- which rows show, and which headers still have a row under them
         local visible, any = {}, false
         local currentHeader
         for i, it in ipairs(stack) do
@@ -556,32 +641,23 @@ CUI:RegisterPage("Modules", function(page)
             end
         end
         allOn:ClearAllPoints()
-        allOn:SetPoint("TOPLEFT", 4, y - 4)
+        allOn:SetPoint("TOPLEFT", 0, y - 8)
         allOn:SetShown(onlyOff and not any)
-        if onlyOff and not any then y = y - 24 end
+        if onlyOff and not any then y = y - 30 end
+        local first = true
         for i, it in ipairs(stack) do
-            if not visible[i] then
-                if it.header then it.header:Hide(); it.line:Hide() else it.row:Hide() end
-            elseif it.header then
-                it.header:Show(); it.line:Show()
-                it.header:ClearAllPoints()
-                it.header:SetPoint("TOPLEFT", 2, y - 8)
-                it.line:ClearAllPoints()
-                it.line:SetPoint("TOPLEFT", 0, y - 24)
-                y = y - 32
-            else
-                local row = it.row
-                row:Show()
-                local h = math.max(62, 28 + math.ceil(row.desc:GetStringHeight() or 0) + 10 + (row.keep and 26 or 0))
-                row:SetHeight(h)
-                row:ClearAllPoints()
-                row:SetPoint("TOPLEFT", 0, y)
-                y = y - h - 6
+            local f = it.header or it.row
+            f:SetShown(visible[i] and true or false)
+            if visible[i] then
+                if it.header then y = y - (first and 8 or 18); first = false end
+                f:ClearAllPoints()
+                f:SetPoint("TOPLEFT", 0, y)
+                y = y - f:GetHeight()
             end
         end
-        page.contentHeight = -y + 4
+        page.contentHeight = -y + 8
         if page:IsShown() and window and window.content then
-            window.content:SetHeight(math.max(VIEW_H, page.contentHeight))
+            window.content:SetHeight(math.max(window.scroll:GetHeight(), page.contentHeight))
         end
     end
     Relayout()
@@ -607,10 +683,10 @@ local function EnsurePage(index)
     if page then return page end
     local def = CUI.pages[index]
     page = CreateFrame("Frame", nil, window.content)
-    -- the page starts CARD_PAD in from the scroll area, so the cards drawn behind sections have room on the left
+    -- the page starts CARD_PAD in from the scroll area, so a row's light under the mouse isn't cut off
     page:SetPoint("TOPLEFT", CARD_PAD, 0)
-    page:SetPoint("BOTTOMRIGHT", 0, 0)
-    page.cysSettingsPage = true -- W.Header draws card titles here
+    page:SetPoint("BOTTOMRIGHT", -CARD_PAD, 0)
+    page.cysSettingsPage = true -- W.Header draws section titles here
     page:Hide()
     pageFrames[index] = page
     local ok, err = pcall(def.build, page)
@@ -620,7 +696,7 @@ local function EnsurePage(index)
     return page
 end
 
--- NEW tags on sidebar headings: shown while any page under the heading is still new (Spotlight.lua)
+-- gold dots on sidebar headings: shown while any page under the heading is still new (Spotlight.lua)
 local headTags = {}
 local function RefreshHeadTags()
     for _, h in ipairs(headTags) do
@@ -633,201 +709,390 @@ local function RefreshHeadTags()
 end
 
 --------------------------------------------------------------------------------
--- Cards: every section of a page (a header and everything under it, down to the next header) sits on a
--- softly lit panel with a thin edge. Worked out from where things really are once the page is laid out,
--- so pages don't have to do anything; called again whenever the page is shown or changes size.
+-- Arrange: every page gets the same shape, whatever its own code does. Pages keep placing their widgets one under
+-- the other with rough numbers; once a page is on screen this reads where things are and sets them out again:
+--   * a switch, a slider, or a name with a dropdown / key button beside (or under) it = one row: the name on the
+--     left, the control at the right edge, a hairline between rows
+--   * anything else (text, buttons, lists, editors) keeps its own shape and moves as one block
+--   * section titles get the same room around them everywhere
+-- Widgets are nudged by changing their own anchors' offsets. A page that moves a widget itself later is noticed
+-- (WatchPage) and set out again from the new spot. page.cysOwnLayout = leave the page alone.
 --------------------------------------------------------------------------------
--- combined pages: each part sits under the one before it, as tall as its own content
-local function StackParts(page)
-    local y = 0
-    for _, sub in ipairs(page.cysStack) do
-        sub:ClearAllPoints()
-        sub:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -y)
-        sub:SetPoint("RIGHT", page, "RIGHT", 0, 0)
-        local top = sub:GetTop()
-        if not top then return end
-        local low = top - (sub.contentHeight or 0)
-        for _, c in ipairs({ sub:GetChildren() }) do
-            local b = c:IsShown() and c:GetBottom()
-            if b and b < low then low = b end
-        end
-        for _, r in ipairs({ sub:GetRegions() }) do
-            local b = r:IsShown() and r:GetBottom()
-            if b and b < low then low = b end
-        end
-        local h = math.max(top - low, 10)
-        sub:SetHeight(h)
-        y = y + h + 22
+local ROW_H, SECTION_GAP = 32, 18
+
+local function ReadPoints(it)
+    local t = {}
+    for i = 1, it:GetNumPoints() do t[i] = { it:GetPoint(i) } end
+    return t
+end
+local function SetPoints(it, pts)
+    it:ClearAllPoints()
+    for _, p in ipairs(pts) do it:SetPoint(p[1], p[2], p[3], p[4], p[5]) end
+end
+local function SamePoints(a, b)
+    if #a ~= #b then return false end
+    for i, p in ipairs(a) do
+        local q = b[i]
+        if p[1] ~= q[1] or p[2] ~= q[2] or p[3] ~= q[3] or math.abs((p[4] or 0) - (q[4] or 0)) > 0.1
+            or math.abs((p[5] or 0) - (q[5] or 0)) > 0.1 then return false end
     end
-    page.contentHeight = y
+    return true
 end
 
--- A dropdown sits at a fixed spot beside its label, so a label in a wide font could run under it. Any dropdown its
--- label reaches moves right until it is clear, together with the others in the same column so they stay lined up.
--- It gets narrower only when it would pass the right edge of its section. Each one moves once.
-local function ClearLabels(frame, edges, depth)
-    local labels, columns = {}, {}
-    for _, r in ipairs({ frame:GetRegions() }) do
-        if r:IsShown() and r:GetObjectType() == "FontString" and r:GetLeft() and (r:GetText() or "") ~= "" then labels[#labels + 1] = r end
+-- what sits on a page: its frames, texts and pictures (not our own lines, not the titles)
+local function EachItem(page, fn)
+    for _, c in ipairs({ page:GetChildren() }) do
+        if c:IsShown() and not c.isCardTitle and not c.cysSubPage and not c.isCard then fn(c, true) end
     end
-    for _, c in ipairs({ frame:GetChildren() }) do
-        if c:IsShown() and c.isDropdown then
-            local left, top, bottom = c:GetLeft(), c:GetTop(), c:GetBottom()
-            local point, rel = c:GetPoint(1)
-            if left and top and bottom and not c.cysCleared and c:GetNumPoints() == 1 and point:find("LEFT") then
-                local need
-                for _, r in ipairs(labels) do
-                    local _, mid = r:GetCenter()
-                    local _, to = r:GetPoint(1)
-                    if mid and mid < top and mid > bottom and r:GetLeft() < left and to ~= c and rel ~= r then
-                        need = math.max(need or 0, (r:GetRight() or 0) + 8 - left)
-                    end
-                end
-                if need then -- it has a label beside it
-                    local key = math.floor(left + 0.5)
-                    local col = columns[key] or { need = 0 }
-                    columns[key] = col
-                    col[#col + 1] = c
-                    col.need = math.max(col.need, math.ceil(need))
-                end
-            end
-        elseif c:IsShown() and depth < 3 and c:GetObjectType() == "Frame" then
-            ClearLabels(c, edges, depth + 1)
-        end
-    end
-    for _, col in pairs(columns) do
-        if col.need > 0 then
-            for _, c in ipairs(col) do
-                c.cysCleared = true
-                local right, edge = c:GetRight(), nil
-                for _, e in ipairs(edges) do if e >= right - 1 and (not edge or e < edge) then edge = e end end
-                local over = math.max(0, right + col.need - (edge or right))
-                local point, rel, relPoint, x, y = c:GetPoint(1)
-                c:SetWidth(math.max(120, c:GetWidth() - over))
-                c:SetPoint(point, rel, relPoint, (x or 0) + col.need, y or 0)
-            end
-        end
+    for _, r in ipairs({ page:GetRegions() }) do
+        if r:IsShown() and not r.isCard then fn(r, false) end
     end
 end
 
-local function LayCards(page)
-    if page and page:IsShown() then
-        local edges = {}
-        for _, p in ipairs({ page, unpack(page.cysStack or {}) }) do
-            for _, h in ipairs(p.cysHeaders or {}) do
-                local r = h:IsShown() and h:GetRight()
-                if r then edges[#edges + 1] = r end
-            end
+-- a number that changes when anything on the page moves, resizes, shows or hides. Read every frame while the window
+-- is open, so the list of things to look at is kept instead of asked for again.
+local function PageSign(page)
+    local kids, regions = page:GetNumChildren(), page:GetNumRegions()
+    local w = page.cysWatch
+    if not w or w.kids ~= kids or w.regions ~= regions then
+        w = { kids = kids, regions = regions }
+        for _, c in ipairs({ page:GetChildren() }) do if not c.cysSubPage and not c.isCard then w[#w + 1] = c end end
+        for _, r in ipairs({ page:GetRegions() }) do if not r.isCard then w[#w + 1] = r end end
+        page.cysWatch = w
+    end
+    local sign = kids * 7 + regions
+    for i = 1, #w do
+        local it = w[i]
+        if it:IsShown() then
+            local _, _, _, x, y = it:GetPoint(1)
+            sign = (sign * 31 + (x or 0) * 7 + (y or 0) * 3 + (it:GetHeight() or 0)) % 1000003
+        else
+            sign = (sign * 31 + 5) % 1000003
         end
-        pcall(ClearLabels, page, edges, 0)
     end
-    if page and page.cysStack and page:IsShown() then
-        StackParts(page)
-        if window and window.content and pageFrames[current] == page then
-            window.content:SetHeight(max(VIEW_H, page.contentHeight or 0))
-        end
+    return sign
+end
+
+local function Arrange(page, title)
+    if page.cysOwnLayout then return page.contentHeight or 0 end
+    -- put everything we moved last time back where the page had it (unless the page has moved it since)
+    for it, m in pairs(page.cysMoved or {}) do
+        if SamePoints(ReadPoints(it), m.set) then SetPoints(it, m.own) end
     end
-    local allHeads = {}
-    for _, h in ipairs(page and page.cysHeaders or {}) do allHeads[#allHeads + 1] = h end
-    for _, sub in ipairs(page and page.cysStack or {}) do
-        for _, h in ipairs(sub.cysHeaders or {}) do allHeads[#allHeads + 1] = h end
-    end
-    if not (page and page:IsShown() and #allHeads > 0) then return end
+    page.cysMoved = {}
     local pTop, pLeft, pBottom = page:GetTop(), page:GetLeft(), page:GetBottom()
-    if not (pTop and pLeft and pBottom) then return end
-    local heads = {}
-    for _, h in ipairs(allHeads) do
-        if h:IsShown() and h:GetTop() then heads[#heads + 1] = h end
-    end
-    table.sort(heads, function(a, b)
-        local ta, tb = a:GetTop(), b:GetTop()
-        if ta ~= tb then return ta > tb end
-        return (a:GetLeft() or 0) < (b:GetLeft() or 0)
-    end)
-    -- everything on the page that could belong to a section
+    if not (pTop and pLeft) then return page.contentHeight or 0 end
+
+    -- 1. collect
     local items = {}
-    local function Collect(fr)
-        for _, c in ipairs({ fr:GetChildren() }) do
-            if c:IsShown() and not c.isCardTitle then
-                if c.cysSubPage then Collect(c) else items[#items + 1] = c end
+    EachItem(page, function(it, isFrame)
+        if it.Reflow then it:Reflow() end
+        if not isFrame and it:GetObjectType() == "FontString" then
+            if (it:GetText() or "") == "" then return end
+            -- long text uses the whole width of the page
+            local l = it:GetLeft()
+            if not it.cysText then -- loose text: one size and one calm color everywhere
+                it.cysText = true
+                local _, size = it:GetFont()
+                local cr, cg, cb = it:GetTextColor()
+                if size and size <= CysUICompat.FontSize(12) then it:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "") end
+                if cr and cr == cg and cg == cb and cr > 0.8 or (cr and math.abs(cr - T.desc[1]) < 0.01 and math.abs(cb - T.desc[3]) < 0.01) then
+                    it:SetTextColor(SIDE_TEXT[1], SIDE_TEXT[2], SIDE_TEXT[3])
+                end
+            end
+            if l and not it.cysWide and (it:GetWidth() or 0) >= 380 and l - pLeft < 60 then
+                it.cysWide = true
+                it:SetWidth(CONTENT_W - max(0, l - pLeft - 4))
             end
         end
-        for _, r in ipairs({ fr:GetRegions() }) do
-            if r:IsShown() and not r.isCard then items[#items + 1] = r end
-        end
+        local l, t, w, h = it:GetLeft(), it:GetTop(), it:GetWidth() or 0, it:GetHeight() or 0
+        if not (l and t) or w < 1 or h < 0.5 then return end
+        if isFrame and math.abs(t - h - (pBottom or 0)) < 1 and math.abs(t - pTop) < 1 then return end -- stretched over the page
+        items[#items + 1] = { it = it, frame = isFrame, l = l - pLeft, t = pTop - t, w = w, h = h, n = #items,
+            text = not isFrame and it:GetObjectType() == "FontString" or nil }
+    end)
+    table.sort(items, function(a, b) if a.t ~= b.t then return a.t < b.t end return a.n < b.n end)
+    local heads = {}
+    for i, h in ipairs(page.cysHeaders or {}) do
+        if h:IsShown() and h:GetTop() then heads[#heads + 1] = { it = h, t = pTop - h:GetTop(), n = i, frame = true } end
     end
-    Collect(page)
-    page.cards = page.cards or {}
-    local lowest = 0
-    for i, h in ipairs(heads) do
-        local top = h:GetTop()
-        local nextTop = heads[i + 1] and heads[i + 1]:GetTop() or -math.huge
-        local bottom = h:GetBottom() or top
-        for _, it in ipairs(items) do
-            local t, b = it:GetTop(), it:GetBottom()
-            -- (frames stretched to the page's bottom edge are containers, not content; anything that runs past
-            -- the bottom still counts, or a long page's last section would sit outside its card)
-            if t and b and t <= top + 1 and t > nextTop + 1 and b < bottom and math.abs(b - pBottom) > 1 then bottom = b end
-        end
-        local card = page.cards[i]
-        if not card then
-            card = {}
-            card.bg = page:CreateTexture(nil, "BACKGROUND", nil, -6)
-            card.bg.isCard = true
-            card.edges = {}
-            for k = 1, 4 do
-                local t = page:CreateTexture(nil, "BACKGROUND", nil, -5)
-                t:SetColorTexture(T.line[1], T.line[2], T.line[3], 1)
-                t.isCard = true
-                card.edges[k] = t
-            end
-            page.cards[i] = card
-        end
-        local x = (h:GetLeft() or pLeft) - pLeft - CARD_PAD
-        local w = (h:GetWidth() or 300) + CARD_PAD + 2
-        local y1 = math.min(top - pTop + 6, 0) -- never above the page (the scroll area would cut it off)
-        -- keep a gap to the card below (the next section in the same column): when two sections sit close
-        -- together, this card's bottom padding shrinks instead of the cards touching or overlapping
-        local pad = 12
-        local l1, r1 = h:GetLeft() or 0, h:GetRight() or 0
-        for j = i + 1, #heads do
-            local hj = heads[j]
-            local tj, l2, r2 = hj:GetTop(), hj:GetLeft() or 0, hj:GetRight() or 0
-            if tj and tj < top - 1 and l2 < r1 and r2 > l1 then
-                pad = math.max(2, math.min(12, bottom - (tj + 6) - 6))
-                break
+    table.sort(heads, function(a, b) if a.t ~= b.t then return a.t < b.t end return a.n < b.n end)
+
+    -- 2. sections (a title and what is under it), each cut into bands: things that stand beside each other
+    local sections = { { bands = {} } }
+    for i, h in ipairs(heads) do sections[i + 1] = { head = h, bands = {} } end
+    for _, it in ipairs(items) do
+        local s = sections[1]
+        for i, h in ipairs(heads) do if h.t <= it.t + 4 then s = sections[i + 1] end end
+        local h = s.head
+        if h and it.frame and it.l > 120 and it.t < h.t + 14 then
+            s.side = it -- a button in the title's own line
+        else
+            local b = s.bands[#s.bands]
+            local over = b and (math.min(b.b, it.t + it.h) - it.t) or 0
+            if b and over >= 0.5 * math.min(it.h, b.b - b.t) then
+                b[#b + 1] = it
+                b.b = max(b.b, it.t + it.h)
+            else
+                s.bands[#s.bands + 1] = { it, t = it.t, b = it.t + it.h }
             end
         end
-        local hgt = (pTop + y1) - bottom + pad
-        card.bg:ClearAllPoints()
-        card.bg:SetPoint("TOPLEFT", page, "TOPLEFT", x, y1)
-        card.bg:SetSize(w, hgt)
-        card.bg:SetColorTexture(T.card[1] + 0.012, T.card[2] + 0.01, T.card[3] + 0.006, 0.92)
-        card.bg:Show()
-        local e = card.edges
-        for k = 1, 4 do e[k]:ClearAllPoints() end
-        e[1]:SetPoint("TOPLEFT", card.bg, "TOPLEFT"); e[1]:SetPoint("TOPRIGHT", card.bg, "TOPRIGHT"); e[1]:SetHeight(1)
-        e[2]:SetPoint("BOTTOMLEFT", card.bg, "BOTTOMLEFT"); e[2]:SetPoint("BOTTOMRIGHT", card.bg, "BOTTOMRIGHT"); e[2]:SetHeight(1)
-        e[3]:SetPoint("TOPLEFT", card.bg, "TOPLEFT"); e[3]:SetPoint("BOTTOMLEFT", card.bg, "BOTTOMLEFT"); e[3]:SetWidth(1)
-        e[4]:SetPoint("TOPRIGHT", card.bg, "TOPRIGHT"); e[4]:SetPoint("BOTTOMRIGHT", card.bg, "BOTTOMRIGHT"); e[4]:SetWidth(1)
-        for k = 1, 4 do e[k]:Show() end
-        lowest = math.max(lowest, -(y1 - hgt))
     end
-    for i = #heads + 1, #page.cards do
-        local card = page.cards[i]
-        card.bg:Hide()
-        for k = 1, 4 do card.edges[k]:Hide() end
-    end
-    -- keep the page scrollable down to the last card
-    if lowest + 8 > (page.contentHeight or 0) then
-        page.contentHeight = lowest + 8
-        if window and window.content and pageFrames[current] == page then
-            window.content:SetHeight(max(VIEW_H, page.contentHeight))
+
+    -- 3. what kind of band is it?
+    local function Indent(l) return l >= 14 and 16 or 0 end
+    local function Kind(b, after)
+        table.sort(b, function(x, y) return x.l < y.l end)
+        local switches, texts, frames, tall = 0, 0, 0, false
+        for _, it in ipairs(b) do
+            if it.it.isSwitch then switches = switches + 1 elseif it.text then texts = texts + 1 elseif it.frame then frames = frames + 1 end
+            if it.h > 30 then tall = true end
         end
+        local first = b[1]
+        if #b == 1 then
+            if first.it.isSwitch or first.it.isStepper then b.kind, b.x = "row", Indent(first.l) return end
+            if first.it.isDropdown and (first.it.prefix or first.it.rowLabel) then b.kind, b.x = "row", 0 return end
+            -- a short name right above a dropdown: one row
+            local nb = after
+            if first.text and nb and #nb == 1 and nb[1].it.isDropdown and not nb[1].it.prefix and not nb[1].it.rowLabel
+                and nb.t - b.b < 10 and math.abs(nb[1].l - first.l) < 30 and first.h < 22 and #(first.it:GetText() or "") < 70 then
+                b.kind, b.x, b.join = "row", 0, true
+                return
+            end
+            if first.text and first.l > 150 then b.kind = "caption" return end
+        elseif not tall and switches == 1 and first.it.isSwitch then
+            b.kind, b.x = "row", Indent(first.l)
+            return
+        elseif not tall and switches == 0 and texts == 1 and first.text and frames == #b - 1 then
+            b.kind, b.x = "row", 0
+            -- "Target markers key:" needs no colon once the key stands in its own column
+            local name = first.it:GetText() or ""
+            if name:find(":%s*$") then first.it:SetText((name:gsub(":%s*$", ""))) end
+            return
+        elseif texts == #b and first.l > 150 then
+            b.kind = "caption"
+            return
+        end
+        b.kind = "block"
+    end
+    -- two settings beside each other (two switches, or name + dropdown twice) become two rows
+    local function Split(bands)
+        local out = {}
+        for _, b in ipairs(bands) do
+            table.sort(b, function(x, y) return x.l < y.l end)
+            local switches, pairs_ = #b > 1, #b > 2 and #b % 2 == 0
+            for k, it in ipairs(b) do
+                if not it.it.isSwitch then switches = false end
+                if k % 2 == 1 and not it.text or k % 2 == 0 and not it.it.isDropdown then pairs_ = false end
+            end
+            if switches then for _, it in ipairs(b) do it.l = b[1].l; out[#out + 1] = { it, t = b.t, b = b.b } end
+            elseif pairs_ then for k = 1, #b, 2 do out[#out + 1] = { b[k], b[k + 1], t = b.t, b = b.b } end
+            else out[#out + 1] = b end
+        end
+        return out
+    end
+    for _, s in ipairs(sections) do
+        s.bands = Split(s.bands)
+        local bands, i = s.bands, 1
+        while i <= #bands do
+            local b = bands[i]
+            Kind(b, bands[i + 1])
+            if b.join then
+                b[2] = bands[i + 1][1]
+                table.remove(bands, i + 1)
+            end
+            i = i + 1
+        end
+    end
+
+    -- 4. set out
+    local lines = page.cysLines or {}
+    page.cysLines = lines
+    local used, y = 0, 0
+    local function Want(it, x, top) it.wx, it.wy = x, top end
+    local lastShift = 0
+    for _, s in ipairs(sections) do
+        local prev = "top"
+        if s.head then
+            local h = s.head.it
+            local name = type(h.title) == "string" and h.title:lower() or ""
+            local skip = not h.cysCombined and title and (name == title:lower()) and #s.bands > 0 and y < 30
+            h:SetAlpha(skip and 0 or 1)
+            if not skip then
+                if y > 0 then y = y + SECTION_GAP end
+                h:SetWidth(CONTENT_W)
+                Want(s.head, 0, y)
+                if s.side then Want(s.side, CONTENT_W - s.side.w, y + (22 - s.side.h) / 2 - 2) end
+                y = y + 24
+                prev = "head"
+            elseif s.side then
+                Want(s.side, CONTENT_W - s.side.w, y)
+            end
+        end
+        for i, b in ipairs(s.bands) do
+            if b.kind == "row" then
+                if prev == "block" then y = y + 6 elseif prev == "row" then
+                    used = used + 1
+                    local ln = lines[used]
+                    if not ln then
+                        ln = page:CreateTexture(nil, "BACKGROUND", nil, -5)
+                        ln:SetColorTexture(ROW_LINE[1], ROW_LINE[2], ROW_LINE[3], 1)
+                        ln:SetHeight(1)
+                        ln.isCard = true
+                        lines[used] = ln
+                    end
+                    ln:ClearAllPoints()
+                    ln:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -y)
+                    ln:SetPoint("TOPRIGHT", page, "TOPLEFT", CONTENT_W, -y)
+                    ln:Show()
+                end
+                local name, rightEdge, high = b[1], CONTENT_W, 0
+                local w = name.it
+                if w.isSwitch or w.isStepper then
+                    w:SetRow(CONTENT_W - b.x)
+                    if w.isSwitch then rightEdge = CONTENT_W - 44 end
+                elseif name.text then
+                    name.it:SetTextColor(T.text[1], T.text[2], T.text[3])
+                    local left = CONTENT_W
+                    for k = 2, #b do left = math.min(left, b[k].it.isDropdown and #b == 2 and CONTENT_W - 300 or CONTENT_W - (b[#b].l + b[#b].w) + b[k].l) end
+                    name.h = W.FitRowLabel(name.it, left - 14)
+                    high = name.h
+                elseif w.isDropdown then
+                    w:TakeLabel()
+                    high = w:SetRow(CONTENT_W, b.x)
+                    name.w = w:GetWidth()
+                end
+                if name.text and #b == 2 and b[2].it.isDropdown then b[2].it:SetRow(CONTENT_W); b[2].w = b[2].it:GetWidth() end
+                if not name.text then name.h = w:GetHeight() end
+                for _, it in ipairs(b) do high = max(high, it.h) end
+                local rowH = max(ROW_H, high + 8)
+                if w.isDropdown then Want(name, CONTENT_W - name.w, y + (rowH - name.h) / 2)
+                else Want(name, b.x, y + (rowH - name.h) / 2) end
+                if #b > 1 then
+                    local right = 0
+                    for k = 2, #b do right = max(right, (b.join and 0 or b[k].l) + b[k].w) end
+                    lastShift = rightEdge - right
+                    for k = 2, #b do Want(b[k], (b.join and 0 or b[k].l) + lastShift, y + (rowH - b[k].h) / 2) end
+                end
+                y = y + rowH
+                prev = "row"
+            else
+                local gap = 6
+                if prev == "row" then gap = 10 elseif prev == "top" then gap = 0 elseif prev == "head" then gap = 9
+                elseif prev == "block" and s.bands[i - 1] then gap = max(4, math.min(12, b.t - s.bands[i - 1].b)) end
+                y = y + gap
+                local left = math.huge
+                for _, it in ipairs(b) do left = math.min(left, it.l) end
+                b.dy = y - b.t
+                b.dx = left < 14 and -left or -4
+                if #b == 1 and b[1].it.SetPrimary and not b[1].it.isDropdown then b.dx = -left end -- a button on its own
+                for _, it in ipairs(b) do Want(it, it.l + b.dx, it.t + b.dy) end
+                y = y + (b.b - b.t)
+                prev = b.kind == "caption" and "head" or "block"
+            end
+        end
+        -- column captions follow the controls under them
+        for i, b in ipairs(s.bands) do
+            local nb = s.bands[i + 1]
+            if b.kind == "caption" and nb and nb.kind == "row" and nb[2] and nb[2].wx then
+                local dx = nb[2].wx - nb[2].l
+                for _, it in ipairs(b) do it.wx = it.l + dx end
+            end
+        end
+    end
+    for i = used + 1, #lines do lines[i]:Hide() end
+
+    -- 5. nudge everything to its spot. Some widgets hang off others, so it takes a few rounds to settle.
+    local all = {}
+    for _, h in ipairs(heads) do if h.wx then all[#all + 1] = h end end
+    for _, it in ipairs(items) do if it.wx then all[#all + 1] = it end end
+    for _, it in ipairs(all) do page.cysMoved[it.it] = { own = ReadPoints(it.it) } end
+    for _ = 1, 6 do
+        local moved = false
+        for _, e in ipairs(all) do
+            local it = e.it
+            local l, t = it:GetLeft(), it:GetTop()
+            if l and t then
+                local dx, dy = e.wx - (l - pLeft), (pTop - t) - e.wy
+                if math.abs(dx) > 0.3 or math.abs(dy) > 0.3 then
+                    local pts = ReadPoints(it)
+                    for _, p in ipairs(pts) do p[4], p[5] = (p[4] or 0) + dx, (p[5] or 0) + dy end
+                    SetPoints(it, pts)
+                    moved = true
+                end
+            end
+        end
+        if not moved then break end
+    end
+    for it, m in pairs(page.cysMoved) do m.set = ReadPoints(it) end
+    page.contentHeight = y + 10
+    return page.contentHeight
+end
+
+local function FitContent(page)
+    if window and window.content and pageFrames[current] == page then
+        window.content:SetHeight(max(window.scroll:GetHeight() or VIEW_H, page.contentHeight or 0))
+    end
+end
+local function PageTitle(index) return TabName(index) end
+local function ArrangePage(page)
+    if not (page and page:IsShown()) then return end
+    local title = current and pageFrames[current] == page and PageTitle(current) or nil
+    if page.cysStack then -- combined pages: the parts one under the other
+        local y = 0
+        for k, sub in ipairs(page.cysStack) do
+            sub:ClearAllPoints()
+            sub:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -y)
+            sub:SetPoint("RIGHT", page, "RIGHT", 0, 0)
+            sub:SetHeight(4000) -- (nothing on it may count as stretched to its bottom)
+            local h = Arrange(sub, k == 1 and title or nil)
+            sub:SetHeight(max(h, 10))
+            sub.cysSign = PageSign(sub)
+            y = y + h + 8
+        end
+        page.contentHeight = y
+    else
+        local y = Arrange(page, title)
+        page.cysSign = PageSign(page)
+        local body = page.cysBody -- a page with a second part that slides under the first (the Cooldown Manager's editor)
+        if body then
+            body:ClearAllPoints()
+            body:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -(y + 8))
+            body:SetPoint("RIGHT", page, "RIGHT", 0, 0)
+            body:SetHeight(4000)
+            local h = Arrange(body)
+            body:SetHeight(max(h, 10))
+            body.cysSign = PageSign(body)
+            page.contentHeight = y + 8 + h
+        end
+    end
+    page.cysHeight = page.contentHeight
+    FitContent(page)
+end
+local function TryArrange(page)
+    local ok, err = pcall(ArrangePage, page)
+    if not ok then
+        if page then page.cysFailed = true end -- say it once, then leave this page the way its own code set it out
+        geterrorhandler()(err)
     end
 end
 CUI.RelayoutSettingsPage = function(page)
-    if C_Timer then C_Timer.After(0, function() pcall(LayCards, page) end) end
+    if C_Timer then C_Timer.After(0, function() TryArrange(page) end) end
+end
+-- the open page: set it out again when its own code moved, added or hid something. Runs before the frame is drawn,
+-- so a page that rebuilds its list (or an icon being dragged in an editor) never shows the rough version.
+local function WatchPage()
+    local page = current and pageFrames[current]
+    if not page or page.cysOwnLayout or page.cysFailed then return end
+    for _, p in ipairs(page.cysStack or { page }) do
+        if p.cysSign and p.cysSign ~= PageSign(p) then TryArrange(page) return end
+        if p.cysBody and p.cysBody.cysSign ~= PageSign(p.cysBody) then TryArrange(page) return end
+    end
+    -- a page that worked out its own height: ours counts
+    if page.cysHeight and math.abs(window.content:GetHeight() - max(window.scroll:GetHeight(), page.cysHeight)) > 1 then
+        page.contentHeight = page.cysHeight
+        FitContent(page)
+    end
 end
 
 local CreateTab -- defined after SelectPage (its click selects a page)
@@ -835,92 +1100,90 @@ local function SelectPage(index)
     current = index
     for i, f in pairs(pageFrames) do f:Hide() end
     local page = EnsurePage(index)
-    window.content:SetHeight(max(VIEW_H, page.contentHeight or 0))
-    window.scroll:SetVerticalScroll(0)
-    page:Show()
+    local def = CUI.pages[index]
     local g = tabGroup[index]
     for i, b in pairs(pageButtons) do
         local selected = (i == index) or (g ~= nil and g.pages[1] == i)
         b.accent:SetShown(selected)
         if selected then b.bg:Show(); if b.hover then b.hover:Hide() end else b.bg:Hide() end
-        local c = selected and T.accent or (b.baseColor or T.text)
+        local c = selected and T.desc or (b.baseColor or SIDE_TEXT)
         b.label:SetTextColor(c[1], c[2], c[3])
         if selected and b.newTag then
-            if CUI.MarkPageSeen then CUI:MarkPageSeen(CUI.pages[index].title) end
+            if CUI.MarkPageSeen then CUI:MarkPageSeen(def.title) end
             b.newTag:SetShown(AnyNew(i))
             RefreshHeadTags()
         end
     end
-    local def = CUI.pages[index]
-    -- tabs along the top for merged pages; the page area moves down under them
+    for _, r in ipairs(window.results or {}) do r:Paint() end
+    window.mark:Hide()
+    -- the page's name, then its tabs (merged pages), then the page
+    window.title:SetText(def.title == "General" and ("Welcome back, |cFFFFD100" .. (UnitName("player") or "friend") .. "|r")
+        or g and g.name or LABELS[def.title] or def.title)
     local bar = window.tabBar
-    if bar then
-        local n = 0
-        if g then
-            local size, padX = 12, 24
-            local total = 0
-            for _, pi in ipairs(g.pages) do total = total + #TabName(pi) * 7 + padX + 2 end
-            if total > CONTENT_W then size, padX = 11, 14 end
+    local n = 0
+    if g then
+        local size, gap, total = 13, 22, 0
+        for k, pi in ipairs(g.pages) do
+            n = k
+            local tb = bar.btns[k]
+            if not tb then tb = CreateTab(bar); bar.btns[k] = tb end
+            tb.index = pi
+            tb.sel = (pi == index)
+            tb:Paint()
+            tb.newTag:SetShown(not tb.sel and CUI.IsNewPage and CUI:IsNewPage(CUI.pages[pi].title) or false)
+            tb:Show()
+        end
+        for pass = 1, 2 do -- smaller and closer together when the names don't fit
+            total = 0
             for k, pi in ipairs(g.pages) do
-                n = k
                 local tb = bar.btns[k]
-                if not tb then tb = CreateTab(bar); bar.btns[k] = tb end
-                tb.index = pi
                 tb.label:SetFont(CysUICompat.Font(), CysUICompat.FontSize(size), "")
                 tb.label:SetText(TabName(pi))
-                tb:SetWidth(tb.label:GetStringWidth() + padX)
-                tb:ClearAllPoints()
-                if k == 1 then tb:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, 1)
-                else tb:SetPoint("BOTTOMLEFT", bar.btns[k - 1], "BOTTOMRIGHT", 2, 0) end
-                tb.sel = (pi == index)
-                local c = tb.sel and T.accent or T.text
-                tb.label:SetTextColor(c[1], c[2], c[3])
-                tb.bg:SetShown(tb.sel)
-                tb.under:SetShown(tb.sel)
-                tb.newTag:SetShown(not tb.sel and CUI.IsNewPage and CUI:IsNewPage(CUI.pages[pi].title) or false)
-                tb:Show()
+                tb:SetWidth(math.ceil(tb.label:GetStringWidth()) + 1)
+                total = total + tb:GetWidth() + gap
             end
+            if total - gap <= CONTENT_W then break end
+            size, gap = 12, 14
         end
-        for k = n + 1, #bar.btns do bar.btns[k]:Hide() end
-        bar:SetShown(g ~= nil)
-        local top = -PAD - (g and (TAB_H + 8) or 0)
-        window.scroll:ClearAllPoints()
-        window.scroll:SetPoint("TOPLEFT", window.sidebar, "TOPRIGHT", PAD - CARD_PAD, top)
-        window.scroll:SetPoint("BOTTOMRIGHT", window.footer, "TOPRIGHT", -PAD, PAD)
+        for k = 1, n do
+            bar.btns[k]:ClearAllPoints()
+            if k == 1 then bar.btns[k]:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, 0)
+            else bar.btns[k]:SetPoint("BOTTOMLEFT", bar.btns[k - 1], "BOTTOMRIGHT", gap, 0) end
+        end
     end
-    if window.where then
-        local b = pageButtons[g and g.pages[1] or index]
-        local sec = b and b.section
-        local name = g and (g.name .. "  >  " .. TabName(index)) or (LABELS[def.title] or def.title)
-        window.where:SetText(sec and ("|cFF9A9A9A" .. sec .. "  >|r  |cFFFFD100" .. name .. "|r") or ("|cFFFFD100" .. name .. "|r"))
-    end
+    for k = n + 1, #bar.btns do bar.btns[k]:Hide() end
+    bar:SetShown(g ~= nil)
+    window.scroll:ClearAllPoints()
+    window.scroll:SetPoint("TOPLEFT", window.sidebar, "TOPRIGHT", PAD - CARD_PAD, g and -(TITLE_H + TAB_H + 8) or -TITLE_H)
+    window.scroll:SetPoint("BOTTOMRIGHT", window.footer, "TOPRIGHT", -(PAD_R - CARD_PAD), 0)
+    page:Show()
+    FitContent(page)
+    window.scroll:SetVerticalScroll(0)
     if def.onShow then def.onShow(page) end
     UpdateFooter()
-    CUI.RelayoutSettingsPage(page)
+    TryArrange(page)
+    CUI.RelayoutSettingsPage(page) -- once more after the text has been drawn
 end
 
 CreateTab = function(bar)
     local tb = CreateFrame("Button", nil, bar)
-    tb:SetHeight(TAB_H - 4)
-    tb.bg = W.Texture(tb, "BACKGROUND", T.selected)
-    tb.bg:SetAllPoints()
-    tb.hover = W.Texture(tb, "BACKGROUND", T.hover, 1)
-    tb.hover:SetAllPoints()
-    tb.hover:Hide()
-    tb.under = W.Texture(tb, "ARTWORK", T.accent)
+    tb:SetHeight(TAB_H)
+    tb.under = W.Texture(tb, "ARTWORK", T.glow)
     tb.under:SetPoint("BOTTOMLEFT"); tb.under:SetPoint("BOTTOMRIGHT"); tb.under:SetHeight(2)
-    tb.label = W.Text(tb, 12, T.text, "CENTER")
-    tb.label:SetPoint("CENTER", 0, 1)
-    tb.newTag = W.Text(tb, 8, T.green)
-    tb.newTag:SetFont(CysUICompat.Font(), CysUICompat.FontSize(8), "OUTLINE")
-    tb.newTag:SetPoint("TOPRIGHT", -2, -1)
-    tb.newTag:SetText("NEW")
-    tb:SetScript("OnEnter", function(s) if not s.sel then s.hover:Show() end end)
-    tb:SetScript("OnLeave", function(s) s.hover:Hide() end)
+    tb.label = W.Text(tb, 13, SIDE_TEXT, "LEFT")
+    tb.label:SetPoint("LEFT", 0, 1)
+    tb.newTag = NewDot(tb)
+    tb.newTag:SetPoint("LEFT", tb.label, "TOPRIGHT", 1, -2)
+    function tb:Paint()
+        local c = self.sel and T.accent or self.hot and T.desc or SIDE_TEXT
+        self.label:SetTextColor(c[1], c[2], c[3])
+        self.under:SetShown(self.sel)
+    end
+    tb:SetScript("OnEnter", function(s) s.hot = true; s:Paint() end)
+    tb:SetScript("OnLeave", function(s) s.hot = false; s:Paint() end)
     tb:SetScript("OnClick", function(s)
-        s.hover:Hide()
         SelectPage(s.index)
-        if window.searchHits and window.ShowHit then window.ShowHit(s.index) end
+        if window.searchText and window.ShowHit then window.ShowHit(s.index) end
     end)
     return tb
 end
@@ -930,6 +1193,7 @@ local function CreateWindow()
     BuildTabGroups()
     local f = CreateFrame("Frame", "CysUIConfigFrame", UIParent)
     window = f
+    f.cysSettings = true -- text and buttons in here use the softer gold (W.InSettings)
     f:SetSize(WIDTH, HEIGHT)
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
@@ -938,72 +1202,47 @@ local function CreateWindow()
     f:SetMovable(true)
     f:EnableMouse(true)
     f:Hide()
-    W.Texture(f, "BACKGROUND", T.bg):SetAllPoints()
+    W.Texture(f, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 1 }):SetAllPoints() -- solid: zone names showed through it
     W.Border(f, 1, T.border, "BORDER")
 
-    -- header
+    -- header: crest, name, version, search, Layout mode, close
     local header = CreateFrame("Frame", nil, f)
     header:SetPoint("TOPLEFT", 1, -1)
     header:SetPoint("TOPRIGHT", -1, -1)
     header:SetHeight(HEADER_H)
-    W.Texture(header, "BACKGROUND", T.header):SetAllPoints()
-    local hline = W.Texture(header, "BORDER", T.border)
+    local hline = W.Texture(header, "BORDER", T.line)
     hline:SetPoint("BOTTOMLEFT"); hline:SetPoint("BOTTOMRIGHT"); hline:SetHeight(1)
-    -- a brighter gold line under the crest that fades out toward the right
-    local hglow = header:CreateTexture(nil, "BORDER", nil, 2)
-    hglow:SetTexture("Interface\\Buttons\\WHITE8X8")
-    hglow:SetPoint("BOTTOMLEFT", 0, 0); hglow:SetHeight(2); hglow:SetWidth(360)
-    local gl = T.glow
-    if not (CreateColor and pcall(hglow.SetGradient, hglow, "HORIZONTAL",
-        CreateColor(gl[1], gl[2], gl[3], 0.9), CreateColor(gl[1], gl[2], gl[3], 0))) then
-        hglow:Hide()
-    end
     header:EnableMouse(true)
     header:RegisterForDrag("LeftButton")
     header:SetScript("OnDragStart", function() f:StartMoving() end)
     header:SetScript("OnDragStop", function() f:StopMovingOrSizing() end)
 
-    -- brand banner: a soft gold wash from the left, the round Cys crest, a big title and the client / version line
-    local wash = header:CreateTexture(nil, "BACKGROUND", nil, 1)
-    wash:SetTexture("Interface\\Buttons\\WHITE8X8")
-    wash:SetPoint("TOPLEFT"); wash:SetPoint("BOTTOMLEFT"); wash:SetWidth(420)
-    local br = T.brand
-    if not (CreateColor and pcall(wash.SetGradient, wash, "HORIZONTAL",
-        CreateColor(br[1], br[2], br[3], 0.16), CreateColor(br[1], br[2], br[3], 0))) then
-        wash:SetColorTexture(br[1], br[2], br[3], 0.05)
-    end
     local crest = header:CreateTexture(nil, "ARTWORK")
     crest:SetTexture("Interface\\AddOns\\CysUI\\Media\\CysLogo")
-    crest:SetSize(50, 50)
-    crest:SetPoint("LEFT", 10, 0)
-    local title = header:CreateFontString(nil, "OVERLAY")
-    if not title:SetFont("Fonts\\MORPHEUS.TTF", 26, "") then title:SetFont(CysUICompat.Font(), CysUICompat.FontSize(22), "OUTLINE") end
-    title:SetTextColor(T.accent[1], T.accent[2], T.accent[3])
-    title:SetShadowColor(0, 0, 0, 1)
-    title:SetShadowOffset(1, -1)
-    title:SetPoint("TOPLEFT", crest, "TOPRIGHT", 10, -4)
+    crest:SetSize(36, 36)
+    crest:SetPoint("LEFT", 11, 0)
+    local title = W.Text(header, 18, T.accent)
+    title:SetPoint("LEFT", crest, "RIGHT", 10, 0)
     title:SetText("Cys's UI")
-    local sub = W.Text(header, 10, T.brand)
-    sub:SetFont(CysUICompat.Font(), CysUICompat.FontSize(10), "")
-    sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 1, -3)
-    local flavor = tostring(CUI.flavor or ""):upper():gsub("(%S)", "%1 "):gsub(" +$", "")
-    sub:SetText(flavor .. "    |cFF9A9A9Av" .. CUI:GetVersion("CysUI") .. "|r")
+    local sub = W.Text(header, 12, W.GREY)
+    sub:SetPoint("BOTTOMLEFT", title, "BOTTOMRIGHT", 8, 1)
+    sub:SetText(CUI:GetVersion("CysUI") .. (CUI.newerVersion and ("  |cFF6CB6FF" .. CUI.newerVersion .. " is out|r") or ""))
 
     local close = CreateFrame("Button", nil, header)
     close:SetSize(24, 24)
-    close:SetPoint("RIGHT", -6, 0)
+    close:SetPoint("RIGHT", -8, 0)
     close.hl = close:CreateTexture(nil, "BACKGROUND")
     close.hl:SetAllPoints()
     close.hl:SetColorTexture(1, 0.3, 0.3, 0.14)
     close.hl:Hide()
-    close.text = W.Glyph(close, "close", 10, T.desc, 2)
+    close.text = W.Glyph(close, "close", 9, SIDE_TEXT, 1.5)
     close.text:SetPoint("CENTER", 0, 0)
     close:SetScript("OnEnter", function(s) s.hl:Show(); s.text:SetColor(1, 0.35, 0.35) end)
-    close:SetScript("OnLeave", function(s) s.hl:Hide(); s.text:SetColor(T.desc) end)
+    close:SetScript("OnLeave", function(s) s.hl:Hide(); s.text:SetColor(SIDE_TEXT) end)
     close:SetScript("OnClick", function() CUI:HideWindow(f) end)
 
     -- always-visible way into layout mode; the settings come back when you press Done
-    local layoutBtn = W.Button(header, 110, 22, "Layout mode")
+    local layoutBtn = W.Button(header, 100, 26, "Layout mode")
     layoutBtn:SetPoint("RIGHT", close, "LEFT", -8, 0)
     layoutBtn:SetScript("OnClick", function() CUI:ToggleLayout() end)
     layoutBtn:HookScript("OnEnter", function(s)
@@ -1014,23 +1253,38 @@ local function CreateWindow()
     end)
     layoutBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)
 
-    -- footer
+    -- footer: profile on the left, reload on the right
     local footer = CreateFrame("Frame", nil, f)
     footer:SetPoint("BOTTOMLEFT", 1, 1)
     footer:SetPoint("BOTTOMRIGHT", -1, 1)
     footer:SetHeight(FOOTER_H)
-    W.Texture(footer, "BACKGROUND", T.header):SetAllPoints()
-    local fline = W.Texture(footer, "BORDER", T.border)
+    local fline = W.Texture(footer, "BORDER", T.line)
     fline:SetPoint("TOPLEFT"); fline:SetPoint("TOPRIGHT"); fline:SetHeight(1)
-    -- where you are: "Interface  >  Chat" (set by SelectPage)
-    f.where = W.Text(footer, 11, T.desc)
-    f.where:SetPoint("LEFT", 12, 0)
-    f.hint = W.Text(footer, 11, T.accent, "RIGHT")
-    f.hint:SetPoint("RIGHT", -120, 0)
-    f.reload = W.Button(footer, 100, 24, "Reload UI")
-    f.reload:SetPoint("RIGHT", -10, 0)
+    -- (the swap happens on the next reload, Profile.lua)
+    if CUI.ProfileOptions then
+        local plabel = W.Text(footer, 12, W.GREY)
+        plabel:SetPoint("LEFT", 16, 0)
+        plabel:SetText("Profile")
+        local pdd = W.Dropdown(footer, 170, CUI.ProfileOptions, function() return CUI:NextProfile() end,
+            function(v) CUI:SwitchProfile(v) end)
+        pdd:SetHeight(26)
+        pdd:SetPoint("LEFT", plabel, "RIGHT", 10, 0)
+        pdd:HookScript("OnEnter", function(s)
+            if s.label.IsTruncated and s.label:IsTruncated() then return end
+            GameTooltip:SetOwner(s, "ANCHOR_TOP")
+            GameTooltip:AddLine("Profile", 1, 0.82, 0)
+            GameTooltip:AddLine("Pick a saved setup; it loads when you press Reload UI. Manage them on the Profiles page.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        pdd:HookScript("OnLeave", function() GameTooltip:Hide() end)
+        f.profileDD = pdd
+    end
+    f.reload = W.Button(footer, 90, 26, "Reload UI")
+    f.reload:SetPoint("RIGHT", -12, 0)
     f.reload:SetScript("OnClick", function() CysUICompat.Reload() end)
     CysUICompat.SecureReload(f.reload, f) -- WoW Forever: the click itself runs /reload
+    f.hint = W.Text(footer, 12, T.accent, "RIGHT")
+    f.hint:SetPoint("RIGHT", -114, 0)
 
     -- sidebar
     local sidebar = CreateFrame("Frame", nil, f)
@@ -1038,10 +1292,10 @@ local function CreateWindow()
     sidebar:SetPoint("BOTTOMLEFT", footer, "TOPLEFT", 0, 0)
     sidebar:SetWidth(SIDEBAR_W)
     W.Texture(sidebar, "BACKGROUND", T.sidebar):SetAllPoints()
-    local sline = W.Texture(sidebar, "BORDER", T.border)
+    local sline = W.Texture(sidebar, "BORDER", T.line)
     sline:SetPoint("TOPRIGHT"); sline:SetPoint("BOTTOMRIGHT"); sline:SetWidth(1)
 
-        -- The sidebar scrolls and groups pages under small headings. Pages not listed in GROUPS
+    -- The sidebar scrolls and groups pages under small headings. Pages not listed in GROUPS
     -- (new modules, other addons) land under "Other" automatically.
     local sideScroll = CreateFrame("ScrollFrame", nil, sidebar)
     sideScroll:SetPoint("TOPLEFT", 0, 0)
@@ -1053,6 +1307,19 @@ local function CreateWindow()
     sideScroll:SetScript("OnMouseWheel", function(s2, delta)
         s2:SetVerticalScroll(max(0, math.min(s2:GetVerticalScroll() - delta * 40, s2:GetVerticalScrollRange())))
     end)
+    local sideThumb = W.Texture(sidebar, "ARTWORK", { 0.18, 0.2, 0.24 })
+    sideThumb:SetWidth(3)
+    local function PaintSideThumb()
+        local range, h = sideScroll:GetVerticalScrollRange() or 0, sideScroll:GetHeight() or 0
+        sideThumb:SetShown(range > 1 and h > 1)
+        if range <= 1 or h <= 1 then return end
+        local th = max(30, h * h / (h + range))
+        sideThumb:SetHeight(th)
+        sideThumb:ClearAllPoints()
+        sideThumb:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -2, -(sideScroll:GetVerticalScroll() / range) * (h - th))
+    end
+    sideScroll:SetScript("OnVerticalScroll", PaintSideThumb)
+    sideScroll:SetScript("OnScrollRangeChanged", PaintSideThumb)
 
     local byTitle, placed = {}, {}
     for i, page in ipairs(CUI.pages) do byTitle[page.title] = i end
@@ -1118,19 +1385,17 @@ local function CreateWindow()
     for _, section in ipairs(sections) do
         if section.name then
             local h = CreateFrame("Button", nil, side)
-            h:SetHeight(22)
+            h:SetHeight(24)
             h.level = section.level
             local c = section.color and { section.color.r, section.color.g, section.color.b } or (section.level == 1 and T.accent or T.text)
-            h.label = W.Text(h, 11, c)
-            h.label:SetPoint("LEFT", section.level == 1 and 14 or 24, 0)
-            h.label:SetText(section.level == 1 and string.upper(section.name) or (section.name .. (section.empty and "  (soon)" or "")))
-            local tag = W.Text(h, 9, T.green)
-            tag:SetFont(CysUICompat.Font(), CysUICompat.FontSize(9), "OUTLINE")
-            tag:SetPoint("LEFT", h.label, "RIGHT", 6, 0)
-            tag:SetText("NEW")
+            h.label = W.Text(h, 12, c)
+            h.label:SetPoint("LEFT", section.level == 1 and 16 or 24, 0)
+            h.label:SetText(section.name .. (section.empty and "  |cFF6E7681soon|r" or ""))
+            local tag = NewDot(h) -- in its own column, clear of the arrow
+            tag:SetPoint("CENTER", h, "RIGHT", -33, 0)
             headTags[#headTags + 1] = { tag = tag, pages = section.pages }
-            h.sign = W.Glyph(h, "down", 7, T.accent, 1.5)
-            h.sign:SetPoint("RIGHT", -12, 0)
+            h.sign = W.Glyph(h, "down", 8, W.GREY, 1.5)
+            h.sign:SetPoint("RIGHT", -14, 0)
             h.empty = section.empty
             h:SetScript("OnClick", function()
                 if section.empty then return end
@@ -1142,48 +1407,35 @@ local function CreateWindow()
         end
         for _, i in ipairs(section.pages) do
             local b = CreateFrame("Button", nil, side)
-            b:SetHeight(26)
+            b:SetHeight(24)
             b.bg = W.Texture(b, "BACKGROUND", T.selected)
             b.bg:SetAllPoints()
             b.bg:Hide()
-            b.accent = W.Texture(b, "ARTWORK", T.accent)
+            b.accent = W.Texture(b, "ARTWORK", T.glow)
             b.accent:SetPoint("TOPLEFT"); b.accent:SetPoint("BOTTOMLEFT"); b.accent:SetWidth(2)
             b.accent:Hide()
-            b.baseColor = T.text
+            b.baseColor = SIDE_TEXT
             if section.level == 2 and section.color then
-                -- a page under a class: indented, with a bullet in the class color and softer text
-                b.baseColor = { 0.72, 0.86, 0.80 }
+                -- a page under a class: indented, with a bullet in the class color
                 b.bullet = W.Text(b, 12, { section.color.r, section.color.g, section.color.b })
                 b.bullet:SetPoint("LEFT", 24, 0)
                 b.bullet:SetText("\226\128\162")
             end
-            b.label = W.Text(b, 12, b.baseColor)
-            b.label:SetPoint("LEFT", section.level == 2 and 36 or 14, 0)
+            b.label = W.Text(b, 13, b.baseColor)
+            b.label:SetPoint("LEFT", section.level == 2 and 36 or 16, 0)
+            b.label:SetPoint("RIGHT", -38, 0)
+            b.label:SetWordWrap(false)
             b.label:SetText(LABELS[CUI.pages[i].title] or CUI.pages[i].title)
-            if AnyNew(i) then
-                -- a small gold NEW tag until the page is opened once (Spotlight.lua)
-                b.newTag = W.Text(b, 9, T.accent)
-                b.newTag:SetFont(CysUICompat.Font(), CysUICompat.FontSize(9), "OUTLINE")
-                b.newTag:SetPoint("LEFT", b.label, "RIGHT", 6, 0)
-                b.newTag:SetText("NEW")
+            if AnyNew(i) then -- until the page is opened once (Spotlight.lua)
+                b.newTag = NewDot(b)
+                b.newTag:SetPoint("CENTER", b, "RIGHT", -33, 0)
             end
             b.hover = W.Texture(b, "BACKGROUND", T.hover, 1)
             b.hover:SetAllPoints()
             b.hover:Hide()
             b:SetScript("OnEnter", function(s) if current ~= i then s.hover:Show() end end)
             b:SetScript("OnLeave", function(s) s.hover:Hide() end)
-            b.section = section.level == 2 and ("Class  >  " .. section.name) or section.name
-            b:SetScript("OnClick", function()
-                -- while searching, a merged entry opens its first matching tab
-                local target = i
-                if f.searchHits and tabGroup[i] and not f.searchHits[i] then
-                    for _, pi in ipairs(tabGroup[i].pages) do
-                        if f.searchHits[pi] then target = pi break end
-                    end
-                end
-                SelectPage(target)
-                if f.searchHits and f.ShowHit then f.ShowHit(target) end
-            end)
+            b:SetScript("OnClick", function() SelectPage(i) end)
             pageButtons[i] = b
             entries[#entries + 1] = { page = b, index = i, level = section.level, hasHead = section.name ~= nil }
         end
@@ -1191,24 +1443,8 @@ local function CreateWindow()
     function Layout()
         local fold = Folded()
         local y = -8
-        -- while searching: just the matching pages, flat, no headings
-        if f.searchHits then
-            for _, e in ipairs(entries) do
-                if e.head then
-                    e.head:Hide()
-                elseif f.searchHits[e.index] or (tabGroup[e.index] and (function()
-                    for _, pi in ipairs(tabGroup[e.index].pages) do if f.searchHits[pi] then return true end end
-                end)()) then
-                    e.page:ClearAllPoints()
-                    e.page:SetPoint("TOPLEFT", 0, y); e.page:SetPoint("TOPRIGHT", 0, y)
-                    e.page:Show()
-                    y = y - 27
-                else
-                    e.page:Hide()
-                end
-            end
-            side:SetHeight(max(-y + 8, 100))
-            sideScroll:SetVerticalScroll(0)
+        if f.searchHits then -- while searching: the result list takes the place of the page list
+            for _, e in ipairs(entries) do (e.head or e.page):Hide() end
             return
         end
         local topFolded, subFolded = false, false
@@ -1217,7 +1453,7 @@ local function CreateWindow()
                 local h = e.head
                 if e.level == 1 then
                     topFolded, subFolded = fold[e.key] and true or false, false
-                    y = y - 8
+                    y = y - 6
                     h:ClearAllPoints()
                     h:SetPoint("TOPLEFT", 0, y); h:SetPoint("TOPRIGHT", 0, y)
                     h:Show()
@@ -1243,7 +1479,7 @@ local function CreateWindow()
                     b:ClearAllPoints()
                     b:SetPoint("TOPLEFT", 0, y); b:SetPoint("TOPRIGHT", 0, y)
                     b:Show()
-                    y = y - 27
+                    y = y - 24
                 end
             end
         end
@@ -1252,8 +1488,9 @@ local function CreateWindow()
     Layout()
     f.Layout = Layout
 
-    -- Search: finds pages by their name and by any text on them (setting labels, notes), so a setting can be
-    -- found without knowing which page it's on. Every page is built the first time you search.
+    -- Search: finds settings by their own text (and pages by name), so you don't need to know where one lives. The
+    -- sidebar lists every page with a match and the first matching line on it; click one to jump to that line.
+    -- Every page is built the first time you search.
     local index
     local function BuildIndex()
         index = {}
@@ -1270,7 +1507,8 @@ local function CreateWindow()
                         if r.GetObjectType and r:GetObjectType() == "FontString" then
                             local okT, t = pcall(r.GetText, r)
                             if okT and type(t) == "string" and t ~= "" then
-                                list[#list + 1] = { text = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):lower(), fs = r }
+                                local plain = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("%s+", " ")
+                                list[#list + 1] = { text = plain:lower(), show = plain, fs = r }
                             end
                         end
                     end
@@ -1283,79 +1521,106 @@ local function CreateWindow()
         end
     end
 
+    -- does page i match, and the best line on it: a setting's own name before long explanations
     local function Matches(i, q)
-        local found
+        local name, best = false, nil
         for _, item in ipairs(index[i] or {}) do
             if item.text:find(q, 1, true) then
-                if not item.fs then return true, nil end -- the page name itself
-                found = found or item.fs
+                if not item.fs then name = true
+                elseif not best or (#item.text < 70 and #best.text >= 70) then best = item end
             end
         end
-        return found ~= nil, found
+        return name or best ~= nil, best
     end
 
-    -- jump to and briefly light up the first matching line on a page
+    -- jump to the matching line and put a frame around its row until you search or go somewhere else
     local function ShowHit(i)
         local q = f.searchText
         if not q then return end
-        local _, fs = Matches(i, q)
+        local _, item = Matches(i, q)
         local page = pageFrames[i]
-        if not (fs and page) then return end
+        if not (item and page) then return end
         C_Timer.After(0, function()
-            local pt, ft = page:GetTop(), fs:GetTop()
-            if pt and ft then
-                local range = f.scroll:GetVerticalScrollRange() or 0
-                f.scroll:SetVerticalScroll(max(0, math.min(range, pt - ft - 40)))
-            end
-            local r, g, b = fs:GetTextColor()
-            fs:SetTextColor(T.glow[1], T.glow[2], T.glow[3])
-            C_Timer.After(2, function() if r then fs:SetTextColor(r, g, b) end end)
+            if current ~= i or f.searchText ~= q then return end
+            TryArrange(page)
+            local row, up = item.fs, item.fs:GetParent()
+            while up and up ~= page and not up.cysSubPage and up ~= f do row, up = up, up:GetParent() end
+            if not row:IsVisible() then return end
+            local pt, rt, rb = page:GetTop(), row:GetTop(), row:GetBottom()
+            if not (pt and rt and rb) then return end
+            local block = rt - rb > 60 -- a whole block of text: to the line itself, with no frame around it
+            local top = block and item.fs:GetTop() or rt
+            f.scroll:SetVerticalScroll(max(0, math.min(f.scroll:GetVerticalScrollRange() or 0, pt - top - 60)))
+            if block then return end
+            local mid = pt - (rt + rb) / 2
+            local h = max(ROW_H, rt - rb + 8)
+            f.mark:Place(page, mid - h / 2, mid + h / 2)
         end)
     end
     f.ShowHit = ShowHit
 
     local box = CreateFrame("EditBox", nil, header)
-    box:SetSize(170, 22)
-    box:SetPoint("RIGHT", layoutBtn, "LEFT", -8, 0)
-    -- profile switcher beside the search box (Profile.lua); the swap happens on the next reload
-    if CUI.ProfileOptions then
-        local pdd = W.Dropdown(header, 128, CUI.ProfileOptions, function() return CUI:NextProfile() end,
-            function(v) CUI:SwitchProfile(v) end, "Profile: ")
-        pdd:SetPoint("RIGHT", box, "LEFT", -8, 0)
-        pdd:HookScript("OnEnter", function(s)
-            if s.label.IsTruncated and s.label:IsTruncated() then return end
-            GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
-            GameTooltip:AddLine("Profile", 1, 0.82, 0)
-            GameTooltip:AddLine("Pick a saved setup; it loads when you press Reload UI. Manage them on the Profiles page.", 1, 1, 1, true)
-            GameTooltip:Show()
-        end)
-        pdd:HookScript("OnLeave", function() GameTooltip:Hide() end)
-        f.profileDD = pdd
-    end
+    box:SetSize(200, 26)
+    box:SetPoint("RIGHT", layoutBtn, "LEFT", -10, 0)
     box:SetAutoFocus(false)
     box:SetFontObject(ChatFontNormal)
-    box:SetFont(CysUICompat.Font(), CysUICompat.FontSize(11), "")
-    box:SetTextInsets(8, 22, 0, 0)
+    box:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "")
+    box:SetTextColor(T.text[1], T.text[2], T.text[3])
+    box:SetTextInsets(9, 22, 0, 0)
     box:SetMaxLetters(40)
     W.Texture(box, "BACKGROUND", T.field or T.bg):SetAllPoints()
     box.edges = W.Border(box, 1, T.line, "BORDER")
-    local hint = W.Text(box, 11, T.desc)
-    hint:SetPoint("LEFT", 8, 0)
+    local hint = W.Text(box, 12, W.GREY)
+    hint:SetPoint("LEFT", 9, 0)
     hint:SetText("Search settings")
     local clear = CreateFrame("Button", nil, box)
     clear:SetSize(18, 18)
-    clear:SetPoint("RIGHT", -2, 0)
-    clear.text = W.Glyph(clear, "close", 7, T.desc, 1.5)
+    clear:SetPoint("RIGHT", -3, 0)
+    clear.text = W.Glyph(clear, "close", 7, W.GREY, 1.5)
     clear.text:SetPoint("CENTER")
-    clear:SetScript("OnEnter", function(s) s.text:SetColor(T.accent) end)
-    clear:SetScript("OnLeave", function(s) s.text:SetColor(T.desc) end)
+    clear:SetScript("OnEnter", function(s) s.text:SetColor(T.desc) end)
+    clear:SetScript("OnLeave", function(s) s.text:SetColor(W.GREY) end)
     clear:Hide()
-    local noHits = W.Text(side, 11, T.desc)
-    noHits:SetPoint("TOPLEFT", 14, -14)
-    noHits:SetWidth(SIDEBAR_W - 28)
-    noHits:SetJustifyH("LEFT")
-    noHits:SetText("Nothing matches.")
-    noHits:Hide()
+
+    -- the result list (in place of the page list)
+    f.results = {}
+    local found = W.Text(side, 12, W.GREY)
+    found:SetPoint("TOPLEFT", 16, -14)
+    found:Hide()
+    local function ResultRow(k)
+        local b = f.results[k]
+        if b then return b end
+        b = CreateFrame("Button", nil, side)
+        b:SetSize(SIDEBAR_W - 1, 42)
+        b:SetPoint("TOPLEFT", 0, -36 - (k - 1) * 42)
+        b.bg = W.Texture(b, "BACKGROUND", T.selected)
+        b.bg:SetAllPoints()
+        b.accent = W.Texture(b, "ARTWORK", T.glow)
+        b.accent:SetPoint("TOPLEFT"); b.accent:SetPoint("BOTTOMLEFT"); b.accent:SetWidth(2)
+        b.hover = W.Texture(b, "BACKGROUND", T.hover, 1)
+        b.hover:SetAllPoints()
+        b.hover:Hide()
+        local function Line(size, color, y)
+            local fs = W.Text(b, size, color)
+            fs:SetPoint("TOPLEFT", 16, y)
+            fs:SetPoint("RIGHT", -10, 0)
+            fs:SetWordWrap(false)
+            return fs
+        end
+        b.label, b.hit = Line(13, SIDE_TEXT, -5), Line(11, W.GREY, -23)
+        function b:Paint()
+            local sel = self.index == current
+            self.bg:SetShown(sel)
+            self.accent:SetShown(sel)
+            local c = sel and T.desc or SIDE_TEXT
+            self.label:SetTextColor(c[1], c[2], c[3])
+        end
+        b:SetScript("OnEnter", function(s) if s.index ~= current then s.hover:Show() end end)
+        b:SetScript("OnLeave", function(s) s.hover:Hide() end)
+        b:SetScript("OnClick", function(s) s.hover:Hide(); SelectPage(s.index); ShowHit(s.index) end)
+        f.results[k] = b
+        return b
+    end
 
     local function Run()
         local q = strtrim(box:GetText() or ""):lower()
@@ -1363,36 +1628,70 @@ local function CreateWindow()
         clear:SetShown(q ~= "")
         if #q < 2 then
             f.searchHits, f.searchText = nil, nil
-            noHits:Hide()
+            found:Hide()
+            f.mark:Hide()
+            for _, r in ipairs(f.results) do r:Hide() end
             Layout()
+            PaintSideThumb()
             return
         end
+        if f.searchText == q then return end
         if not index then BuildIndex() end
-        local hits, first, count = {}, nil, 0
+        local hits, list = {}, {}
         local function Scan(term)
             for i in ipairs(CUI.pages) do
-                if (pageButtons[i] or tabGroup[i]) and Matches(i, term) then
-                    hits[i] = true
-                    count = count + 1
-                    first = first or i
+                if pageButtons[i] or tabGroup[i] then
+                    local ok, item = Matches(i, term)
+                    if ok then
+                        hits[i] = true
+                        list[#list + 1] = { i = i, item = item, name = index[i][1].text:find(term, 1, true) and 1 or 2, title = TabName(i) }
+                    end
                 end
             end
         end
         Scan(q)
         -- nothing found: forgive a longer word ("percentage" finds "percent") by trimming up to 4 letters
         local cut = 0
-        while count == 0 and cut < 4 and #q - cut - 1 >= 4 do
+        while #list == 0 and cut < 4 and #q - cut - 1 >= 4 do
             cut = cut + 1
-            local shorter = q:sub(1, #q - cut)
-            Scan(shorter)
-            if count > 0 then q = shorter end
+            Scan(q:sub(1, #q - cut))
         end
-        f.searchHits, f.searchText = hits, q
-        noHits:SetShown(count == 0)
-        Layout()
+        local term = q:sub(1, #q - cut)
+        if #list == 0 then term = q end
+        -- pages with that name first, then A to Z
+        table.sort(list, function(a, b)
+            if a.name ~= b.name then return a.name < b.name end
+            if a.title ~= b.title then return a.title < b.title end
+            return a.i < b.i
+        end)
+        f.searchHits, f.searchText = hits, term
+        Layout() -- hides the page list
+        found:SetText(#list == 0 and "Nothing matches." or (#list == 1 and "1 page" or (#list .. " pages")))
+        found:Show()
+        for k, e in ipairs(list) do
+            local r = ResultRow(k)
+            r.index = e.i
+            r.label:SetText(LABELS[e.title] and not tabGroup[e.i] and LABELS[e.title] or e.title)
+            local line = e.item and e.item.show or ""
+            local a, b = line:lower():find(term, 1, true)
+            if a then
+                local from = a > 22 and (line:find(" ", a - 16, true) or a - 1) + 1 or 1 -- long line: start near the match
+                if from > a then from = a end
+                line = (from > 1 and "..." or "") .. line:sub(from, a - 1) .. "|cFFE8B54A" .. line:sub(a, b) .. "|r" .. line:sub(b + 1)
+            end
+            r.hit:SetText(line)
+            r:Show()
+        end
+        for k = #list + 1, #f.results do f.results[k]:Hide() end
+        side:SetHeight(max(36 + #list * 42 + 8, 100))
+        sideScroll:SetVerticalScroll(0)
+        PaintSideThumb()
         -- open the first hit unless the page you're on already matches
-        if count > 0 then
-            if not (current and hits[current]) then SelectPage(first) end
+        f.mark:Hide()
+        if #list > 0 then
+            if not (current and hits[current]) then SelectPage(list[1].i) end
+            for _, r in ipairs(f.results) do r:Paint() end
+            f.mark:Hide()
             ShowHit(current)
         end
     end
@@ -1412,48 +1711,62 @@ local function CreateWindow()
     foldBar:SetPoint("BOTTOMRIGHT", -1, 0)
     foldBar:SetHeight(28)
     W.Texture(foldBar, "BACKGROUND", T.sidebar):SetAllPoints()
-    local foldLine = W.Texture(foldBar, "BORDER", T.border)
+    local foldLine = W.Texture(foldBar, "BORDER", T.line)
     foldLine:SetPoint("TOPLEFT"); foldLine:SetPoint("TOPRIGHT"); foldLine:SetHeight(1)
-    local bw = math.floor((SIDEBAR_W - 1 - 18) / 2)
-    local collapseAll = W.Button(foldBar, bw, 18, "Collapse all")
-    collapseAll:SetPoint("LEFT", 6, -1)
-    collapseAll:SetScript("OnClick", function()
+    local function FoldLink(text, fn)
+        local b = CreateFrame("Button", nil, foldBar)
+        b:SetHeight(26)
+        b.label = W.Text(b, 11, W.GREY)
+        b.label:SetPoint("LEFT", 0, 0)
+        b.label:SetText(text)
+        b:SetWidth(math.ceil(b.label:GetStringWidth()) + 2)
+        b:SetScript("OnEnter", function(s) s.label:SetTextColor(T.desc[1], T.desc[2], T.desc[3]) end)
+        b:SetScript("OnLeave", function(s) s.label:SetTextColor(W.GREY[1], W.GREY[2], W.GREY[3]) end)
+        b:SetScript("OnClick", fn)
+        return b
+    end
+    local collapseAll = FoldLink("Collapse all", function()
         local fold = Folded()
         for _, e in ipairs(entries) do
             if e.head and not e.head.empty then fold[e.key] = true end
         end
         Layout()
         sideScroll:SetVerticalScroll(0) -- the list is short now: back to the top, or it stays scrolled past its end
+        PaintSideThumb()
     end)
-    local expandAll = W.Button(foldBar, bw, 18, "Expand all")
-    expandAll:SetPoint("LEFT", collapseAll, "RIGHT", 6, 0)
-    expandAll:SetScript("OnClick", function()
+    collapseAll:SetPoint("LEFT", 16, 0)
+    local expandAll = FoldLink("Expand all", function()
         wipe(Folded())
         Layout()
+        PaintSideThumb()
     end)
+    expandAll:SetPoint("LEFT", collapseAll, "RIGHT", 14, 0)
 
     -- content
     -- pages scroll (mouse wheel) when they're taller than the window, so adding modules never overflows it
     local scroll = CreateFrame("ScrollFrame", nil, f)
-    scroll:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", PAD - CARD_PAD, -PAD)
-    scroll:SetPoint("BOTTOMRIGHT", footer, "TOPRIGHT", -PAD, PAD)
+    scroll:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", PAD - CARD_PAD, -TITLE_H)
+    scroll:SetPoint("BOTTOMRIGHT", footer, "TOPRIGHT", -(PAD_R - CARD_PAD), 0)
     scroll:EnableMouseWheel(true)
     f.scroll = scroll
     f.sidebar, f.footer = sidebar, footer
+    f.title = W.Text(f, 20, T.desc) -- the page's name (set by SelectPage)
+    f.title:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", PAD, -15)
+    f.title:SetWidth(CONTENT_W)
+    f.title:SetWordWrap(false)
     local tabBar = CreateFrame("Frame", nil, f)
-    tabBar:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", PAD, -PAD + 4)
-    tabBar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD, -HEADER_H - PAD + 4)
-    tabBar:SetHeight(TAB_H)
+    tabBar:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", PAD, -TITLE_H + 6)
+    tabBar:SetSize(CONTENT_W, TAB_H)
     local tline = W.Texture(tabBar, "BORDER", T.line)
     tline:SetPoint("BOTTOMLEFT"); tline:SetPoint("BOTTOMRIGHT"); tline:SetHeight(1)
     tabBar.btns = {}
     tabBar:Hide()
     f.tabBar = tabBar
     f.content = CreateFrame("Frame", nil, scroll)
-    f.content:SetSize(CONTENT_W + CARD_PAD, VIEW_H)
+    f.content:SetSize(CONTENT_W + CARD_PAD * 2, VIEW_H)
     scroll:SetScrollChild(f.content)
 
-    local thumb = W.Texture(f, "ARTWORK", { T.brand[1], T.brand[2], T.brand[3], 0.5 })
+    local thumb = W.Texture(f, "ARTWORK", { 0.42, 0.45, 0.5 })
     thumb:Hide()
     local function UpdateThumb()
         local range = scroll:GetVerticalScrollRange()
@@ -1467,7 +1780,7 @@ local function CreateWindow()
         local y = (scroll:GetVerticalScroll() / range) * (viewH - thumbH)
         thumb:ClearAllPoints()
         thumb:SetSize(f.scrollGrab and (f.scrollGrab.hot and 5 or 3) or 3, thumbH)
-        thumb:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 6, -y)
+        thumb:SetPoint("TOPRIGHT", scroll, "TOPRIGHT", 14, -y)
         thumb:Show()
         if f.scrollGrab then f.scrollGrab:Show() end
     end
@@ -1476,7 +1789,7 @@ local function CreateWindow()
     local grab = CreateFrame("Frame", nil, f)
     grab:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 1, 0)
     grab:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 1, 0)
-    grab:SetWidth(PAD - 2)
+    grab:SetWidth(PAD_R - CARD_PAD - 2)
     grab:SetFrameLevel(scroll:GetFrameLevel() + 5)
     grab:EnableMouse(true)
     grab:Hide()
@@ -1532,17 +1845,38 @@ local function CreateWindow()
     scroll:SetScript("OnVerticalScroll", UpdateThumb)
     scroll:SetScript("OnScrollRangeChanged", UpdateThumb)
 
-    -- keep the memory numbers fresh while the window is open
+    -- the frame around a setting found by the search (drawn on its page, behind the row)
+    do
+        local m = { tex = {} }
+        for k = 1, 5 do
+            local t = f:CreateTexture(nil, "BACKGROUND", nil, k == 1 and -4 or -3)
+            local c = k == 1 and T.selected or T.tint
+            t:SetColorTexture(c[1], c[2], c[3], 1)
+            t.isCard = true
+            m.tex[k] = t
+            if k > 1 then W.TrackTint(t) end
+        end
+        function m:Hide() for _, t in ipairs(self.tex) do t:Hide() end end
+        function m:Place(page, top, bottom)
+            local bg, a, b, c, d = unpack(self.tex)
+            for _, t in ipairs(self.tex) do t:SetParent(page); t:ClearAllPoints(); t:Show() end
+            bg:SetPoint("TOPLEFT", page, "TOPLEFT", -7, -top)
+            bg:SetPoint("BOTTOMRIGHT", page, "TOPLEFT", CONTENT_W + 7, -bottom)
+            a:SetPoint("TOPLEFT", bg); a:SetPoint("TOPRIGHT", bg); a:SetHeight(1)
+            b:SetPoint("BOTTOMLEFT", bg); b:SetPoint("BOTTOMRIGHT", bg); b:SetHeight(1)
+            c:SetPoint("TOPLEFT", bg); c:SetPoint("BOTTOMLEFT", bg); c:SetWidth(1)
+            d:SetPoint("TOPRIGHT", bg); d:SetPoint("BOTTOMRIGHT", bg); d:SetWidth(1)
+        end
+        m:Hide()
+        f.mark = m
+    end
+
     f:SetScript("OnShow", function()
-        f.ticker = C_Timer.NewTicker(3, function()
-            local page = current and pageFrames[current]
-            if page and page.memNames then RefreshMemory(page) end
-        end)
         UpdateFooter()
+        local page = current and pageFrames[current]
+        if page then CUI.RelayoutSettingsPage(page) end
     end)
-    f:SetScript("OnHide", function()
-        if f.ticker then f.ticker:Cancel(); f.ticker = nil end
-    end)
+    f:SetScript("OnUpdate", WatchPage)
     tinsert(UISpecialFrames, "CysUIConfigFrame")
     CUI:ManageWindow(f, "center", 0) -- opens beside Blizzard's windows instead of on top of them
 

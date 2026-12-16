@@ -1775,6 +1775,8 @@ CUI:RegisterPage("Cooldown Manager", function(page)
     local editorTop = y
     local body = CreateFrame("Frame", nil, page) -- everything under the editor; slides down as the editor grows
     body:SetSize(width, 10)
+    body.cysSettingsPage, body.cysSubPage = true, true
+    page.cysBody = body -- (the settings window sets it out on its own, under the editor)
     local bodyH = 0
     local BOX, BGAP = 30, 4
     local PER = math.floor((width - 8 + BGAP) / (BOX + BGAP))

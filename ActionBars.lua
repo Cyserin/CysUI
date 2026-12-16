@@ -871,24 +871,19 @@ CUI:RegisterPage("Action Bars", function(page)
     end
 
     for i, key in ipairs(ORDER) do
-        local b = W.Button(page, 80, 22, DEFS[key].short)
-        b:SetPoint("TOPLEFT", ((i - 1) % 5) * 84, -32 - floor((i - 1) / 5) * 26)
+        local b = W.Button(page, 108, 22, DEFS[key].short)
+        b:SetPoint("TOPLEFT", ((i - 1) % 5) * 114, -32 - floor((i - 1) / 5) * 26)
         b:SetScript("OnClick", function() selected = key; Refresh() end)
         picks[key] = b
     end
 
-    local enabled = W.Button(page, 260, 22, "")
-    function enabled:Refresh()
-        self:SetLabel(Cfg().enabled and "This bar is ON  (click to turn off)" or "This bar is OFF  (click to turn on)")
-        self:SetPrimary(Cfg().enabled)
-    end
-    enabled:SetPoint("TOPLEFT", 4, -98)
-    enabled:SetScript("OnClick", function()
-        Cfg().enabled = not Cfg().enabled
+    local enabled = W.Checkbox(page, "Show this bar", function() return Cfg().enabled end, function(on)
+        Cfg().enabled = on and true or false
         if InCombatLockdown() then CUI:Print("In combat: the change will apply when it ends.") end
         AB:ApplyEnabled(selected)
         Refresh()
     end)
+    enabled:SetPoint("TOPLEFT", 4, -98)
     local fade = W.Checkbox(page, "Show only on mouseover", function() return Cfg().fade end,
         function(on) Cfg().fade = on; AB:SetupFade(selected) end)
     fade:SetPoint("TOPLEFT", 4, -124)

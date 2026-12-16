@@ -552,7 +552,7 @@ CUI:RegisterPage("Trinkets", function(page)
             :SetPoint("TOPLEFT", 4, y)
         y = y - 36
         spotBox = W.Dropdown(page, 320, CUI:AttachSpots(), function() local _, spot = CUI:GetAttach("trinkets"); return spot end,
-            function(v) CUI:SetAttach("trinkets", nil, v) end)
+            function(v) CUI:SetAttach("trinkets", nil, v) end, "Where it sits: ")
         spotBox:SetPoint("TOPLEFT", 4, y)
         y = y - 40
     end

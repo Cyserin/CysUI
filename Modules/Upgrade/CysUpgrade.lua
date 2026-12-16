@@ -2100,7 +2100,7 @@ local function BuildUpgradeSettingsPage(page)
         RefreshFLBStatus()
     end
     local guideBtn = W.Button(page, 76, 22, "Guide")
-    guideBtn:SetPoint("TOPLEFT", width - 76, -32)
+    guideBtn:SetPoint("TOPLEFT", width - 76, -6) -- in the title's line
     guideBtn:SetScript("OnClick", function()
         local popup = CreateUserGuidePopup(page)
         if popup:IsShown() then popup:Hide() else popup:Show() end

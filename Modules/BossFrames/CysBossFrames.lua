@@ -125,6 +125,7 @@ function BF.Dock()
         m.mover:SetPoint("CENTER", f, "CENTER", 0, 0)
         f.cysDocked = true
     else
+        if f.cysDocked then m.mover:ClearAllPoints() end -- it sat on the frame: two frames can't hang off each other
         f:SetPoint("CENTER", m.mover, "CENTER", 0, 0)
         if f.cysDocked then f.cysDocked = nil; CUI:ApplyLayout("cotank") end
     end

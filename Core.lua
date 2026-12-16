@@ -614,6 +614,11 @@ if CysChangelog then
                   "Flight Timer: a Land button on the card asks to land at the next stop. In a vehicle the same spot shows a small card with a Leave button.",
               },
               improved = {
+                  "Settings window: rebuilt in the new near-black look, larger and solid, so nothing shows through it. Every page has the same shape now: the name of a setting on the left, its switch, list or slider lined up on the right.",
+                  "Settings search: shows the setting it found under each page, jumps to it when you click and puts a frame around it.",
+                  "Settings: the Modules page is one short line per module (point at one for the full text), the Profile list moved to the bottom bar, and a small gold dot marks what is new.",
+                  "Settings: text fits in every font, the wide game font too.",
+                  "Nameplates settings: the threat colors of your role are shown as colors.",
                   "Leveling tools step aside at level 60: XP Bar, Kill Tracker, Dungeon Runs, Level-Up Spells, Spell Ranks, Talent Planner and Quest Starter no longer load on your level 60 characters, so their windows, Layout mode boxes and settings pages are gone there. Alts keep them. Want one back at 60? Turn it on under Modules > Leveling tools.",
                   "Vehicle Exit is part of the Flight Timer now: one card, one box in Layout mode. If you had Vehicle Exit switched off, the button stays off.",
                   "Bags: the Disenchant button no longer disenchants anything by itself. Left-click it and the items that can be disenchanted glow; left-click the ones you want gone, right-click one to keep it for good. Closing your bags or entering a fight turns the mode off, and a click right after items move in the bag is ignored.",
@@ -643,6 +648,7 @@ if CysChangelog then
                   "Settings: longer notes stay inside their card when you use a wide font.",
               },
               fixed = {
+                  "Unit Frames: switching off Dock target of target, or Sit beside the target frame for the co-tank, could stop with an error.",
                   "Weapon Swap: two sets that share a weapon (sword and sword, sword and shield) were mixed up. The key could put on the set you already had on, and the box marked both sets as worn. Both hands count now.",
                   "Weapon Swap: a press that the game ignored in a fight no longer puts the key out of step. It checks what you are wearing on every press, and it acts the moment the key goes down.",
               } },

@@ -632,30 +632,14 @@ CUI:RegisterPage("Loot", function(page)
 
     -- the loot window (the "Items" box you click to pick up loot)
     W.Header(page, "Loot window", width):SetPoint("TOPLEFT", 0, -4)
-    local intro = W.Text(page, 11, T.desc)
-    intro:SetPoint("TOPLEFT", 4, -32)
-    intro:SetWidth(width)
-    intro:SetText("Where the window with the items opens when you loot a mob or chest.")
     local skinsDB = function() return (CUI.Skins and CUI.Skins.DB) and CUI.Skins.DB() or {} end
-    local lootButtons = {}
-    local function PaintLoot()
-        local sdb = skinsDB()
-        for key, b in pairs(lootButtons) do b:SetPrimary((sdb.lootPos or "fixed") == key) end
-    end
-    local bx = 4
-    for _, def in ipairs({ { "default", "Blizzard's spot" }, { "cursor", "At the mouse" }, { "fixed", "Fixed spot (move it)" } }) do
-        local b = W.Button(page, 150, 24, def[2])
-        b:SetPoint("TOPLEFT", bx, -54)
-        b:SetScript("OnClick", function()
-            skinsDB().lootPos = def[1]
-            PaintLoot()
+    W.Dropdown(page, 240, { { "default", "Blizzard's spot" }, { "cursor", "At the mouse" }, { "fixed", "Fixed spot (move it)" } },
+        function() return skinsDB().lootPos or "fixed" end,
+        function(v)
+            skinsDB().lootPos = v
             if CUI.Skins and CUI.Skins.ApplyLootCursorSetting then CUI.Skins.ApplyLootCursorSetting() end
-            if def[1] == "fixed" then CUI:Print("Loot window: fixed spot. Move it in /cui layout (Loot Window).") end
-        end)
-        lootButtons[def[1]] = b
-        bx = bx + 158
-    end
-    PaintLoot()
+            if v == "fixed" then CUI:Print("Loot window: fixed spot. Move it in /cui layout (Loot Window).") end
+        end, "Opens at: "):SetPoint("TOPLEFT", 4, -40)
 
     -- group loot (Need / Greed / Pass roll boxes)
     W.Header(page, "Group loot boxes", width):SetPoint("TOPLEFT", 0, -130)

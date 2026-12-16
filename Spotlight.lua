@@ -18,7 +18,7 @@ local SPOTLIGHT = {
     items = {
         { title = "A cleaner look", page = "Skins",
           icon = "Interface\\Icons\\INV_Misc_Gem_Sapphire_02",
-          text = "Near-black panels with thin dark edges everywhere, chat tabs in one strip, and the zone name inside the minimap. Your Border color marks what is selected or switched on.",
+          text = "Near-black panels with thin dark edges everywhere, chat tabs in one strip, and the zone name inside the minimap. The settings window is rebuilt to match: every setting on one line, and search shows the setting it found. Your Border color marks what is selected or switched on.",
           where = "Interface: Skins, Window style. Warm brings the brown look back."},
         { title = "Weapon Swap, easier to read", page = "Weapon Swap", module = "weaponswap",
           icon = "Interface\\Icons\\INV_Sword_27",
@@ -72,43 +72,41 @@ function CUI:MarkPageSeen(title) if newPages[title] then SeenDB().pages[title] =
 -- The "New" page
 --------------------------------------------------------------------------------
 CUI:RegisterPage("New", function(page)
-    local width = 480
+    local width = W.SETTINGS_W
     W.Header(page, "New in Cys's UI " .. SPOTLIGHT.version, width):SetPoint("TOPLEFT", 0, -4)
     local intro = W.Text(page, 11, T.desc)
     intro:SetPoint("TOPLEFT", 4, -32)
     intro:SetWidth(width - 8)
-    intro:SetText("What this update adds and where to find it. Everything has its own switch; the full list of changes is under General > View changelog.")
+    intro:SetText("What this update adds and where to find it. Everything has its own switch; the full list of changes is under Home > View changelog.")
     local y = -32 - intro:GetStringHeight() - 14
 
     for _, it in ipairs(SPOTLIGHT.items) do
         local card = CreateFrame("Frame", nil, page)
         card:SetPoint("TOPLEFT", 0, y)
         card:SetWidth(width)
-        W.Texture(card, "BACKGROUND", T.card):SetAllPoints()
-        W.Border(card, 1, T.line, "BORDER")
-        local stripe = W.Texture(card, "ARTWORK", T.tint)
-        stripe:SetPoint("TOPLEFT", 1, -1); stripe:SetPoint("BOTTOMLEFT", 1, 1); stripe:SetWidth(2)
+        local line = W.Texture(card, "ARTWORK", T.line)
+        line:SetPoint("BOTTOMLEFT"); line:SetPoint("BOTTOMRIGHT"); line:SetHeight(1)
 
         local icon = card:CreateTexture(nil, "ARTWORK")
         icon:SetSize(32, 32)
-        icon:SetPoint("TOPLEFT", 12, -10)
+        icon:SetPoint("TOPLEFT", 0, -10)
         icon:SetTexture(it.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
         if (it.icon or ""):find("Icons\\") then icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
 
         local title = W.Text(card, 13, T.accent)
-        title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10, 0)
+        title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 12, 1)
         title:SetText(it.title)
-        local text = W.Text(card, 11, T.desc)
-        text:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -5)
-        text:SetWidth(width - 70)
+        local text = W.Text(card, 12, T.text)
+        text:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+        text:SetWidth(width - 44 - 130)
         text:SetSpacing(2)
         text:SetText(it.text)
-        local where = W.Text(card, 10, T.dim)
-        where:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 0, -5)
-        where:SetWidth(width - 70)
+        local where = W.Text(card, 11, W.GREY)
+        where:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 0, -4)
+        where:SetWidth(width - 44 - 130)
         where:SetText(it.where or "")
 
-        local btn = W.Button(card, 130, 22, "Open settings", true)
+        local btn = W.Button(card, 110, 24, "Open settings")
         local function Paint()
             if it.module and not CUI:IsModuleEnabled(it.module) then
                 btn:SetLabel(btn.turned and "On after /reload" or "Turn it on")
@@ -127,10 +125,12 @@ CUI:RegisterPage("New", function(page)
         end)
         Paint()
 
-        local h = 10 + 18 + text:GetStringHeight() + 5 + where:GetStringHeight() + 8 + 22 + 10
-        card:SetHeight(math.max(h, 70))
-        btn:SetPoint("BOTTOMRIGHT", -10, 10)
-        y = y - card:GetHeight() - 10
+        btn:SetPoint("TOPRIGHT", 0, -11)
+        function card:Reflow() -- (the settings window runs this once the text is on screen)
+            self:SetHeight(math.max(10 + title:GetStringHeight() + 4 + text:GetStringHeight() + 4 + where:GetStringHeight() + 11, 54))
+        end
+        card:Reflow()
+        y = y - card:GetHeight() - 4
     end
     page.contentHeight = -y + 20
 end)
@@ -172,7 +172,7 @@ local function ShowPopup()
         end
         local more = W.Text(f, 10, T.dim, "CENTER")
         more:SetPoint("TOP", 0, y - 4)
-        more:SetText("and more: see the New page in /cui")
+        more:SetText("and more: see What's new in /cui")
         y = y - 24
         local show = W.Button(f, 120, 24, "Show me", true)
         show:SetPoint("TOPRIGHT", f, "TOP", -6, y - 6)

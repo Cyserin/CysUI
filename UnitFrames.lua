@@ -1343,6 +1343,7 @@ function UF.DockToT()
         f.cysDocked = true
     elseif f.cysDocked then
         f.cysDocked = nil
+        m.mover:ClearAllPoints() -- it sat on the frame: two frames can't hang off each other
         f:ClearAllPoints()
         f:SetPoint("CENTER", m.mover, "CENTER", 0, 0)
         CUI:ApplyLayout("targettarget")

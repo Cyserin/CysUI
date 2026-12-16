@@ -581,10 +581,10 @@ CUI:RegisterPage("Minimap", function(page)
 
     W.Header(page, "Minimap", width):SetPoint("TOPLEFT", 0, -4)
 
-    -- a small picture of the map on the right that follows the switches
+    -- a small picture of the map, beside the notes, that follows the switches
     local pv = CreateFrame("Frame", nil, page)
     pv:SetSize(140, 182)
-    pv:SetPoint("TOPRIGHT", page, "TOPLEFT", width - 6, -32)
+    pv:SetPoint("TOPLEFT", 0, -146)
     pv.zone = CreateFrame("Frame", nil, pv)
     pv.zone:SetSize(140, 16)
     pv.zone:SetPoint("TOP", 0, 0)
@@ -650,11 +650,11 @@ CUI:RegisterPage("Minimap", function(page)
     Check("Zoom with the mouse wheel", "wheelZoom", -86)
     Check("Blizzard's clock under the map", "clock", -112)
 
-    W.Notes(page, 4, -150, 300, "", {
+    W.Notes(page, 160, -165, 300, "", {
         { "Right-click", "the map for tracking (herbs, minerals, beasts)." },
         { "Status icons", "(mail, tracking, the queue eye, battlegrounds) sit in the map's corners." },
         { "Looks wrong?", "untick Minimap under Modules and reload for the round Blizzard map." },
     })
-    page.contentHeight = 230
+    page.contentHeight = 340
     pv:Refresh()
 end, function(page) if page.preview then page.preview:Refresh() end end)

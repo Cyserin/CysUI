@@ -73,12 +73,14 @@ Gold-and-dark look for the Blizzard windows: Esc menu, character, reputation, sk
 
 ## Profiles (`/cui` -> Profiles)
 
-- **Profiles**: whole setups (settings, frame positions, module switches) saved by name, for example General and Healer. Pick one from the Profile dropdown at the top of the settings window or on the Profiles page; it loads when you press Reload UI. New, Copy, Rename, Delete, Export one profile as a text line and Import it as a new profile.
+- **Profiles**: whole setups (settings, frame positions, module switches) saved by name, for example General and Healer. Pick one from the Profile dropdown at the bottom of the settings window or on the Profiles page; it loads when you press Reload UI. New, Copy, Rename, Delete, Export one profile as a text line and Import it as a new profile.
 - **Swap by spec**: tie a profile to your Primary and Secondary spec; changing spec asks whether to load it. Character lists, run history, recruiter lists, Upgrade weights, talent plans and bug reports are shared by every profile.
 
 ## Settings window
 
-- Sections sit on cards with gold headings; switch labels show the details in a softer color and a reload tag where a reload is needed. **Home** shows memory (per-addon list on mouseover), modules, profile and version tiles, then a Tools grid. Text uses the Barlow font.
+- One shape for every page: the name of a setting on the left, its switch, list or slider lined up on the right, details in a softer color and a reload tag where a reload is needed. **Home** shows memory (per-addon list on mouseover), modules, profile and version, then a Tools grid. Fits the Barlow font and the wider game font.
+- **Search** lists every page with a match and the setting it found; click one to jump to it.
+- **Modules**: one line per module with its switch; point at one for the full description.
 - **Minimap & Bars**: Minimap (map and Minimap Button settings with a live preview) and Data Panels (Info Bar and Micro Menu, Text size, left panel follows the chat's width).
 - **Layout mode Attach to**: pin a HUD piece to another one (player or target frame, resource bar, a cooldown bar). **Bottom data panels** (Info Bar page): readouts on two thin panels under the chat and meter, the micro menu behind a Menu button, a slim XP bar on the action bars.
 
@@ -89,7 +91,7 @@ Gold-and-dark look for the Blizzard windows: Esc menu, character, reputation, sk
 
 ## More
 - **Forever target and nameplate auras in combat**, drawn by the game into Cys's UI icons; **icon size settings** for target buffs/debuffs and nameplate debuffs.
-- **Window stacking**: the settings, Friends and Heal Advisor windows open side by side with Blizzard's windows and push or close each other like Blizzard's own (switch under General).
+- **Window stacking**: the settings, Friends and Heal Advisor windows open side by side with Blizzard's windows and push or close each other like Blizzard's own (switch under Home).
 - **Forever debuffs in combat**: target frame buffs and debuffs and your debuffs on nameplates keep working while the game locks aura details.
 - **Forever map and quest log** fully skinned; **weapon imbue timer** on the Totem Bar; **Rockbiter counts as tank** for nameplate threat colors.
 - **Upgrade leveling profiles (Forever only)** for every spec, shown only for your class, that switch by level; **Follow my talents** picks the set for your main talent tree. **Expertise** and **Armor Penetration** stats added.
@@ -98,7 +100,7 @@ Gold-and-dark look for the Blizzard windows: Esc menu, character, reputation, sk
 - **Kill Tracker** and **dropped totems** work in combat on Forever; skin errors link to **GitHub issues** with a click-to-copy box; settings search forgives longer words.
 - **Character sheet** (WoW Forever): a clean near-black character window with word tabs under it, the average item level big above the stats, stat numbers in the color of their group, item level and enchant next to every slot. The older look is one switch away (Skins > Character: clean sheet look).
 - **Forever skins**: the new character window and Blizzard's built-in damage meter, plus Forever's right-click menus.
-- **Settings search** in the `/cui` top bar, and a **Cys's UI page under Options > AddOns**.
+- A **Cys's UI page under Options > AddOns**.
 - **Heal prediction** on Forever uses real incoming heals from every healer.
 - **Totem Bar**: macros option on its settings page; missing macros come back by themselves.
 - **Consumables**: self-updating Food, Drink, HP Potion, MP Potion, Bandage and Healthstone macros (conjured first), plus a Consumable Bar (flask, elixirs, Well Fed food, weapon stones / oils, potions, healthstones, explosives: best item you carry, gold edge when the buff is missing, right-click to choose), a per-character restock list bought at vendors, the best food and water for your level kept at so many stacks, and a gold floor.
