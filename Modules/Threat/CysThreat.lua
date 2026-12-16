@@ -1,17 +1,15 @@
 --------------------------------------------------------------------------------
--- Cys's UI - group threat list, pull warning and target threat %
+-- Cys's UI - group threat list and target threat %
 -- (The old threat bar is gone: the nameplates already show the same thing.)
 --
 -- Group threat list: everyone in your group (or raid) on your target's threat list, highest first, in class
 --   colors. Your own line is always shown. Only while you are in a group and fighting.
--- Pull warning: a note in the Alerts box (or big red text) and a sound when your threat passes a set percent of
---   what it takes to pull your target off the tank. Skipped for tanks unless you want it.
+-- (The pull warning and the tank warnings are in Modules\Alerts\CysAlerts.lua, in the one Warnings spot.)
 -- Target threat: your threat percent beside the target frame while you are in a group.
 --
 -- WoW Forever: the game hides ("secret") threat numbers on bosses during an encounter. A secret number can
 -- still fill a bar and show as text, so the list keeps working there, but it can't be sorted (it stays in
--- group order, tanks first). The pull warning then uses the game's own threat step instead ("you have more
--- threat than the tank"), which stays readable for you on your own target.
+-- group order, tanks first).
 -- Settings: /cui -> Threat. Move the pieces in /cui layout.
 --------------------------------------------------------------------------------
 local CUI = CysUI
@@ -26,11 +24,6 @@ local DEFAULTS = {
     listSolo = false,   -- ... also when not in a group
     listRows = 5,
     listPets = false,   -- pets on the list
-    warn = true,        -- pull warning
-    warnPct = 90,
-    warnSound = true,
-    warnTank = false,   -- warn tanks too
-    warnStyle = "alerts", -- alerts (the Alerts box, when that module is on) / big
     targetPct = true,   -- my threat percent beside the target frame
 }
 
@@ -86,76 +79,6 @@ local function Read()
     -- last resort: is the target looking at me
     local tt = Flag(UnitExists("targettarget")) and Flag(UnitIsUnit("targettarget", "player"))
     return nil, tt and 3 or 0, tt and true or false
-end
-
---------------------------------------------------------------------------------
--- Pull warning
---------------------------------------------------------------------------------
-local warnFrame, warnText
-local warnEnds = 0
-local armed, lastMob = true, nil
-
-local function BuildWarn()
-    if warnFrame then return end
-    warnFrame = CreateFrame("Frame", "CysThreatWarnFrame", UIParent)
-    warnFrame:SetSize(320, 34)
-    warnFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 150)
-    warnFrame:SetFrameStrata("HIGH")
-    warnText = warnFrame:CreateFontString(nil, "OVERLAY")
-    warnText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(22), "OUTLINE")
-    warnText:SetPoint("CENTER")
-    warnText:SetTextColor(1, 0.3, 0.2)
-    warnFrame:Hide()
-    warnFrame:SetScript("OnUpdate", function(self)
-        local left = warnEnds - GetTime()
-        if left <= 0 then self:Hide() return end
-        self:SetAlpha(left < 0.6 and left / 0.6 or 1)
-    end)
-    CUI:RegisterMovable(warnFrame, "pullwarn", "Pull Warning", { point = "CENTER", x = 0, y = 150 })
-end
-
-local function ShowWarn(pct)
-    local db = DB()
-    if db.warnStyle == "alerts" and CUI.Alert then
-        local msg = pct and string.format("Pull warning - %d%% threat", floor(pct + 0.5)) or "Pull warning - more threat than the tank"
-        CUI.Alert(msg, "Interface\\Icons\\Ability_Rogue_Feint", 1, 0.3, 0.2, db.warnSound)
-        return
-    end
-    BuildWarn()
-    if pct then
-        warnText:SetFormattedText("Pull warning - %d%% threat", floor(pct + 0.5))
-    else
-        warnText:SetText("Pull warning - more threat than the tank")
-    end
-    warnEnds = GetTime() + 2.5
-    warnFrame:SetAlpha(1)
-    warnFrame:Show()
-    if DB().warnSound and PlaySound then
-        pcall(PlaySound, SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959)
-    end
-end
-
--- pct / status / tanking: what Read() gave for me on my target
-local function CheckWarn(pct, status, tanking)
-    local db = DB()
-    if not db.warn or not IsInGroup() or status == nil then return end
-    if not db.warnTank and IsTank() then return end
-    local mob = Plain(UnitGUID("target"))
-    if mob ~= lastMob then lastMob, armed = mob, true end
-    local over
-    if pct then
-        over = pct >= db.warnPct
-        if pct < db.warnPct - 15 then armed = true end
-    else
-        -- no number: step 1 = more threat than the tank but not pulled yet
-        over = status == 1
-        if status == 0 then armed = true end
-    end
-    if tanking then armed = false return end -- it's on me already
-    if over and armed then
-        armed = false
-        ShowWarn(pct)
-    end
 end
 
 --------------------------------------------------------------------------------
@@ -394,7 +317,6 @@ local function Update()
     local pct, status, tanking = Read()
     UpdateTargetPct(pct, status, tanking)
     UpdateList()
-    if not sample then CheckWarn(pct, status, tanking) end
 end
 Update = CysUICompat.Guard("Threat", Update) -- WoW Forever: a locked value skips one update instead of erroring
 
@@ -403,7 +325,6 @@ local function Build()
     if built then return end
     built = true
     BuildList()
-    BuildWarn()
 end
 
 local ev
@@ -430,7 +351,6 @@ local function Example()
         i = i + 1
         local s = steps[i]
         if s then sample = { pct = s[1], status = s[2] } else sample = nil; listSample = nil; tick:Cancel() end
-        if i == 3 and DB().warn then ShowWarn(92) end
         Update()
     end, #steps + 1)
 end
@@ -440,7 +360,7 @@ CUI:RegisterModule({
     name = "Threat",
     defaultOff = true, -- the nameplates already color by threat; tick it on if you want these too
     addon = "CysUI",
-    desc = "A group threat list, a pull warning and your threat % beside the target frame. Move them in /cui layout.",
+    desc = "A group threat list and your threat % beside the target frame. Move them in /cui layout. The pull warning is under Warnings.",
     onEnable = Enable,
     open = function() CUI:OpenConfig("Threat") end,
 })
@@ -451,7 +371,7 @@ CUI:RegisterPage("Threat", function(page)
     W.Header(page, "Threat", width):SetPoint("TOPLEFT", 0, -4)
     local intro = W.Text(page, 12, T.text)
     intro:SetPoint("TOPLEFT", 4, -34); intro:SetWidth(width - 8); intro:SetJustifyV("TOP"); intro:SetSpacing(3)
-    intro:SetText("The whole group's threat, a warning before you pull and your threat % beside the target frame. Move them with /cui layout.")
+    intro:SetText("The whole group's threat and your threat % beside the target frame. Move them with /cui layout. The pull warning is on the Warnings page.")
 
     local y = -76
     local dd = W.Dropdown(page, 220, { { "auto", "Colors for: Automatic" }, { "tank", "Colors for: Tank" }, { "dps", "Colors for: Damage dealer" } },
@@ -477,17 +397,6 @@ CUI:RegisterPage("Threat", function(page)
         :SetPoint("TOPLEFT", 4, y)
     y = y - 34
 
-    Sub("Pull warning")
-    Check("Warn me before I pull my target off the tank", "warn")
-    Check("Play a sound with the warning", "warnSound")
-    Check("Warn me while I am the tank too", "warnTank")
-    W.Dropdown(page, 260, { { "alerts", "Show it in: the Alerts box" }, { "big", "Show it in: big red text" } },
-        function() return db.warnStyle end, function(v) db.warnStyle = v end):SetPoint("TOPLEFT", 4, y)
-    y = y - 36
-    W.Stepper(page, "Warn at", function() return db.warnPct end, function(v) db.warnPct = v end, 50, 100, 5, "%")
-        :SetPoint("TOPLEFT", 4, y)
-    y = y - 40
-
     local test = W.Button(page, 150, 22, "Show an example", true)
     test:SetPoint("TOPLEFT", 4, y)
     test:SetScript("OnClick", Example)
@@ -495,8 +404,7 @@ CUI:RegisterPage("Threat", function(page)
         "Automatic uses your group role while you are in a group. Solo (or with no role set) it counts you as a tank with most talent points in Protection (Warrior, Paladin), in Bear Form, or with Rockbiter Weapon on (Shaman), the same as the nameplates.",
         "The percent is how close you are to pulling: 100% means the mob comes for you (the tank shows 100%). Melee pull at 110% of the tank's threat, ranged at 130%; the game works that out for you.",
         "The group list shows only in a group while someone has threat on your target. Your own line is always on it, marked in gold.",
-        "The pull warning uses the Alerts box when the Alerts module is on; otherwise it shows as big red text you can move in /cui layout.",
         "The percent beside the target frame is white when safe, then yellow, orange and red as you get close to pulling. For tanks it is green while you hold the mob.",
-        "WoW Forever hides threat numbers on bosses during a fight. The list still shows everyone's bar but in group order (tanks first), and the pull warning fires when the game says you have more threat than the tank.",
+        "WoW Forever hides threat numbers on bosses during a fight. The list still shows everyone's bar but in group order (tanks first).",
     })
 end)

@@ -19,6 +19,7 @@ CUI.BigLook = BL
 
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 local WHITE, SOFT = { 0.95, 0.95, 0.95 }, { 0.79, 0.81, 0.84 }
+local FIGHT = { 0.90, 0.20, 0.16 }
 local GREEN, BLUE = { 0.25, 0.72, 0.42 }, { 0.18, 0.48, 1 }
 BL.GREEN, BL.BLUE = GREEN, BLUE
 
@@ -70,6 +71,14 @@ function BL.Dress(f, kind)
         f.state:SetTexture("Interface\\CharacterFrame\\UI-StateIcon")
         f.state:SetSize(16, 16)
         f.state:Hide()
+        for _, t in ipairs(f.targetRing) do t:SetColorTexture(FIGHT[1], FIGHT[2], FIGHT[3], 1) end -- red while you fight
+        local ev = CreateFrame("Frame") -- its own events, so the edge comes and goes the moment the fight does
+        for _, e in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do pcall(ev.RegisterEvent, ev, e) end
+        ev:SetScript("OnEvent", function(_, e)
+            local on
+            if e == "PLAYER_REGEN_DISABLED" then on = true elseif e == "PLAYER_REGEN_ENABLED" then on = false end
+            BL.CombatEdge(on)
+        end)
         for _, e in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_UPDATE_RESTING" }) do pcall(f.RegisterEvent, f, e) end
     end
     f:HookScript("OnSizeChanged", function(self) BL.Layout(self) end)
@@ -219,6 +228,16 @@ function BL.Strip(f, r, g, b)
         f.strip:SetShown(on)
         BL.PlaceName(f)
     end
+end
+
+-- a red edge around your own frame for as long as you are in combat (Unit Frames page)
+function BL.CombatEdge(on)
+    local UF = CUI.UnitFrames
+    local f = UF and UF.frames and UF.frames.player
+    if not (f and f.cysBig and f.targetRing) then return end
+    if on == nil then on = InCombatLockdown() or Flag(UnitAffectingCombat and UnitAffectingCombat("player")) end
+    on = on and DB().combatEdge ~= false or false
+    for _, ring in ipairs({ f.targetRim, f.targetRing }) do for _, t in ipairs(ring) do t:SetShown(on) end end
 end
 
 -- swords while you fight, the moon while you rest: right after your name, so the name never moves

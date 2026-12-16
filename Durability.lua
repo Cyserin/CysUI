@@ -1,15 +1,13 @@
 --------------------------------------------------------------------------------
 -- Cys's UI - Durability
 --
--- Replaces Blizzard's little armor figure (the yellow / red man that pops up and gets in the way)
--- with a small Cys box that only shows when gear needs attention:
---   "Repair soon: Chest 18%"      (any piece at or under your warning level)
---   "Broken: Chest, Legs"         (red, when a piece is at 0 and gives no stats)
--- Move it with layout mode. Settings: /cui -> Durability.
+-- Replaces Blizzard's little armor figure (the yellow / red man that pops up and gets in the way) with a line in
+-- the Warnings spot, only when gear needs attention:
+--   "Repair soon: Chest  18%"   (the worst piece at or under your warning level; not during a fight)
+--   "Main hand broken"          (big for a moment when it happens, then a small line until it is repaired)
+-- In a dungeon or raid the Missing list says it between pulls. Settings: /cui -> Warnings.
 --------------------------------------------------------------------------------
 local CUI = CysUI
-local W = CUI.W
-local T = W.T
 
 local DEFAULTS = { warnAt = 20, hideBlizzard = true }
 
@@ -27,7 +25,7 @@ local SLOT_NAMES = {
 }
 local SLOTS = { 1, 3, 5, 6, 7, 8, 9, 10, 16, 17, 18 }
 
-local box, text
+local started = false
 local hidden = CreateFrame("Frame")
 hidden:Hide()
 
@@ -40,95 +38,84 @@ local function HideBlizzard()
     f:Hide()
 end
 
-local function Update()
-    if not box then return end
-    local db = DB()
-    local broken, low = {}, {}
-    local lowestPct
+-- the worst piece at or under the warning level: { slot, name, pct, all = { "Chest 18%", ... } }, or nil
+local function Worst()
+    local at, worst, all = DB().warnAt, nil, {}
     for _, slot in ipairs(SLOTS) do
         local cur, maxDur = GetInventoryItemDurability(slot)
         if cur and maxDur and maxDur > 0 then
-            local pct = math.floor(cur / maxDur * 100 + 0.5)
-            if cur == 0 then
-                broken[#broken + 1] = SLOT_NAMES[slot]
-            elseif pct <= db.warnAt then
-                low[#low + 1] = { name = SLOT_NAMES[slot], pct = pct }
-                if not lowestPct or pct < lowestPct then lowestPct = pct end
+            local pct = cur == 0 and 0 or math.max(1, math.floor(cur / maxDur * 100 + 0.5))
+            if pct <= at then
+                all[#all + 1] = { name = SLOT_NAMES[slot], pct = pct }
+                if not worst or pct < worst.pct then worst = { slot = slot, name = SLOT_NAMES[slot], pct = pct } end
             end
         end
     end
-    if #broken > 0 then
-        text:SetText("|cFFFF4040Broken:|r " .. table.concat(broken, ", ") .. "  |cFF999999(repair to get the stats back)|r")
-    elseif #low > 0 then
-        table.sort(low, function(a, b) return a.pct < b.pct end)
-        local parts = {}
-        for i = 1, math.min(3, #low) do parts[i] = low[i].name .. " " .. low[i].pct .. "%" end
-        if #low > 3 then parts[#parts + 1] = "+" .. (#low - 3) .. " more" end
-        text:SetText("|cFFFF9F43Repair soon:|r " .. table.concat(parts, ", "))
-    else
-        box:SetShown(CUI.layoutMode and true or false)
-        text:SetText("Durability warning")
-        return
+    if not worst then return nil end
+    table.sort(all, function(a, b) if a.pct ~= b.pct then return a.pct < b.pct end return a.name < b.name end)
+    worst.all, worst.broken = {}, 0
+    for i, a in ipairs(all) do
+        worst.all[i] = a.pct == 0 and (a.name .. " broken") or (a.name .. " " .. a.pct .. "%")
+        if a.pct == 0 then worst.broken = worst.broken + 1 end
     end
-    box:SetWidth(math.max(160, text:GetStringWidth() + 24))
-    box:Show()
+    return worst
+end
+
+local fighting, lastBroken, brokeAt = false, nil, -99
+local function Update()
+    if not started then return end
+    HideBlizzard()
+    local g = Worst()
+    local broken = g and g.broken or 0
+    if not g or CUI.WarnShow("gear") == "off" then
+        CUI.Unwarn("gear")
+    elseif g.pct == 0 then
+        local icon = GetInventoryItemTexture("player", g.slot) or "Interface\\Icons\\Trade_BlackSmithing"
+        if lastBroken and broken > lastBroken then
+            brokeAt = GetTime()
+            CUI.Warn("broke", { size = "big", kind = "gear", color = "orange", icon = icon, hold = 5,
+                text = g.name .. " broken", sub = "Repair to get its stats back" })
+        end
+        if CUI.MissingShows and CUI.MissingShows("gear") then CUI.Unwarn("gear")
+        elseif GetTime() - brokeAt < 5 then -- the big one is up: the small line takes over after it
+            CUI.Unwarn("gear")
+            C_Timer.After(brokeAt + 5.1 - GetTime(), function() CUI.Durability.Update() end)
+        else
+            CUI.Warn("gear", { kind = "gear", color = "yellow", icon = icon, sig = "b" .. g.name .. broken,
+                text = broken > 1 and "Broken: " .. g.name .. " and " .. (broken - 1) .. " more" or "Broken: " .. g.name })
+        end
+    elseif fighting or (CUI.MissingShows and CUI.MissingShows("gear")) then
+        CUI.Unwarn("gear")
+    else
+        CUI.Warn("gear", { kind = "gear", color = "yellow", sig = g.name .. g.pct, right = "%d%%", ra = g.pct,
+            icon = GetInventoryItemTexture("player", g.slot) or "Interface\\Icons\\Trade_BlackSmithing", text = "Repair soon: " .. g.name })
+    end
+    lastBroken = broken
 end
 
 local function Enable()
-    if box then return end
+    if started then return end
+    started = true
     DB()
-    box = CreateFrame("Frame", "CysUIDurability", UIParent)
-    box:SetSize(220, 24)
-    box:SetFrameStrata("MEDIUM")
-    W.Texture(box, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.9 }):SetAllPoints()
-    W.Border(box, 1, T.border, "BORDER")
-    text = W.Text(box, 12, T.text, "CENTER")
-    text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "OUTLINE")
-    text:SetPoint("CENTER", 0, 0)
-    box:Hide()
-    CUI:RegisterMovable(box, "durability", "Durability warning", { point = "TOP", x = 0, y = -170 })
-
     local ev = CreateFrame("Frame")
-    for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "UPDATE_INVENTORY_DURABILITY", "PLAYER_EQUIPMENT_CHANGED" }) do
+    for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "UPDATE_INVENTORY_DURABILITY", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_REGEN_DISABLED",
+                         "PLAYER_REGEN_ENABLED" }) do
         pcall(ev.RegisterEvent, ev, e)
     end
-    ev:SetScript("OnEvent", function() HideBlizzard(); Update() end)
-    HideBlizzard()
+    ev:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_REGEN_DISABLED" then fighting = true elseif event == "PLAYER_REGEN_ENABLED" then fighting = false end
+        Update()
+    end)
     Update()
 end
 
-CUI.Durability = { Update = function() Update() end }
+CUI.Durability = { Update = Update, DB = DB, Worst = function() return started and Worst() or nil end }
 
 CUI:RegisterModule({
     key = "durability",
     name = "Durability",
     addon = "CysUI",
-    desc = "Replaces Blizzard's armor figure with a small box that only shows when gear needs repairing or is broken. Move it in layout mode.",
+    desc = "Replaces Blizzard's armor figure with a line in the Warnings spot that only shows when gear needs repairing or is broken.",
     onEnable = Enable,
-    open = function() CUI:OpenConfig("Durability") end,
+    open = function() CUI:OpenConfig("Warnings") end,
 })
-
-CUI:RegisterPage("Durability", function(page)
-    local db = DB()
-    local width = 480
-    W.Header(page, "Durability", width):SetPoint("TOPLEFT", 0, -4)
-    local intro = W.Text(page, 12, T.text)
-    intro:SetPoint("TOPLEFT", 4, -34); intro:SetWidth(width - 8); intro:SetJustifyV("TOP"); intro:SetSpacing(3)
-    intro:SetText("A small box that only shows when a piece of gear needs repairing (orange) or is broken (red). It moves in layout mode.")
-
-    local wl = W.Text(page, 12, T.accent)
-    wl:SetPoint("TOPLEFT", 4, -84)
-    wl:SetText("Warn when a piece is at or under")
-    local dd = W.Dropdown(page, 160, { { 10, "10%" }, { 20, "20%" }, { 30, "30%" }, { 50, "50%" } },
-        function() return db.warnAt end, function(v) db.warnAt = v; Update() end)
-    dd:SetPoint("TOPLEFT", 4, -104)
-
-    local cb = W.Checkbox(page, "Hide Blizzard's armor figure (back on needs a /reload)",
-        function() return db.hideBlizzard end, function(on) db.hideBlizzard = on; HideBlizzard() end)
-    cb:SetPoint("TOPLEFT", 4, -144)
-
-    W.Notes(page, 4, -184, width, "", {
-        { "Broken", "gear (0 durability) gives none of its stats or armor until it is repaired." },
-        "The info bar's Durability shows your average all the time; this box is the warning.",
-    })
-end)

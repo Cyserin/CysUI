@@ -414,6 +414,7 @@ end
 --------------------------------------------------------------------------------
 -- Picking the item for each button
 --------------------------------------------------------------------------------
+local bar
 local ROLE = { WARRIOR = "phys", ROGUE = "phys", HUNTER = "phys", MAGE = "caster", PRIEST = "caster", WARLOCK = "caster" }
 local SHARP = { [0] = true, [1] = true, [6] = true, [7] = true, [8] = true, [15] = true }
 local BLUNT = { [4] = true, [5] = true, [10] = true, [13] = true }
@@ -496,9 +497,35 @@ local function Pick(cat, role)
 end
 
 --------------------------------------------------------------------------------
+-- For the Missing list and the "last potion" warning (both work with the bar switched off)
+--------------------------------------------------------------------------------
+-- what kind of potion is this? "hpot" / "mpot" / another category key / false
+function CB.KindOf(id, name)
+    local key = classified[id]
+    if key == nil and name then
+        local ok, k = pcall(Classify, id, name)
+        if ok and k ~= nil then classified[id] = k; key = k end
+    end
+    return key
+end
+-- is this category's buff off? Returns true / false, its icon, and whether you carry something for it
+function CB.Missing(key)
+    Cats()
+    local cat = CAT_BY_KEY[key]
+    if not cat or InCombatLockdown() then return false end
+    ReadAuras()
+    if (CategoryUp(cat)) then return false end
+    if not bar then ScanBags(); AutoSort(); Learn() end -- the bar does this itself when it is on
+    for _, it in ipairs(cat.list) do
+        local c = Fits(it, cat)
+        if c then return true, (ItemIcon and ItemIcon(c.id)) or cat.icon, true end
+    end
+    return true, cat.icon, false
+end
+
+--------------------------------------------------------------------------------
 -- Buttons
 --------------------------------------------------------------------------------
-local bar
 local buttons = {}   -- [category key] = button
 local shown = {}     -- buttons on the bar now, in order
 local pending = false

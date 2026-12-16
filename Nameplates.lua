@@ -1097,12 +1097,21 @@ end
 
 -- Friendly NPC plates: "game" leaves the game's setting alone; "off" / "on" keep it that way, because other
 -- addons (and some game changes) can flip it. Only written out of combat; checked again after zoning.
+-- Name only also switches off the game's "full plate on whatever you could interact with": with that on, every NPC
+-- you walk up to grows a plate with a health bar, even with friendly NPC plates off.
+local INTERACT_CVAR = "SoftTargetNameplateInteract"
 local NPC_CVARS = { "nameplateShowFriendlyNPCs", "nameplateShowFriendlyNpcs" }
 function NP.ApplyFriendlyNPC()
     local want = DB().friendlyNPCs
-    if want ~= "off" and want ~= "on" then return end
+    local plain = DB().friendlyStyle ~= "full"
+    if want ~= "off" and want ~= "on" and not plain then return end
     if InCombatLockdown() then NP.npcPending = true return end
     NP.npcPending = false
+    if plain then
+        local cur = GetCVar and GetCVar(INTERACT_CVAR)
+        if cur ~= nil and cur ~= "0" then pcall(SetCVar, INTERACT_CVAR, "0") end
+    end
+    if want ~= "off" and want ~= "on" then return end
     local v = want == "on" and "1" or "0"
     for _, cv in ipairs(NPC_CVARS) do
         local cur = GetCVar and GetCVar(cv)
@@ -1110,10 +1119,19 @@ function NP.ApplyFriendlyNPC()
     end
 end
 
+NP.skipped = {} -- plates left to the game (objects, widgets): unit -> true
+function NP.CheckSkipped()
+    for unit in pairs(NP.skipped) do
+        if not UnitExists(unit) then NP.skipped[unit] = nil
+        elseif not NotACreature(unit) then NP:Add(unit) return end -- the next one a moment later
+    end
+end
+
 function NP:Add(unit)
     local base = C_NamePlate.GetNamePlateForUnit(unit)
     if not base then return end
     if NotACreature(unit) then
+        NP.skipped[unit] = true -- asked again soon: a plate can arrive before the game knows what it is
         local old = self.plates[base]
         if old then
             old.unit = nil
@@ -1124,6 +1142,7 @@ function NP:Add(unit)
         end
         return
     end
+    NP.skipped[unit] = nil
     SilenceBlizzard(base)
     local p = self.plates[base]
     if not p then
@@ -1149,6 +1168,7 @@ function NP:Add(unit)
 end
 
 function NP:Remove(unit)
+    NP.skipped[unit] = nil
     for _, p in pairs(self.plates) do
         if p.unit == unit then
             if NP.hoverPlate == p then NP.hoverPlate = nil end
@@ -1212,7 +1232,10 @@ function NP.Enable()
     f:RegisterEvent("PLAYER_TARGET_CHANGED")
     f:RegisterEvent("RAID_TARGET_UPDATE") -- a skull or other marker set or cleared: show it right away
     f:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
-    C_Timer.NewTicker(0.2, function() if NP.hoverPlate then NP.UpdateHover() end end)
+    C_Timer.NewTicker(0.2, function()
+        if NP.hoverPlate then NP.UpdateHover() end
+        if next(NP.skipped) then NP.CheckSkipped() end
+    end)
     f:SetScript("OnEvent", function(_, event, unit)
         if event == "UPDATE_MOUSEOVER_UNIT" then
             NP.UpdateHover()
@@ -1234,7 +1257,8 @@ function NP.Enable()
         if event == "PLAYER_REGEN_ENABLED" and NP.clickPending then NP.ApplyFriendlyClicks() end
         if event == "PLAYER_ENTERING_WORLD" then NP.ApplyFriendlyClicks() end
         if event == "PLAYER_REGEN_ENABLED" and not NP.npcPending then return end
-        if event == "CVAR_UPDATE" and not (type(name) == "string" and name:lower() == "nameplateshowfriendlynpcs") then return end
+        if event == "CVAR_UPDATE" and not (type(name) == "string" and (name:lower() == "nameplateshowfriendlynpcs"
+            or name:lower() == INTERACT_CVAR:lower())) then return end
         if npcQueued then return end
         npcQueued = true
         C_Timer.After(1.5, function() npcQueued = nil; NP.ApplyFriendlyNPC() end) -- after other addons had their go
@@ -1400,7 +1424,8 @@ CUI:RegisterPage("Nameplates", function(page)
         function(v) db.questMarkSize = v; NP.UpdateQuestMarks() end, 8, 28, 2, " px")
     Drop("Friendly NPC plates", { { "game", "Game setting" }, { "off", "Always off" }, { "on", "Always on" } }, "friendlyNPCs", "game",
         function() NP.ApplyFriendlyNPC(); NP:ApplyAll() end)
-    Drop("Friendly NPCs (ones you can't attack)", { { "name", "Name only" }, { "full", "Full plate with health" } }, "friendlyStyle", "name")
+    Drop("Friendly NPCs (ones you can't attack)", { { "name", "Name only" }, { "full", "Full plate with health" } }, "friendlyStyle", "name",
+        function() NP.ApplyFriendlyNPC(); NP:ApplyAll() end)
     Drop("Friendly players", { { "show", "Show" }, { "hide", "Hide (addons still see them)" } }, "friendlyPlayers", "show")
 
     local note = W.Text(page, 11, T.desc)

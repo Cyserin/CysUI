@@ -14,24 +14,16 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.60",
+    version = "0.58.61",
     items = {
-        { title = "New unit frames", page = "Unit Frames", module = "unitframes",
-          icon = "Interface\\Icons\\Ability_Warrior_DefensiveStance",
-          text = "Player, target, target of target, pet and focus now match the party and raid frames: clean, bigger text, missing health, threat in words and a line that shows who has the mob.",
-          where = "Frames & Combat: Unit Frames. The older look is under Frame look."},
-        { title = "Boss frames", page = "Boss & Co-tank", module = "bossframes",
-          icon = "Interface\\Icons\\INV_Misc_Head_Dragon_01",
-          text = "Every boss of the fight at a glance: percent, who it is hitting, threat color, your debuffs and its cast. Click one to target it.",
-          where = "Frames & Combat: Unit Frames, Boss & Co-tank tab. Try Preview."},
-        { title = "Co-tank frame", page = "Boss & Co-tank", module = "bossframes",
-          icon = "Interface\\Icons\\INV_Shield_06",
-          text = "For tanks: the other tank's health and his debuffs, big, with stacks and time, so you see when to taunt.",
-          where = "Frames & Combat: Unit Frames, Boss & Co-tank tab."},
-        { title = "Better cast bars", page = "Cast Bar", module = "castbar",
-          icon = "Interface\\Icons\\Spell_Holy_FlashHeal",
-          text = "Whole cast time, your lag, time lost to hits and channel ticks. Sits under your frame, as a thin line in your health bar, or where you want it. Enemy casts you can't stop are dark red.",
-          where = "Frames & Combat: Unit Frames, Cast Bar tab."},
+        { title = "Warnings", page = "Warnings", module = "alerts",
+          icon = "Interface\\Icons\\Spell_Nature_Reincarnation",
+          text = "One spot for everything that warns you: loose mobs, failed taunts, pulling aggro, kicks, Battle Shout, healer mana, deaths, raid warnings. Big means act now, the rest is a small line.",
+          where = "Frames & Combat: Warnings. Try Show examples."},
+        { title = "Missing list", page = "Warnings", module = "missingbuffs",
+          icon = "Interface\\Icons\\INV_Potion_62",
+          text = "Between pulls and on a ready check: the buffs, flask, food, potions and repairs you are missing. Nothing missing, nothing on screen.",
+          where = "Frames & Combat: Warnings, under Missing list."},
     },
 }
 

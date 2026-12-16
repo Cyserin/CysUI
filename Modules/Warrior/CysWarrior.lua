@@ -1,14 +1,14 @@
 --------------------------------------------------------------------------------
--- Cys's Warrior - warrior-only helpers (plus a Battle Shout reminder for the other classes, at the bottom)
---   * "BATTLE SHOUT MISSING" alert when you don't have the buff (move it in layout mode)
+-- Cys's Warrior - warrior-only helpers (plus "ask your Warrior for Battle Shout" for the other classes, at the bottom)
+--   * Battle Shout missing: a line in the Warnings spot, or an icon on the Missing list between pulls
 --   * Overpower alert: icon + countdown when a mob dodges, "> Battle Stance" while you're in another stance
 -- Debuff tracking (Sunder, Thunder Clap...) lives in Cys's Raid Debuffs, which works for every class.
--- Switch it off on the Battle Shout page of /cui (Class > Warrior), or the whole module under Modules.
+-- Battle Shout settings: /cui -> Warnings. Overpower: Class > Warrior.
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
     key = "warrior", name = "Cys's Warrior", class = "WARRIOR",
-    desc = "Warrior only: a Battle Shout missing alert (hidden in towns by default) and an Overpower alert that tells you to swap to Battle Stance when a mob dodges. Debuff tracking is in Cys's Raid Debuffs.",
-    open = function() CysUI:OpenConfig("Battle Shout") end,
+    desc = "Warrior only: Battle Shout missing (shown with the Warnings) and an Overpower alert that tells you to swap to Battle Stance when a mob dodges. Debuff tracking is in Cys's Raid Debuffs.",
+    open = function() CysUI:OpenConfig("Overpower") end,
     body = function()
 local CUI = CysUI
 local W = CUI.W
@@ -17,9 +17,6 @@ local floor, max, min = math.floor, math.max, math.min
 
 CysUIDB.warrior = CysUIDB.warrior or {}
 local db = CysUIDB.warrior
-local DEFAULTS = { shout = true, shoutGroupOnly = false, shoutHideResting = true, shoutCombatOnly = false }
-for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
-
 local function SpellName(id, fallback)
     local n = GetSpellInfo and GetSpellInfo(id)
     return n or fallback
@@ -29,9 +26,6 @@ end
 -- Battle Shout missing
 --------------------------------------------------------------------------------
 local BATTLE_SHOUT = SpellName(6673, "Battle Shout")
-
-local alert = W.Warning("CysWarriorShoutAlert", "Interface\\Icons\\Ability_Warrior_BattleShout", "Battle Shout missing")
-CUI:RegisterMovable(alert, "warriorshout", "Battle Shout Alert", { point = "CENTER", x = 0, y = 330 })
 
 -- every rank of Battle Shout: the first rank's ID stops counting once a higher rank replaces it
 local SHOUT_RANKS = { 6673, 5242, 6192, 11549, 11550, 11551, 25289 }
@@ -98,15 +92,10 @@ end
 
 function UpdateAlert()
     local missing = ShoutMissing() -- read every time, so the last real answer stays fresh
-    local show = db.shout and ShoutKnown() and not UnitIsDeadOrGhost("player")
-        and not (IsMounted and IsMounted()) and not (UnitOnTaxi and UnitOnTaxi("player"))
-        and not (UnitInVehicle and UnitInVehicle("player"))
-        and (not db.shoutGroupOnly or (IsInGroup and IsInGroup()))
-        and not (db.shoutHideResting and IsResting and IsResting())
-        and (not db.shoutCombatOnly or (InCombatLockdown and InCombatLockdown()))
-        and missing
-    alert:SetShown(show and true or false)
+    CUI.ShoutLine(missing and ShoutKnown(), "Battle Shout missing")
 end
+-- for the Missing list
+CUI.ShoutState = function() return ShoutMissing() and ShoutKnown() and "you" or nil end
 
 --------------------------------------------------------------------------------
 -- Events
@@ -125,19 +114,18 @@ ev:SetScript("OnEvent", function(_, event, _, _, spellID)
 end)
 UpdateAlert()
 
-CUI.WarriorRefresh = UpdateAlert -- the settings page (below, built for every class) calls this
+CUI.ShoutRefresh = UpdateAlert -- the settings page and the Missing list call this
 
 -- /cui shout: why the alert is or isn't showing right now, one line per reason
 CUI.ShoutProbe = function()
     local function YN(v) if v == nil then return "can't tell" end return v and "yes" or "no" end
     local has = CysUICompat.PlayerBuff(BATTLE_SHOUT, SHOUT_RANKS)
     UpdateAlert()
-    CUI:Print("Battle Shout check - switch on: " .. YN(db.shout) .. ", spell known: " .. YN(ShoutKnown())
+    CUI:Print("Battle Shout check - shown as: " .. tostring(CUI.WarnShow("shout")) .. " (" .. tostring(CUI.WarnDB().shoutWhen) .. "), spell known: " .. YN(ShoutKnown())
         .. ", buff on you: " .. YN(has) .. ", last real answer: " .. YN(known)
         .. ", buffs locked: " .. YN(CysUICompat.AurasLocked()) .. ", in combat: " .. YN(InCombatLockdown()))
-    CUI:Print("resting: " .. YN(IsResting and IsResting()) .. " (hidden while resting: " .. YN(db.shoutHideResting)
-        .. "), only in group: " .. YN(db.shoutGroupOnly) .. ", only in combat: " .. YN(db.shoutCombatOnly)
-        .. ", mounted: " .. YN(IsMounted and IsMounted()) .. ", alert showing: " .. YN(alert:IsShown()))
+    CUI:Print("resting: " .. YN(IsResting and IsResting()) .. ", mounted: " .. YN(IsMounted and IsMounted())
+        .. ", Missing list says it instead: " .. YN(CUI.MissingShows and CUI.MissingShows("shout")) .. ", line allowed now: " .. YN(CUI.ShoutAllowed()))
 end
 
 --------------------------------------------------------------------------------
@@ -566,29 +554,46 @@ end
 })
 
 --------------------------------------------------------------------------------
--- Battle Shout reminder for everyone else
--- Battle Shout is a level 2 Warrior spell, so a Warrior in your group can always give you the attack power.
--- This shows "BATTLE SHOUT MISSING - ask your Warrior" when a Warrior is with you and you lack the buff.
--- On by default for melee classes (Rogue, Hunter, Paladin, Shaman, Druid); anyone else can switch it on.
+-- The Battle Shout line (both for Warriors and for the classes that ask for it)
 --------------------------------------------------------------------------------
 local CUI, W = CysUI, CysUI.W
 local T = W.T
 local _, myClass = UnitClass("player")
-local MELEE = { ROGUE = true, HUNTER = true, PALADIN = true, SHAMAN = true, DRUID = true }
-local PAGE_DEFAULTS = { shout = true, shoutGroupOnly = false, shoutHideResting = true, shoutCombatOnly = false }
 
 local function WDB()
     CysUIDB.warrior = CysUIDB.warrior or {}
-    local db = CysUIDB.warrior
-    for k, v in pairs(PAGE_DEFAULTS) do if db[k] == nil then db[k] = v end end
-    if db.remind == nil then db.remind = MELEE[myClass] and true or false end
-    return db
+    return CysUIDB.warrior
 end
 
-local remindFrame
+function CUI.ShoutAllowed()
+    if UnitIsDeadOrGhost("player") or (IsMounted and IsMounted()) or (UnitOnTaxi and UnitOnTaxi("player"))
+        or (UnitInVehicle and UnitInVehicle("player")) then return false end
+    if CUI.MissingShows and CUI.MissingShows("shout") then return false end -- the Missing list says it between pulls
+    local when = CUI.WarnDB().shoutWhen
+    if when == "always" then return true end
+    if when == "combat" then return (InCombatLockdown() or UnitAffectingCombat("player")) and true or false end
+    if when == "group" and not IsInGroup() then return false end
+    return not (IsResting and IsResting())
+end
+function CUI.ShoutLine(missing, text)
+    if missing and CUI.ShoutAllowed() then
+        CUI.Warn("shout", { kind = "shout", color = "yellow", sig = "on", icon = "Interface\\Icons\\Ability_Warrior_BattleShout", text = text })
+    else
+        CUI.Unwarn("shout")
+    end
+end
+
+--------------------------------------------------------------------------------
+-- Battle Shout for everyone else: it is a level 2 Warrior spell, so a Warrior in your group can always give you the
+-- attack power. For the classes that hit things (Rogue, Hunter, Paladin, Shaman, Druid), not while your group role
+-- is Healer.
+--------------------------------------------------------------------------------
+local MELEE = { ROGUE = true, HUNTER = true, PALADIN = true, SHAMAN = true, DRUID = true }
+
 local function WarriorInGroup()
-    local n = (IsInRaid and IsInRaid()) and GetNumGroupMembers() or 4
-    local prefix = (IsInRaid and IsInRaid()) and "raid" or "party"
+    local raid = IsInRaid and IsInRaid()
+    local n = raid and GetNumGroupMembers() or 4
+    local prefix = raid and "raid" or "party"
     for i = 1, n do
         local u = prefix .. i
         if UnitExists(u) and not UnitIsUnit(u, "player") and UnitIsConnected(u) and not UnitIsDeadOrGhost(u)
@@ -609,100 +614,36 @@ local function ShoutMissingForMe()
     return remindKnown == false
 end
 
-local function UpdateReminder()
-    if not remindFrame then return end
-    local db = WDB()
-    local show = db.remind and not UnitIsDeadOrGhost("player")
-        and not (IsMounted and IsMounted()) and not (UnitOnTaxi and UnitOnTaxi("player"))
-        and not (db.shoutHideResting and IsResting and IsResting())
-        and (not db.shoutCombatOnly or (InCombatLockdown and InCombatLockdown()))
-        and IsInGroup and IsInGroup() and WarriorInGroup() and ShoutMissingForMe()
-    remindFrame:SetShown(show and true or false)
+local function AskForIt()
+    if not (IsInGroup and IsInGroup()) then return false end
+    local role = UnitGroupRolesAssigned and CysUICompat.Plain(UnitGroupRolesAssigned("player"))
+    return role ~= "HEALER" and ShoutMissingForMe() and WarriorInGroup()
+end
+local function UpdateReminder() CUI.ShoutLine(AskForIt(), "Ask your Warrior for Battle Shout") end
+
+do
+    local login = CreateFrame("Frame")
+    login:RegisterEvent("PLAYER_LOGIN")
+    login:SetScript("OnEvent", function(self)
+        self:UnregisterAllEvents()
+        -- (the old Battle Shout Reminder module: a character that had it off keeps it off)
+        if not MELEE[myClass] or not CUI:IsModuleEnabled("shoutremind") then return end
+        CUI.ShoutRefresh = UpdateReminder
+        CUI.ShoutState = function() return AskForIt() and "ask" or nil end
+        local ev = CreateFrame("Frame")
+        for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "GROUP_ROSTER_UPDATE",
+                             "PLAYER_UPDATE_RESTING", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED" }) do
+            pcall(ev.RegisterEvent, ev, e)
+        end
+        pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", "player")
+        ev:SetScript("OnEvent", UpdateReminder)
+        C_Timer.NewTicker(2, UpdateReminder) -- a Warrior walking into range does not fire an event
+        UpdateReminder()
+    end)
 end
 
-local function EnableReminder()
-    if myClass == "WARRIOR" then return end
-    remindFrame = W.Warning("CysShoutReminder", "Interface\\Icons\\Ability_Warrior_BattleShout", "Battle Shout missing", "Ask your Warrior")
-    CUI:RegisterMovable(remindFrame, "shoutremind", "Battle Shout Reminder", { point = "CENTER", x = 0, y = 330 })
-    CUI.ShoutRemindRefresh = UpdateReminder
-    local ev = CreateFrame("Frame")
-    for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "GROUP_ROSTER_UPDATE",
-                         "PLAYER_UPDATE_RESTING", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED" }) do
-        pcall(ev.RegisterEvent, ev, e)
-    end
-    pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", "player")
-    ev:SetScript("OnEvent", UpdateReminder)
-    C_Timer.NewTicker(2, UpdateReminder) -- a Warrior walking into range does not fire an event
-    UpdateReminder()
-end
-
-CysUI:RegisterModule({
-    key = "shoutremind", name = "Battle Shout Reminder",
-    class = { "DRUID", "HUNTER", "MAGE", "PALADIN", "PRIEST", "ROGUE", "SHAMAN", "WARLOCK" },
-    desc = "Shows 'Battle Shout missing - ask your Warrior' when a Warrior is in your group and you do not have the buff. On by default for melee classes.",
-    onEnable = EnableReminder,
-    open = function() CysUI:OpenConfig("Battle Shout") end,
-})
-
 --------------------------------------------------------------------------------
--- Settings page: built for every class (listed under Class > Warrior) so the Class section shows what
--- Warriors have. Warriors get the alert for their own buff; every other class gets the reminder options.
---------------------------------------------------------------------------------
-CUI:RegisterPage("Battle Shout", function(page)
-    local db = WDB()
-    local isWarrior = myClass == "WARRIOR"
-    local function Refresh()
-        if CUI.WarriorRefresh then CUI.WarriorRefresh() end
-        if CUI.ShoutRemindRefresh then CUI.ShoutRemindRefresh() end
-    end
-    local width = 480
-    W.Header(page, isWarrior and "Battle Shout alert" or "Battle Shout reminder", width):SetPoint("TOPLEFT", 0, -4)
-
-    local y = -34
-    local intro = W.Text(page, 12, T.text)
-    intro:SetPoint("TOPLEFT", 4, y)
-    intro:SetWidth(width - 8)
-    intro:SetJustifyV("TOP")
-    intro:SetSpacing(3)
-    if isWarrior then
-        intro:SetText("Shows \"BATTLE SHOUT MISSING\" when you do not have your own buff.")
-        y = y - 30
-    else
-        intro:SetText("Battle Shout is a Warrior spell that gives melee attack power. When a Warrior is in your group and you do not have the buff, this shows \"BATTLE SHOUT MISSING - ask your Warrior\". It is on by default for Rogues, Hunters, Paladins, Shamans and Druids; healers and casters gain nothing from it, so it starts off for them.")
-        y = y - 78
-    end
-    local function Check(label, key)
-        W.Checkbox(page, label, function() return db[key] end,
-            function(on) db[key] = on; Refresh() end):SetPoint("TOPLEFT", 4, y)
-        y = y - 26
-    end
-    if isWarrior then
-        Check("Show \"Battle Shout missing\" when you don't have the buff", "shout")
-        Check("Only when I'm in a group", "shoutGroupOnly")
-    else
-        Check("Remind me when a Warrior in my group could buff me", "remind")
-    end
-    Check("Hide it while resting (towns and inns)", "shoutHideResting")
-    Check("Only in combat", "shoutCombatOnly")
-
-    y = y - 12
-    local move = W.Button(page, 240, 22, "Move the alert (layout mode)")
-    move:SetPoint("TOPLEFT", 4, y)
-    move:SetScript("OnClick", function() CUI:ToggleLayout() end)
-    y = y - 38
-
-    local note = W.Text(page, 11, T.desc)
-    note:SetPoint("TOPLEFT", 4, y)
-    note:SetWidth(width)
-    note:SetJustifyV("TOP")
-    note:SetSpacing(3)
-    note:SetText("Debuff tracking for Sunder Armor, Thunder Clap and the rest moved to the Raid Debuffs page, "
-        .. "which works for every class and only shows effects your group can apply.")
-    page.contentHeight = 340
-end, nil, "WARRIOR")
-
---------------------------------------------------------------------------------
--- Overpower settings page (Class > Warrior). Built for every class like the Battle Shout page; only
+-- Overpower settings page (Class > Warrior). Built for every class; only
 -- Warriors get the options, everyone else sees what it does.
 --------------------------------------------------------------------------------
 CUI:RegisterPage("Overpower", function(page)

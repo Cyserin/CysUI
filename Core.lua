@@ -520,9 +520,25 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.60",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.61",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.61", date = "2026-12-16",
+              added = {
+                  "Warnings (Frames & Combat > Warnings): one spot and one look for everything that warns you. Big and orange means act now, everything else is a small line. At most three show, the most urgent on top. The thin line at the bottom runs down with the time left; a full line stays until the problem is gone.",
+                  "Warnings for tanks: a mob you lost that no tank has and who it is on, a taunt that failed, your co-tank died, you are losing your target, and your co-tank has it.",
+                  "Warnings for everyone else: you are about to pull your target off the tank, and you pulled it.",
+                  "Warnings: your kick landed or missed, your last healing or mana potion is used, and your raid leader's raid warnings in the same look.",
+                  "Missing list: between pulls in dungeons and raids, and on every ready check, a short list of what you are missing - Battle Shout, group buffs, flask, buff food, potions and reagents running low, worn gear. Nothing missing, nothing on screen.",
+                  "In combat: a red edge around your player frame for as long as the fight lasts, and a short line when you enter and leave combat. Switches: Unit Frames, and Warnings > In and out of combat.",
+                  "Warnings page: pick Big, Small or Off and a sound for each warning. Show examples (or /cuiwarn) plays them.",
+              },
+              improved = {
+                  "Alerts, Pull Warning, Battle Shout, Missing Buffs and Durability no longer have five boxes of their own: they all show in the Warnings spot, with one box in Layout mode. Alerts you had switched off stay off.",
+                  "Deaths: in a raid only tanks and healers show. Everyone is a choice on the Warnings page.",
+                  "Friendly NPCs no longer get a full nameplate when you walk up to them: just the name. To have the plate back, pick Full plate with health under Nameplates > Friendly NPCs.",
+                  "Battle Shout for other classes: 'Ask your Warrior for Battle Shout' no longer shows while your group role is Healer.",
+              } },
             { version = "0.58.60", date = "2026-12-16",
               added = {
                   "Boss frames (new, Frames & Combat > Unit Frames, Boss & Co-tank tab): a frame for every boss of the fight with its raid mark, percent, who it is hitting, your own debuffs beside it and its cast under it. The bar takes your nameplate threat colors. Blizzard's boss frames are hidden while these are on.",

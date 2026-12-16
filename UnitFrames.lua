@@ -1772,6 +1772,11 @@ CUI:RegisterPage("Unit Frames", function(page)
         function(on) db.combatIcon = on and true or false; if UF.ApplyCombatIcon then UF.ApplyCombatIcon() end end)
     combat:SetPoint("TOPLEFT", 4, y - 4)
     y = y - 30
+    if CUI.BigLook and CUI.BigLook.On() then
+        W.Checkbox(page, "Red edge around the player frame while in combat", function() return db.combatEdge ~= false end,
+            function(on) db.combatEdge = on and true or false; CUI.BigLook.CombatEdge() end):SetPoint("TOPLEFT", 4, y)
+        y = y - 26
+    end
     local function RefreshAll() for _, f in pairs(UF.frames) do if UnitExists(f.unit) then UF:Update(f) end end end
     local rows
     if clean then

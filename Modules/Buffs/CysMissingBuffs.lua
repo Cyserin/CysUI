@@ -1,14 +1,19 @@
 --------------------------------------------------------------------------------
--- Cys's UI - missing buffs
+-- Cys's UI - Missing list
 --
--- Looks at who is in your group and shows the buffs that are missing, only for classes that care:
---   * you can cast the buff: an icon with how many people in the group are missing it (hover for names)
---   * someone else in the group can cast it and you do not have it: an icon with a "!"
--- Only out of combat. Works for any class. Settings: /cui -> Missing Buffs. Move it in layout mode.
+-- Between pulls (and on a ready check) a short list of what is missing, in the same spot as the warnings:
+--   * group buffs: you can cast it (how many people lack it, hover for names), or someone else can and you lack it
+--   * Battle Shout: yours, or a Warrior in your group could give it
+--   * flask (when you carry one) and buff food, in raids
+--   * healing and mana potions and your class's reagents running low (once you have carried a few)
+--   * worn or broken gear
+-- Only what is missing shows, nothing missing = nothing on screen. Never in combat. Works for any class.
+-- Settings: /cui -> Warnings. The Buff Helper and the Consumable Bar are the ones you click.
 --------------------------------------------------------------------------------
 local CUI = CysUI
 local W = CUI.W
 local T = W.T
+local Secret = CysUICompat.Secret
 
 local ALL = { "DRUID", "HUNTER", "MAGE", "PALADIN", "PRIEST", "ROGUE", "SHAMAN", "WARLOCK", "WARRIOR" }
 local CASTERS = { "DRUID", "HUNTER", "MAGE", "PALADIN", "PRIEST", "SHAMAN", "WARLOCK" }   -- classes that use mana
@@ -20,15 +25,27 @@ local function Set(list) local s = {} for _, v in ipairs(list) do s[v] = true en
 local BUFFS = {
     { key = "fort", label = "Fortitude", icon = 1243,
       auras = { "Power Word: Fortitude", "Prayer of Fortitude" }, casters = Set({ "PRIEST" }), needs = Set(ALL) },
-    { key = "motw", label = "Mark of the Wild", icon = 1126,
+    { key = "motw", label = "Mark", icon = 1126,
       auras = { "Mark of the Wild", "Gift of the Wild" }, casters = Set({ "DRUID" }), needs = Set(ALL) },
-    { key = "int", label = "Arcane Intellect", icon = 1459,
+    { key = "int", label = "Intellect", icon = 1459,
       auras = { "Arcane Intellect", "Arcane Brilliance" }, casters = Set({ "MAGE" }), needs = Set(CASTERS) },
-    { key = "spirit", label = "Divine Spirit", icon = 14752,
+    { key = "spirit", label = "Spirit", icon = 14752,
       auras = { "Divine Spirit", "Prayer of Spirit" }, casters = Set({ "PRIEST" }), needs = Set(SPIRIT) },
 }
 
-local DEFAULTS = { fort = true, motw = true, int = true, spirit = false, size = 32 }
+-- reagents by class: item ids, what counts as low
+local REAGENTS = {
+    SHAMAN = { { id = 17030, low = 3 } },                              -- Ankh
+    PRIEST = { { id = 17029, low = 10 }, { id = 17028, low = 10 } },   -- Sacred Candle, Holy Candle
+    MAGE = { { id = 17020, low = 10 } },                               -- Arcane Powder
+    PALADIN = { { id = 21177, low = 20 }, { id = 17033, low = 3 } },   -- Symbol of Kings, Symbol of Divinity
+    DRUID = { { id = 17026, low = 10 }, { id = 17021, low = 10 } },    -- Wild Thornroot, Wild Berries
+    ROGUE = { { id = 5140, low = 5 } },                                -- Flash Powder
+}
+local POTION_LOW = 3
+
+local DEFAULTS = { fort = true, motw = true, int = true, spirit = false, shout = true, food = true, supplies = true,
+    gear = true, where = "instance", ready = "on" }
 local function DB()
     CysUIDB = CysUIDB or {}
     CysUIDB.missingBuffs = CysUIDB.missingBuffs or {}
@@ -38,8 +55,7 @@ local function DB()
     end
     return db
 end
-
-local frame, icons = nil, {}
+CUI.MissingDB = DB
 
 -- true = has it, false = doesn't, nil = can't tell (treated as "has it", so nobody is flagged by mistake).
 -- On WoW Forever a single locked aura used to end the scan early, so anyone with one ended up "missing" every buff
@@ -85,55 +101,51 @@ local function GroupUnits()
     return units
 end
 
-local function Build()
-    if frame then return end
-    frame = CreateFrame("Frame", "CysMissingBuffsFrame", UIParent)
-    frame:SetSize(160, 40)
-    frame:SetPoint("CENTER", UIParent, "CENTER", 0, 260)
-    frame:SetFrameStrata("MEDIUM")
-    frame:Hide()
-    CUI:RegisterMovable(frame, "missingbuffs", "Missing Buffs", { point = "CENTER", x = 0, y = 260 })
-    for i, b in ipairs(BUFFS) do
-        local ic = CreateFrame("Frame", nil, frame)
-        ic:EnableMouse(true)
-        ic.tex = ic:CreateTexture(nil, "ARTWORK")
-        ic.tex:SetAllPoints()
-        ic.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        ic.tex:SetTexture((GetSpellTexture and GetSpellTexture(b.icon)) or "Interface\\Icons\\INV_Misc_QuestionMark")
-        W.Border(ic, 1, T.border, "OVERLAY")
-        ic.count = ic:CreateFontString(nil, "OVERLAY")
-        ic.count:SetFont(CysUICompat.Font(), CysUICompat.FontSize(14), "OUTLINE")
-        ic.count:SetPoint("CENTER")
-        ic.count:SetTextColor(1, 0.3, 0.3)
-        ic:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-            GameTooltip:AddLine(b.label, 1, 0.82, 0)
-            if self.names and #self.names > 0 then
-                GameTooltip:AddLine("Missing on: " .. table.concat(self.names, ", "), 1, 1, 1, true)
-            else
-                GameTooltip:AddLine("You are missing this buff.", 1, 1, 1, true)
+--------------------------------------------------------------------------------
+-- Supplies: how many healing / mana potions are in your bags. Also used by the "last potion" warning.
+--------------------------------------------------------------------------------
+local Cn = C_Container
+local ItemCount = (C_Item and C_Item.GetItemCount) or GetItemCount
+local ItemIcon = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
+local supplies = { icon = {} }
+function CUI.CountSupplies()
+    supplies.hpot, supplies.mpot = 0, 0
+    local CB = CUI.ConsumeBar
+    if not (CB and CB.KindOf and Cn and Cn.GetContainerNumSlots) then return supplies end
+    for bag = 0, NUM_BAG_SLOTS or 4 do
+        for slot = 1, Cn.GetContainerNumSlots(bag) or 0 do
+            local info = Cn.GetContainerItemInfo(bag, slot)
+            local id = info and info.itemID
+            if id then
+                local kind = CB.KindOf(id, info.hyperlink and info.hyperlink:match("%[(.-)%]") or info.itemName)
+                if kind == "hpot" or kind == "mpot" then
+                    supplies[kind] = supplies[kind] + (tonumber(info.stackCount) or 1)
+                    supplies.icon[kind] = info.iconFileID
+                end
             end
-            GameTooltip:Show()
-        end)
-        ic:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        ic:Hide()
-        icons[i] = ic
+        end
     end
+    return supplies
 end
 
-local function Update()
-    Build()
+--------------------------------------------------------------------------------
+-- What is missing right now: a list of { icon, label, detail, red, names }
+--------------------------------------------------------------------------------
+local function Collect()
     local db = DB()
-    if InCombatLockdown() or UnitAffectingCombat("player") or UnitIsDeadOrGhost("player") then frame:Hide() return end
-    local _, instType = IsInInstance()
-    if instType == "pvp" or instType == "arena" then frame:Hide() return end
-    local units = GroupUnits()
+    local out = {}
+    local function Add(icon, label, detail, red, names)
+        out[#out + 1] = { icon = icon, label = label, detail = detail, red = red, names = names }
+    end
     local _, myClass = UnitClass("player")
-    local size = db.size or 32
-    local shown = 0
-    for i, b in ipairs(BUFFS) do
-        local ic = icons[i]
-        ic:Hide()
+
+    if db.shout and CUI.ShoutState then
+        local s = CUI.ShoutState()
+        if s then Add("Interface\\Icons\\Ability_Warrior_BattleShout", "Battle Shout", s) end
+    end
+
+    local units = GroupUnits()
+    for _, b in ipairs(BUFFS) do
         if db[b.key] then
             local anyCaster = false
             for _, u in ipairs(units) do
@@ -141,56 +153,272 @@ local function Update()
                 if c and b.casters[c] and UnitIsConnected(u) then anyCaster = true; break end
             end
             if anyCaster then
-                local iCast = b.casters[myClass]
-                local names = {}
-                if iCast then
+                local icon = (GetSpellTexture and GetSpellTexture(b.icon)) or "Interface\\Icons\\INV_Misc_QuestionMark"
+                if b.casters[myClass] then
+                    local names, onlyMe = {}, true
                     for _, u in ipairs(units) do
                         local _, c = UnitClass(u)
                         if c and b.needs[c] and UnitIsConnected(u) and not UnitIsDeadOrGhost(u)
                             and UnitIsVisible(u) and HasAura(u, b.auras) == false then
                             names[#names + 1] = UnitName(u)
+                            if not UnitIsUnit(u, "player") then onlyMe = false end
                         end
                     end
-                    if #names > 0 then ic.names = names; ic.count:SetText(#names) end
-                else
-                    if b.needs[myClass] and HasAura("player", b.auras) == false then
-                        ic.names = nil; ic.count:SetText("!")
-                        names[1] = "me"
-                    end
-                end
-                if #names > 0 then
-                    ic:SetSize(size, size)
-                    ic:ClearAllPoints()
-                    ic:SetPoint("LEFT", frame, "LEFT", shown * (size + 6), 0)
-                    ic:Show()
-                    shown = shown + 1
+                    if #names > 0 then Add(icon, b.label, onlyMe and "you" or #names == 1 and "1 misses it" or #names .. " miss it", nil, names) end
+                elseif b.needs[myClass] and HasAura("player", b.auras) == false then
+                    Add(icon, b.label, "you")
                 end
             end
         end
     end
-    frame:SetSize(math.max(shown * (size + 6), size), size)
-    frame:SetShown(shown > 0)
+
+    local CB = CUI.ConsumeBar
+    if db.food and IsInRaid() and CB and CB.Missing then
+        local flask, fIcon, has = CB.Missing("flask")
+        if flask and has then Add(fIcon, "Flask", "not on") end -- no flask with you: nobody needs to hear about it
+        local food, eIcon = CB.Missing("food")
+        if food then Add(eIcon, "Buff food", "not on") end
+    end
+
+    if db.supplies then
+        CysUICharDB = CysUICharDB or {}
+        CysUICharDB.missSeen = CysUICharDB.missSeen or {}
+        local seen = CysUICharDB.missSeen
+        local function Low(key, n, low, label, icon)
+            if n >= low then seen[key] = true
+            elseif seen[key] then Add(icon, label, n == 0 and "none left" or n .. " left", n == 0) end
+        end
+        local s = CUI.CountSupplies()
+        Low("hpot", s.hpot, POTION_LOW, "Healing pot", s.icon.hpot or "Interface\\Icons\\INV_Potion_54")
+        local mana = UnitPowerMax and UnitPowerMax("player", 0)
+        if type(mana) == "number" and not Secret(mana) and mana > 0 then
+            Low("mpot", s.mpot, POTION_LOW, "Mana pot", s.icon.mpot or "Interface\\Icons\\INV_Potion_76")
+        end
+        for _, r in ipairs(REAGENTS[myClass] or {}) do
+            Low("r" .. r.id, ItemCount and ItemCount(r.id) or 0, r.low, "Reagents", ItemIcon and ItemIcon(r.id) or "Interface\\Icons\\INV_Misc_Bag_10")
+        end
+    end
+
+    if db.gear and CUI.Durability and CUI.Durability.Worst then
+        local g = CUI.Durability.Worst()
+        if g then
+            Add(GetInventoryItemTexture("player", g.slot) or "Interface\\Icons\\Trade_BlackSmithing", g.name,
+                g.pct == 0 and "broken" or g.pct .. "% left", true, g.all)
+        end
+    end
+    return out
 end
 
-local ev, pending
+--------------------------------------------------------------------------------
+-- Drawing
+--------------------------------------------------------------------------------
+local MAX_CHIPS = 8
+local GOLD, YELLOW, ORANGE, WHITE = { 0.910, 0.710, 0.290 }, { 0.949, 0.769, 0.227 }, { 1, 0.541, 0.169 }, { 0.95, 0.95, 0.95 }
+local frame, chips = nil, {}
+
+local function Shadow(fs) fs:SetShadowColor(0, 0, 0, 0.9); fs:SetShadowOffset(1, -1) return fs end
+
+local function Build()
+    if frame then return frame end
+    local spot = CUI.WarnSpot()
+    frame = CreateFrame("Frame", "CysMissingFrame", UIParent)
+    frame:SetFrameStrata("MEDIUM")
+    frame:SetSize(200, 92)
+    frame:SetPoint("TOP", spot, "TOP", 0, 0)
+    local out = W.Texture(frame, "BACKGROUND", { 0.235, 0.259, 0.298, 0.6 }, -3)
+    out:SetPoint("TOPLEFT", -1, 1); out:SetPoint("BOTTOMRIGHT", 1, -1)
+    W.Texture(frame, "BACKGROUND", { 0, 0, 0, 1 }, -2):SetAllPoints()
+    local ink = W.Texture(frame, "BACKGROUND", { 0.043, 0.051, 0.063, 0.92 }, -1)
+    ink:SetPoint("TOPLEFT", 1, -1); ink:SetPoint("BOTTOMRIGHT", -1, 1)
+    frame.title = Shadow(W.Text(frame, 15, GOLD, "LEFT"))
+    frame.title:SetPoint("LEFT", frame, "TOPLEFT", 10, -14)
+    frame.right = Shadow(W.Text(frame, 14, { 0.725, 0.741, 0.773 }, "RIGHT"))
+    frame.right:SetPoint("RIGHT", frame, "TOPRIGHT", -10, -14)
+    local rule = W.Texture(frame, "BORDER", { 0.118, 0.137, 0.169 })
+    rule:SetHeight(1)
+    rule:SetPoint("TOPLEFT", 1, -27); rule:SetPoint("TOPRIGHT", -1, -27)
+    frame:Hide()
+    return frame
+end
+
+local function Chip(i)
+    local c = chips[i]
+    if c then return c end
+    c = CreateFrame("Frame", nil, frame)
+    c:SetSize(86, 76)
+    local edge = W.Texture(c, "BORDER", { 0, 0, 0, 1 })
+    edge:SetSize(40, 40)
+    edge:SetPoint("TOP", 0, 0)
+    c.icon = c:CreateTexture(nil, "ARTWORK")
+    c.icon:SetSize(38, 38)
+    c.icon:SetPoint("TOP", 0, -1)
+    c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    c.label = Shadow(W.Text(c, 14, WHITE, "CENTER"))
+    c.label:SetPoint("TOP", 0, -44)
+    c.detail = Shadow(W.Text(c, 13, YELLOW, "CENTER"))
+    c.detail:SetPoint("TOP", 0, -60)
+    -- names on hover; clicks go through to the game
+    c:EnableMouse(true)
+    if c.SetMouseClickEnabled then c:SetMouseClickEnabled(false) end
+    c:SetScript("OnEnter", function(self)
+        if not self.names or #self.names == 0 then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine(self.label:GetText() or "", 1, 0.82, 0)
+        GameTooltip:AddLine(table.concat(self.names, ", "), 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    chips[i] = c
+    return c
+end
+
+-- the warnings come first; the list sits under whatever lines are up
+function CUI.MissingPlace(y)
+    if frame then
+        frame:ClearAllPoints()
+        frame:SetPoint("TOP", CUI.WarnSpot(), "TOP", 0, -(y or 0))
+    end
+end
+
+local function Draw(list, title, right)
+    Build()
+    local n = math.min(#list, MAX_CHIPS)
+    local w = 86
+    for i = 1, n do
+        local it, c = list[i], Chip(i)
+        c.icon:SetTexture(it.icon)
+        c.label:SetText(it.label)
+        c.detail:SetText(it.detail)
+        local col = it.red and ORANGE or YELLOW
+        c.detail:SetTextColor(col[1], col[2], col[3])
+        c.names = it.names
+        w = math.max(w, math.ceil(math.max(c.label:GetStringWidth(), c.detail:GetStringWidth())) + 14)
+    end
+    frame.title:SetText(title)
+    frame.right:SetText(right)
+    -- the title line can be the widest thing when one icon is left
+    local need = math.ceil(frame.title:GetStringWidth() + frame.right:GetStringWidth()) + 44
+    local width = math.max(n * w + 12, need)
+    local left = (width - n * w) / 2
+    for i = 1, n do
+        chips[i]:SetWidth(w)
+        chips[i]:ClearAllPoints()
+        chips[i]:SetPoint("TOPLEFT", frame, "TOPLEFT", left + (i - 1) * w, -37)
+        chips[i]:Show()
+    end
+    for i = n + 1, #chips do chips[i]:Hide() end
+    frame:SetSize(width, 37 + 76 + 6)
+    CUI.MissingPlace(CUI.warnBottom or 0)
+    frame:Show()
+end
+
+--------------------------------------------------------------------------------
+-- When
+--------------------------------------------------------------------------------
+local started, fighting, testing = false, false, false
+local readyUntil, readyAsked = 0, false
+
+local function InPlace()
+    local db = DB()
+    local where = db.where
+    if where == "off" then return false end
+    local inInst, kind = IsInInstance()
+    if kind == "pvp" or kind == "arena" then return false end
+    if where == "raid" then return inInst and kind == "raid" or false end
+    if where == "group" then return (IsInGroup() or (inInst and (kind == "party" or kind == "raid"))) and true or false end
+    return inInst and (kind == "party" or kind == "raid") or false
+end
+
+local function Active()
+    if not started or fighting or InCombatLockdown() or UnitIsDeadOrGhost("player") then return false end
+    return GetTime() < readyUntil or InPlace()
+end
+-- the Battle Shout and gear lines ask this: while the list is up, it says it for them
+function CUI.MissingShows(what) return Active() and DB()[what] and true or false end
+
+local wasActive
+local function Update()
+    if testing then return end
+    local on = Active()
+    if on ~= wasActive then
+        wasActive = on
+        if CUI.ShoutRefresh then CUI.ShoutRefresh() end
+        if CUI.Durability then CUI.Durability.Update() end
+    end
+    if not on then if frame then frame:Hide() end return end
+    local list = Collect()
+    local ready = GetTime() < readyUntil
+    if #list == 0 then
+        if frame then frame:Hide() end
+        if ready and readyAsked then
+            CUI.Warn("ready", { size = "small", kind = "ready", color = "green", icon = "Interface\\Icons\\Spell_Holy_PowerWordShield", hold = 5, text = "Ready check, nothing missing" })
+        end
+        readyAsked = false
+        return
+    end
+    readyAsked = false
+    if ready then Draw(list, "Ready check", "still missing " .. #list) else Draw(list, "Missing", tostring(#list)) end
+end
+Update = CysUICompat.Guard("Missing list", Update)
+CUI.MissingRefresh = function() if started then Update() end end
+
+local pending
 local function Soon()
     if pending then return end
     pending = true
     C_Timer.After(1, function() pending = false; Update() end)
 end
 
+function CUI.MissingTest()
+    if InCombatLockdown() then return end
+    testing = true
+    Draw({
+        { icon = "Interface\\Icons\\Ability_Warrior_BattleShout", label = "Battle Shout", detail = "you" },
+        { icon = (GetSpellTexture and GetSpellTexture(1243)) or "Interface\\Icons\\Spell_Holy_WordFortitude", label = "Fortitude", detail = "6 miss it" },
+        { icon = "Interface\\Icons\\INV_Misc_Food_64", label = "Buff food", detail = "not on" },
+        { icon = "Interface\\Icons\\INV_Potion_54", label = "Healing pot", detail = "2 left" },
+        { icon = "Interface\\Icons\\INV_Chest_Chain_15", label = "Chest", detail = "18% left", red = true },
+    }, "Missing", "5")
+    C_Timer.After(6, function()
+        testing = false
+        if frame then frame:Hide() end
+        Update()
+    end)
+end
+
+local ev
 local function Enable()
     if ev then return end
+    DB()
     Build()
+    started = true
     ev = CreateFrame("Frame")
-    ev:RegisterEvent("GROUP_ROSTER_UPDATE")
-    ev:RegisterEvent("PLAYER_REGEN_ENABLED")
-    ev:RegisterEvent("PLAYER_REGEN_DISABLED")
-    ev:RegisterEvent("PLAYER_ENTERING_WORLD")
-    ev:RegisterEvent("UNIT_AURA")
-    ev:SetScript("OnEvent", function(_, event, unit)
+    for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "PLAYER_ENTERING_WORLD", "UNIT_AURA",
+                         "BAG_UPDATE_DELAYED", "READY_CHECK", "READY_CHECK_FINISHED", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST" }) do
+        pcall(ev.RegisterEvent, ev, e)
+    end
+    ev:SetScript("OnEvent", function(_, event, unit, secs)
         if event == "UNIT_AURA" then
-            if unit ~= "player" and not (unit and (unit:find("^party") or unit:find("^raid"))) then return end
+            if not frame or not Active() then return end
+            if unit ~= "player" and not (type(unit) == "string" and (unit:find("^party") or unit:find("^raid"))) then return end
+        elseif event == "PLAYER_REGEN_DISABLED" then
+            fighting = true
+            testing = false
+            Update() -- gone at once when the fight starts
+            return
+        elseif event == "PLAYER_REGEN_ENABLED" then
+            fighting = false
+        elseif event == "PLAYER_ENTERING_WORLD" then
+            fighting = UnitAffectingCombat("player") and true or false
+        elseif event == "READY_CHECK" then
+            if DB().ready ~= "off" then
+                readyUntil = GetTime() + (tonumber(CysUICompat.Plain(secs)) or 30)
+                readyAsked = true
+                Update()
+            end
+            return
+        elseif event == "READY_CHECK_FINISHED" then
+            readyUntil = 0
         end
         Soon()
     end)
@@ -199,33 +427,9 @@ end
 
 CUI:RegisterModule({
     key = "missingbuffs",
-    name = "Missing Buffs",
+    name = "Missing List",
     addon = "CysUI",
-    desc = "Shows the group buffs that are missing (Fortitude, Mark of the Wild, Arcane Intellect, Divine Spirit) for the classes that care. Out of combat only.",
+    desc = "Between pulls and on a ready check: the buffs, flask, food, potions and repairs you are missing, in one short list in the Warnings spot. Nothing missing, nothing on screen.",
     onEnable = Enable,
-    open = function() CUI:OpenConfig("Missing Buffs") end,
+    open = function() CUI:OpenConfig("Warnings") end,
 })
-
-CUI:RegisterPage("Missing Buffs", function(page)
-    local db = DB()
-    local width = 480
-    W.Header(page, "Missing buffs", width):SetPoint("TOPLEFT", 0, -4)
-
-    local intro = W.Text(page, 12, T.text)
-    intro:SetPoint("TOPLEFT", 4, -34)
-    intro:SetWidth(width - 8)
-    intro:SetJustifyV("TOP")
-    intro:SetSpacing(3)
-    intro:SetText("Icons for buffs your group is missing, only when the class that needs it is there. If you can cast the buff, the number is how many people lack it (hover for names). If someone else can cast it and you lack it, you see a !. Out of combat only. Move it with /cui layout.")
-
-    local y = -112
-    for _, b in ipairs(BUFFS) do
-        local c = W.Checkbox(page, b.label, function() return db[b.key] end, function(on) db[b.key] = on end)
-        c:SetPoint("TOPLEFT", 4, y)
-        y = y - 26
-    end
-    W.Notes(page, 4, y - 12, width, "", {
-        "Divine Spirit is off by default; turn it on if your group uses it.",
-        "It only checks people who are in range, alive and online.",
-    })
-end)

@@ -451,13 +451,18 @@ local lastSent = 0
 local pending       -- your kick waiting for a cut-short cast: { at, mine, casting = { target =, focus = } }
 local recentStop = {} -- [unit] = { at, spellID } - a cut-short cast seen just before your kick event
 
+local function KickIcon()
+    local id = MySpell()
+    local icon = id and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)
+    return icon or "Interface\\Icons\\Ability_Kick"
+end
+
 local function Report(unit, spellID, mine)
     local db = DB()
     local now = GetTime()
     if now - lastSent < 0.5 then return end
     lastSent = now
     runCount = runCount + 1
-    if not Allowed(db) then return end
     -- names: read now, or what we saw before the game hid them; hidden values still reach your own chat
     local who = PlainName(unit) or seen[unit].name
     if not who then
@@ -469,6 +474,13 @@ local function Report(unit, spellID, mine)
         local ok, raw = pcall(C_Spell.GetSpellName, spellID)
         if ok and (Secret(raw) or raw ~= nil) then spell = raw end
     end
+    -- a short line on screen, wherever you are (its own switch: /cui -> Warnings)
+    if CUI.Warn then
+        local named = Secret(spell) or spell ~= nil
+        CUI.Warn("kick", { kind = "kick", color = "green", icon = KickIcon(), hold = 2.5,
+            text = named and "Interrupted %s" or "Interrupted", a = spell })
+    end
+    if not Allowed(db) then return end
     local text, hidden = Build(db, db.message or DEFAULTS.message, who, spell, mine, runCount)
     local plain
     if hidden then -- a version without the hidden parts for group chat
@@ -480,6 +492,9 @@ end
 
 local function ReportMiss(unit, mine)
     local db = DB()
+    if CUI.Warn then
+        CUI.Warn("kick", { kind = "kick", color = "yellow", icon = KickIcon(), hold = 3, text = (mine or "Kick") .. " missed, still casting" })
+    end
     if db.miss == "off" or not Allowed(db) then return end
     local who = PlainName(unit) or seen[unit].name
     local text = string.format("%s missed%s!", mine or "Interrupt", who and (" on " .. who) or "")
