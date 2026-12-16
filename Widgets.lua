@@ -39,6 +39,7 @@ local T = {
     hover    = Hex("181818"),
     selected = Hex("1E1E1E"),
     border   = Hex("D9A421"), -- frame edge colour: follows the Border color setting (changed in place, see W.ApplyBorderStyle)
+    tint     = Hex("D9A421"), -- accent lines and the edges that stay colored (selected, cooldown icons): the Border color setting
     brand    = Hex("D9A421"), -- fills / thumbs / highlights: follows the Border color setting, kept visible (see W.ApplyBorderStyle)
     glow     = Hex("FFD100"), -- hover and "on" edges, checkmarks: follows the Border color setting
     accent   = Hex("FFD100"), -- bright gold text: labels, headings, active text
@@ -52,31 +53,37 @@ local T = {
 }
 W.T = T
 
--- Window style: Soft (default) = warm charcoal panels that let a touch of the world through and quieter
--- frame edges (hover and selected highlights stay bright); Classic = the original flat black with full edges.
+-- Window style: Clean (default) = cool near-black panels with a thin dark edge; the Border color shows on accents only
+-- (selected, hover, switches, lines under titles). Warm = charcoal brown with quieter colored edges. Classic = the
+-- original flat black with full colored edges.
 -- Applied once at load, before any window is built (changing it needs a /reload).
 W.WINDOW_STYLES = {
-    { key = "soft",    label = "Soft" },
+    { key = "clean",   label = "Clean" },
+    { key = "soft",    label = "Warm" },
     { key = "classic", label = "Classic" },
 }
 local PALETTES = {
+    clean   = { bg = "0B0D10", header = "0F1216", sidebar = "090B0D", field = "07080A", card = "12151A",
+                cardHover = "1A1E25", button = "161A20", hover = "14171C", selected = "1B2028", line = "272B32" },
     classic = { bg = "111111", header = "141414", sidebar = "0D0D0D", field = "0A0A0A", card = "151515",
                 cardHover = "1D1D1D", button = "1A1A1A", hover = "181818", selected = "1E1E1E", line = "2A2A2A" },
     soft    = { bg = "16130F", header = "1B1713", sidebar = "12100D", field = "0E0C0A", card = "1C1814",
                 cardHover = "231E19", button = "201B16", hover = "1E1A15", selected = "27211B", line = "332C24" },
 }
 W.edgeAlpha = 1
+W.cleanEdges = false
+local CLEAN_EDGE = { 0.17, 0.18, 0.20 }
 function W.ApplyWindowStyle(key)
-    key = key or (CysUIDB and CysUIDB.windowStyle) or "soft"
-    local p = PALETTES[key] or PALETTES.soft
+    key = key or (CysUIDB and CysUIDB.windowStyle) or "clean"
+    local p = PALETTES[key] or PALETTES.clean
     for name, hex in pairs(p) do
         local c = Hex(hex)
         T[name][1], T[name][2], T[name][3] = c[1], c[2], c[3] -- in place: everything holding these tables follows
     end
-    local soft = (PALETTES[key] or PALETTES.soft) == PALETTES.soft
-    T.bg[4] = soft and 0.95 or 1
-    W.edgeAlpha = soft and 0.7 or 1
-    T.border[4] = W.edgeAlpha
+    W.cleanEdges = p == PALETTES.clean
+    T.bg[4] = p == PALETTES.classic and 1 or p == PALETTES.soft and 0.95 or 0.96
+    W.edgeAlpha = p == PALETTES.classic and 1 or 0.7
+    T.border[4], T.tint[4] = W.edgeAlpha, W.edgeAlpha
 end
 
 --------------------------------------------------------------------------------
@@ -91,11 +98,18 @@ function W.TrackEdge(t)
     return t
 end
 
+-- the same for a line drawn by hand in the accent color (T.tint)
+function W.TrackTint(t)
+    t.cysTheme = T.tint
+    frameTex[t] = true
+    return t
+end
+
 function W.Texture(parent, layer, color, sublevel)
     local t = parent:CreateTexture(nil, layer or "BACKGROUND", nil, sublevel or 0)
     t:SetColorTexture(color[1], color[2], color[3], color[4] or 1)
     if color == T.border then W.TrackEdge(t)
-    elseif color == T.brand or color == T.glow then
+    elseif color == T.brand or color == T.glow or color == T.tint then
         -- drawn in a theme colour: recoloured with the Border color setting too
         t.cysTheme = color
         frameTex[t] = true
@@ -116,7 +130,7 @@ end
 
 function W.SetBorder(edges, color)
     local isFrame = color == T.border
-    local theme = (color == T.brand or color == T.glow) and color or nil
+    local theme = (color == T.brand or color == T.glow or color == T.tint) and color or nil
     for i = 1, #edges do
         edges[i]:SetColorTexture(color[1], color[2], color[3], color[4] or 1)
         edges[i].cysFrame = isFrame
@@ -181,13 +195,15 @@ end
 function W.ApplyBorderStyle(key)
     key = key or (CysUIDB and CysUIDB.borderColor) or "gold"
     local c = W.BorderStyleColor(key)
-    T.border[1], T.border[2], T.border[3], T.border[4] = c[1], c[2], c[3], W.edgeAlpha or 1
+    T.tint[1], T.tint[2], T.tint[3], T.tint[4] = c[1], c[2], c[3], W.edgeAlpha or 1
+    local e = W.cleanEdges and CLEAN_EDGE or c
+    T.border[1], T.border[2], T.border[3], T.border[4] = e[1], e[2], e[3], W.cleanEdges and 1 or W.edgeAlpha or 1
     local fill, glow = ThemeColors(key, c)
     T.brand[1], T.brand[2], T.brand[3] = fill[1], fill[2], fill[3]
     T.glow[1], T.glow[2], T.glow[3] = glow[1], glow[2], glow[3]
     for t in pairs(frameTex) do
-        if t.cysFrame then t:SetColorTexture(c[1], c[2], c[3], W.edgeAlpha or 1)
-        elseif t.cysTheme then t:SetColorTexture(t.cysTheme[1], t.cysTheme[2], t.cysTheme[3], 1) end
+        if t.cysFrame then t:SetColorTexture(T.border[1], T.border[2], T.border[3], T.border[4])
+        elseif t.cysTheme then t:SetColorTexture(t.cysTheme[1], t.cysTheme[2], t.cysTheme[3], t.cysTheme[4] or 1) end
     end
     for _, fn in ipairs(styleCallbacks) do pcall(fn) end
 end
@@ -301,7 +317,7 @@ local function PaintButton(b, hover)
         -- the button colour with a little gold mixed in
         b.bg:SetColorTexture(base[1] + (br[1] - base[1]) * PRIMARY_TINT, base[2] + (br[2] - base[2]) * PRIMARY_TINT,
             base[3] + (br[3] - base[3]) * PRIMARY_TINT, 1)
-        W.SetBorder(b.edges, hover and T.glow or T.border)
+        W.SetBorder(b.edges, hover and T.glow or T.tint)
     else
         local bg = hover and T.cardHover or base
         b.bg:SetColorTexture(bg[1], bg[2], bg[3], 1)
@@ -852,6 +868,8 @@ end
 -- A short intro and a bulleted list in one block whose height follows its text (wrapped lines hang under their own
 -- text). Items are "text" or { "Gold label", "text" }. Returns the block; its bottom edge moves with the content.
 function W.Notes(parent, x, y, width, intro, items)
+    -- on a settings page the text stays inside the section's card (a wide font used to run it onto the edge)
+    if parent.cysSettingsPage and type(x) == "number" and x + width > 470 then width = 470 - x end
     local box = CreateFrame("Frame", nil, parent)
     box:SetPoint("TOPLEFT", x, y)
     box:SetSize(width, 20)

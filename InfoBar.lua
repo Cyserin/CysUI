@@ -499,7 +499,7 @@ function IB:Layout()
                 if i > 1 then
                     local sep = seps[slot][i - 1]
                     if not sep then
-                        sep = W.Texture(bar, "ARTWORK", T.border) -- gold, like the micro menu's
+                        sep = W.Texture(bar, "ARTWORK", T.tint) -- gold, like the micro menu's
                         sep:SetWidth(1)
                         seps[slot][i - 1] = sep
                     end
@@ -532,8 +532,11 @@ local function PlaceUnder(slot, targetKey, alignRight)
     if not (m and t and t.mover) then return false end
     local l, r, b = t.mover:GetLeft(), t.mover:GetRight(), t.mover:GetBottom()
     if not (l and r and b) then return false end
+    -- the chat's dark panel reaches 5 past its text on every side: line up with the panel
+    if targetKey == "chat" and _G.ChatFrame1 and ChatFrame1.cysPanel then l, r, b = max(l - 5, 0), r + 5, b - 5 end
     local h = bars[slot]:GetHeight()
     local y = b - h - 3
+    if y < 0 and y >= -8 then y = 0 end
     if y < 0 then return false end -- no room under it: leave the panel at its own spot
     CysUIDB.layout = CysUIDB.layout or {}
     local e = CysUIDB.layout[PANEL_KEYS[slot]] or {}

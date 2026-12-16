@@ -246,9 +246,9 @@ function MM.Enable()
         -- a thin gold separator to the right of each button except the last
         if i < numButtons then
             local sep = holder:CreateTexture(nil, "ARTWORK")
-            local c = T.border or { 1, 0.82, 0, 1 }
+            local c = T.tint
             sep:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
-            if W and W.TrackEdge then W.TrackEdge(sep) end
+            W.TrackTint(sep)
             seps[i] = sep
         end
     end

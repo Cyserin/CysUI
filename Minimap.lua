@@ -4,7 +4,7 @@
 -- Restyles Blizzard's minimap (it doesn't replace it, so tracking, mail, battlefield and
 -- the rest keep working):
 --   * a square map with a flat gold edge, the round art and zoom buttons gone
---   * a zone bar above it (colored by zone type, click for the world map)
+--   * the zone name inside the map's top edge, or in a bar above it (colored by zone type, click for the world map)
 --   * coordinates on the map
 --   * mouse-wheel zoom
 --   * movable and resizable with layout mode (/cui layout); it stays square
@@ -56,7 +56,7 @@ local ZONE_COLORS = {
     hostile = { 0.9, 0.2, 0.2 }, combat = { 0.9, 0.2, 0.2 }, arena = { 0.9, 0.2, 0.2 },
 }
 
-local zoneBar, coordsText
+local zoneBar, coordsText, zoneShade
 
 --------------------------------------------------------------------------------
 -- Right-click tracking menu
@@ -214,6 +214,14 @@ function MM:UpdateZone()
     local c = ZONE_COLORS[pvp or ""] or T.accent
     zoneBar.text:SetText(text)
     zoneBar.text:SetTextColor(c[1], c[2], c[3])
+    -- inside the map a long name gets a little smaller, then takes a second line
+    local size = zoneBar.cysInside and 12 or 11
+    local room = zoneBar:GetWidth() - 8
+    zoneBar.text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(size), "")
+    while size > 10 and zoneBar.text:GetUnboundedStringWidth() > room do
+        size = size - 1
+        zoneBar.text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(size), "")
+    end
 end
 
 function MM:UpdateCoords()
@@ -240,10 +248,40 @@ function MM:ApplyClock()
     end
 end
 
+-- the zone name sits inside the map (between the corner icons) or in a strip above it. The bar is a secure button, so
+-- it only moves out of combat.
+function MM:PlaceZone()
+    if not zoneBar then return end
+    if zoneBar.cysSecure and InCombatLockdown() then self.zonePending = true return end
+    local inside = DB().zoneSpot ~= "above"
+    zoneBar.cysInside = inside
+    zoneBar:ClearAllPoints()
+    zoneBar.text:ClearAllPoints()
+    if inside then
+        zoneBar:SetPoint("TOPLEFT", self.holder, "TOPLEFT", 27, -3)
+        zoneBar:SetPoint("TOPRIGHT", self.holder, "TOPRIGHT", -27, -3)
+        zoneBar:SetFrameStrata(Minimap:GetFrameStrata())
+        zoneBar:SetFrameLevel(Minimap:GetFrameLevel() + 6)
+        zoneBar.text:SetPoint("TOPLEFT", 4, -4)
+        zoneBar.text:SetPoint("TOPRIGHT", -4, -4)
+    else
+        zoneBar:SetPoint("BOTTOMLEFT", self.holder, "TOPLEFT", 0, 3)
+        zoneBar:SetPoint("BOTTOMRIGHT", self.holder, "TOPRIGHT", 0, 3)
+        zoneBar.text:SetPoint("LEFT", 4, 0)
+        zoneBar.text:SetPoint("RIGHT", -4, 0)
+    end
+    zoneBar.text:SetWordWrap(inside)
+    if zoneBar.text.SetMaxLines then zoneBar.text:SetMaxLines(inside and 2 or 1) end
+    zoneBar.bg:SetShown(not inside)
+    zoneBar.line:SetShown(not inside)
+    if zoneShade then zoneShade:SetShown(inside and DB().zoneText and true or false) end
+end
+
 function MM:Apply()
     local db = DB()
     self:ApplyClock()
     if zoneBar and not (zoneBar.cysSecure and InCombatLockdown()) then zoneBar:SetShown(db.zoneText and true or false) end
+    self:PlaceZone()
     if coordsText then coordsText:SetShown(db.coords and true or false) end
     self:UpdateZone()
     self:UpdateCoords()
@@ -446,6 +484,13 @@ function MM.Enable()
         overlay:SetAllPoints(Minimap)
         overlay:SetFrameLevel(Minimap:GetFrameLevel() + 3)
         W.Border(overlay, 1, T.border, "OVERLAY")
+        -- a soft shadow along the top so the zone name reads on snow and sand
+        zoneShade = overlay:CreateTexture(nil, "ARTWORK")
+        zoneShade:SetPoint("TOPLEFT", 1, -1)
+        zoneShade:SetPoint("TOPRIGHT", -1, -1)
+        zoneShade:SetHeight(34)
+        zoneShade:SetTexture("Interface\\Buttons\\WHITE8X8")
+        zoneShade:SetGradient("VERTICAL", CreateColor(0, 0, 0, 0), CreateColor(0, 0, 0, 0.75))
         coordsText = overlay:CreateFontString(nil, "OVERLAY")
         coordsText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(11), "OUTLINE")
         coordsText:SetTextColor(T.accent[1], T.accent[2], T.accent[3])
@@ -469,16 +514,17 @@ function MM.Enable()
             zoneBar = CreateFrame("Button", nil, holder)
         end
         zoneBar:SetHeight(20)
-        zoneBar:SetPoint("BOTTOMLEFT", holder, "TOPLEFT", 0, 3)
-        zoneBar:SetPoint("BOTTOMRIGHT", holder, "TOPRIGHT", 0, 3)
-        -- flat: a soft dark strip with a thin line under it, no box (the zone name carries the color)
-        W.Texture(zoneBar, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.65 }):SetAllPoints()
+        -- above the map: a soft dark strip with a thin line under it; inside the map: just the name
+        zoneBar.bg = W.Texture(zoneBar, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.65 })
+        zoneBar.bg:SetAllPoints()
         local underline = zoneBar:CreateTexture(nil, "BORDER")
-        underline:SetColorTexture(T.border[1], T.border[2], T.border[3], 0.35)
+        underline:SetColorTexture(T.tint[1], T.tint[2], T.tint[3], 0.35)
+        zoneBar.line = underline
         underline:SetPoint("BOTTOMLEFT"); underline:SetPoint("BOTTOMRIGHT"); underline:SetHeight(1)
         zoneBar.text = W.Text(zoneBar, 11, T.accent, "CENTER")
-        zoneBar.text:SetPoint("CENTER", 0, 0)
-        zoneBar.text:SetWidth(size - 8)
+        zoneBar.text:SetShadowColor(0, 0, 0, 1)
+        zoneBar.text:SetShadowOffset(1, -1)
+        MM:PlaceZone()
         if not zoneBar.cysSecure then zoneBar:SetScript("OnClick", function() if ToggleWorldMap then ToggleWorldMap() end end) end
     end)
 
@@ -504,7 +550,11 @@ function MM.Enable()
     for _, ev in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD" }) do
         pcall(events.RegisterEvent, events, ev)
     end
-    events:SetScript("OnEvent", function() MM:UpdateZone() end)
+    pcall(events.RegisterEvent, events, "PLAYER_REGEN_ENABLED")
+    events:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_REGEN_ENABLED" then if MM.zonePending then MM.zonePending = nil; MM:Apply() end return end
+        MM:UpdateZone()
+    end)
     C_Timer.NewTicker(0.5, function() MM:UpdateCoords() end)
 
     MM:Apply()
@@ -514,7 +564,7 @@ CUI:RegisterModule({
     key = "minimap",
     name = "Minimap",
     addon = "CysUI",
-    desc = "Square gold-edged minimap with a zone bar, coordinates, mouse-wheel zoom and layout-mode positioning.",
+    desc = "Square minimap with the zone name, coordinates, mouse-wheel zoom and layout-mode positioning.",
     onEnable = MM.Enable,
     open = function() CUI:OpenConfig("Minimap") end,
 })
@@ -535,8 +585,9 @@ CUI:RegisterPage("Minimap", function(page)
     pv.zone = CreateFrame("Frame", nil, pv)
     pv.zone:SetSize(140, 16)
     pv.zone:SetPoint("TOP", 0, 0)
-    W.Texture(pv.zone, "BACKGROUND", T.header):SetAllPoints()
-    W.Border(pv.zone, 1, T.line, "BORDER")
+    pv.zoneBg = W.Texture(pv.zone, "BACKGROUND", T.header)
+    pv.zoneBg:SetAllPoints()
+    pv.zoneEdges = W.Border(pv.zone, 1, T.line, "BORDER")
     pv.zoneText = W.Text(pv.zone, 10, T.green, "CENTER")
     pv.zoneText:SetPoint("CENTER", 0, 0)
     pv.map = CreateFrame("Frame", nil, pv)
@@ -558,6 +609,12 @@ CUI:RegisterPage("Minimap", function(page)
         local zone = (GetMinimapZoneText and GetMinimapZoneText()) or ""
         self.zoneText:SetText(zone ~= "" and zone or "Your zone")
         self.zone:SetShown(db.zoneText and true or false)
+        local inside = db.zoneSpot ~= "above"
+        self.zone:ClearAllPoints()
+        if inside then self.zone:SetPoint("TOP", self.map, "TOP", 0, -3) else self.zone:SetPoint("TOP", 0, 0) end
+        self.zone:SetFrameLevel(self.map:GetFrameLevel() + 2)
+        self.zoneBg:SetShown(not inside)
+        W.ShowBorder(self.zoneEdges, not inside)
         local x, y
         local mapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
         if mapID and C_Map.GetPlayerMapPosition then
@@ -576,7 +633,16 @@ CUI:RegisterPage("Minimap", function(page)
             function(on) db[key] = on; MM:Apply(); pv:Refresh() end)
         cb:SetPoint("TOPLEFT", 4, y)
     end
-    Check("Zone bar above the map", "zoneText", -34)
+    local zl = W.Text(page, 12, T.text)
+    zl:SetPoint("TOPLEFT", 4, -38)
+    zl:SetText("Zone name")
+    W.Dropdown(page, 170, { { "inside", "Inside the map" }, { "above", "Above the map" }, { "off", "Hidden" } },
+        function() return not db.zoneText and "off" or db.zoneSpot == "above" and "above" or "inside" end,
+        function(v)
+            db.zoneText = v ~= "off"
+            if v ~= "off" then db.zoneSpot = v end
+            MM:Apply(); pv:Refresh()
+        end):SetPoint("TOPLEFT", 90, -34)
     Check("Coordinates on the map", "coords", -60)
     Check("Zoom with the mouse wheel", "wheelZoom", -86)
     Check("Blizzard's clock under the map", "clock", -112)

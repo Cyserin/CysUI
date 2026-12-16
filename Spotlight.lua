@@ -16,6 +16,14 @@ local T = W.T
 local SPOTLIGHT = {
     version = "0.58.61",
     items = {
+        { title = "A cleaner look", page = "Skins",
+          icon = "Interface\\Icons\\INV_Misc_Gem_Sapphire_02",
+          text = "Near-black panels with thin dark edges everywhere, chat tabs in one strip, and the zone name inside the minimap. Your Border color marks what is selected or switched on.",
+          where = "Interface: Skins, Window style. Warm brings the brown look back."},
+        { title = "Weapon Swap, easier to read", page = "Weapon Swap", module = "weaponswap",
+          icon = "Interface\\Icons\\INV_Sword_27",
+          text = "The set you wear is in color inside a gold frame. Drop a weapon on the box to change a set. Sets that share a weapon swap right every time.",
+          where = "Frames & Combat: Handy Extras, Weapon Swap."},
         { title = "Warnings", page = "Warnings", module = "alerts",
           icon = "Interface\\Icons\\Spell_Nature_Reincarnation",
           text = "One spot for everything that warns you: loose mobs, failed taunts, pulling aggro, kicks, Battle Shout, healer mana, deaths, raid warnings. Big means act now, the rest is a small line.",
@@ -78,7 +86,7 @@ CUI:RegisterPage("New", function(page)
         card:SetWidth(width)
         W.Texture(card, "BACKGROUND", T.card):SetAllPoints()
         W.Border(card, 1, T.line, "BORDER")
-        local stripe = W.Texture(card, "ARTWORK", T.border)
+        local stripe = W.Texture(card, "ARTWORK", T.tint)
         stripe:SetPoint("TOPLEFT", 1, -1); stripe:SetPoint("BOTTOMLEFT", 1, 1); stripe:SetWidth(2)
 
         local icon = card:CreateTexture(nil, "ARTWORK")

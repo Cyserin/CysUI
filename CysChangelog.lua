@@ -158,7 +158,8 @@ local function CreateWindow()
 
     Texture(f, "BACKGROUND", C.bg, 0.98):SetAllPoints()
     local edges = {}
-    for i = 1, 4 do edges[i] = Texture(f, "BORDER", C.gold) end
+    local theme = CysUI and CysUI.W and CysUI.W.T
+    for i = 1, 4 do edges[i] = Texture(f, "BORDER", theme and theme.border or C.gold) end -- the window style's edge
     edges[1]:SetPoint("TOPLEFT");     edges[1]:SetPoint("TOPRIGHT");     edges[1]:SetHeight(1)
     edges[2]:SetPoint("BOTTOMLEFT");  edges[2]:SetPoint("BOTTOMRIGHT");  edges[2]:SetHeight(1)
     edges[3]:SetPoint("TOPLEFT");     edges[3]:SetPoint("BOTTOMLEFT");   edges[3]:SetWidth(1)

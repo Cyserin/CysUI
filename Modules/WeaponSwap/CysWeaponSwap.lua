@@ -4,9 +4,9 @@
 -- Two weapon sets (for example a one-hander + shield and a two-hander) and one key that swaps between
 -- them. Weapons only: main hand and off hand. Works in combat.
 --
--- How: a secure button runs the game's own /equipslot lines. Each press, a secure snippet puts the other
--- set's lines into the button just before it runs. Out of combat the button is told which set you are
--- wearing, so the next press always goes to the other one.
+-- How: a secure button runs the game's own /equipslot lines. Each press, a secure snippet looks at what you are
+-- wearing (the game's own [equipped:...] check, which also works in a fight) and puts the other set's lines into the
+-- button just before it runs. Two sets that can't be told apart that way (the same kinds of weapon in both) take turns.
 --------------------------------------------------------------------------------
 local CUI = CysUI
 local W = CUI.W
@@ -100,59 +100,131 @@ end
 
 local function IsTwoHand(id) return id and ItemInfo(id) == "INVTYPE_2HWEAPON" end
 
-local button, keyOwner
+-- Which set you are wearing: "a", "b" or nil. Both hands count: two sets often share the same main hand
+-- (sword + sword and sword + shield).
+local function Match(set, mh, oh)
+    if not set.mh or set.mh ~= mh then return 0 end
+    if IsTwoHand(set.mh) then return 2 end
+    if not set.oh then return 1 end -- no off hand picked: fits with any, but a set that names it wins
+    return set.oh == oh and 2 or 0
+end
+local function Worn()
+    local sets = Sets()
+    local mh, oh = GetInventoryItemID("player", MH), GetInventoryItemID("player", OH)
+    local a, b = Match(sets.a, mh, oh), Match(sets.b, mh, oh)
+    if a == 0 and b == 0 then return nil end
+    return a >= b and "a" or "b"
+end
+WS.Worn = Worn
+
+local button, header, keyOwner
 local pending = false
 local box -- the on-screen weapon box (declared up here so every function below sees the same one)
 
 --------------------------------------------------------------------------------
 -- Secure button
 --------------------------------------------------------------------------------
-local function MacroFor(set)
+local function MacroFor(set, other)
     if not set.mh then return "" end
-    local text = format("/equipslot %d item:%d", MH, set.mh)
-    if set.oh and not IsTwoHand(set.mh) then text = text .. format("\n/equipslot %d item:%d", OH, set.oh) end
+    local main = format("/equipslot %d item:%d", MH, set.mh)
+    if not set.oh or IsTwoHand(set.mh) then return main end
+    local off = format("/equipslot %d item:%d", OH, set.oh)
+    -- the same main hand in both sets: the off hand is the swap, so it goes first
+    if other.mh == set.mh then return off .. "\n" .. main end
+    return main .. "\n" .. off
+end
+
+-- the kinds of weapon in a set, in the game's own words ("Shields", "Two-Handed Axes"), main hand first
+local function Kinds(set)
+    local f = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local list, has = {}, {}
+    for _, id in ipairs({ set.mh or 0, (not IsTwoHand(set.mh)) and set.oh or 0 }) do
+        if f and id ~= 0 then
+            local _, _, sub, _, _, class, subClass = f(id)
+            -- "Miscellaneous" armor (held in the off hand) is also every ring and trinket: no use as a check
+            if type(sub) == "string" and sub ~= "" and not sub:find("[%[%],;/:]") and not (class == 4 and subClass == 0) and not has[sub] then
+                has[sub] = true
+                list[#list + 1] = sub
+            end
+        end
+    end
+    return list, has
+end
+
+-- "[equipped:Shields] b; [equipped:One-Handed Swords] a; none", or nil when the two sets look the same to the game
+local function WornCheck(sets)
+    if not (sets.a.mh and sets.b.mh and SecureCmdOptionParse) then return nil end
+    local la, ha = Kinds(sets.a)
+    local lb, hb = Kinds(sets.b)
+    local onlyA, onlyB
+    for _, k in ipairs(la) do if not hb[k] then onlyA = k end end
+    for _, k in ipairs(lb) do if not ha[k] then onlyB = k end end
+    if not (onlyA or onlyB) then return nil end
+    local text = ""
+    if onlyB then text = text .. "[equipped:" .. onlyB .. "] b; " end
+    if onlyA then text = text .. "[equipped:" .. onlyA .. "] a; " end
+    if not onlyA and la[1] then text = text .. "[equipped:" .. la[1] .. "] a; " end
+    if not onlyB and lb[1] then text = text .. "[equipped:" .. lb[1] .. "] b; " end
+    text = text .. "none"
+    -- only trusted when it agrees with what you are wearing right now
+    local worn = Worn()
+    if worn then
+        local ok, says = pcall(SecureCmdOptionParse, text)
+        if not ok or says ~= worn then return nil end
+    end
     return text
 end
 
--- out of combat: hand the button both sets and which one comes next
+-- out of combat: hand the button both sets, how to tell which one is on, and which one comes next
+local boundKey
 function WS:Apply()
     if not button then return end
     if InCombatLockdown() then pending = true; return end
     pending = false
     local db = DB()
     local sets = Sets()
-    button:SetAttribute("cys-macro-a", MacroFor(sets.a))
-    button:SetAttribute("cys-macro-b", MacroFor(sets.b))
-    local worn = GetInventoryItemID("player", MH)
-    local nxt = "a"
-    if worn and worn == sets.a.mh and sets.b.mh then nxt = "b" end
-    button:SetAttribute("cys-next", nxt)
+    header:SetAttribute("cys-macro-a", MacroFor(sets.a, sets.b))
+    header:SetAttribute("cys-macro-b", MacroFor(sets.b, sets.a))
+    header:SetAttribute("cys-worn", WornCheck(sets))
+    header:SetAttribute("cys-next", Worn() == "a" and "b" or "a")
 
-    ClearOverrideBindings(keyOwner)
-    if db.key and db.key ~= "" then SetOverrideBindingClick(keyOwner, true, db.key, "CysWeaponSwapButton", "LeftButton") end
+    local key = db.key and db.key ~= "" and db.key or nil
+    if key ~= boundKey then
+        boundKey = key
+        ClearOverrideBindings(keyOwner)
+        if key then SetOverrideBindingClick(keyOwner, true, key, "CysWeaponSwapButton", "LeftButton") end
+    end
 end
 
+-- runs on the key's button and on the on-screen box; owner = the header that holds the sets
 local PRE_CLICK = [=[
-    local nxt = self:GetAttribute("cys-next") or "a"
-    local text = self:GetAttribute("cys-macro-" .. nxt)
+    if button == "RightButton" then return end
+    local check = owner:GetAttribute("cys-worn")
+    local on = check and SecureCmdOptionParse(check)
+    local nxt
+    if on == "a" then nxt = "b"
+    elseif on == "b" or on == "none" then nxt = "a"
+    else nxt = owner:GetAttribute("cys-next") or "a" end
+    local text = owner:GetAttribute("cys-macro-" .. nxt)
     if not text or text == "" then
         nxt = nxt == "a" and "b" or "a"
-        text = self:GetAttribute("cys-macro-" .. nxt)
+        text = owner:GetAttribute("cys-macro-" .. nxt)
         if not text or text == "" then return false end
     end
     self:SetAttribute("macrotext", text)
-    self:SetAttribute("cys-next", nxt == "a" and "b" or "a")
+    owner:SetAttribute("cys-next", nxt == "a" and "b" or "a")
 ]=]
 
 local function Build()
     button = CreateFrame("Button", "CysWeaponSwapButton", UIParent, "SecureActionButtonTemplate")
     button:SetSize(1, 1)
     button:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", -50, -50) -- off screen; only the key clicks it
-    button:RegisterForClicks("AnyUp")
-    button:SetAttribute("useOnKeyDown", false) -- registered for key up only, so it must act on up
+    -- acts the moment the key goes down, like the action bars: letting go of Alt / Shift first can't lose the press
+    button:RegisterForClicks("AnyDown")
+    button:SetAttribute("useOnKeyDown", true)
     button:SetAttribute("type", "macro")
     button:SetAttribute("macrotext", "")
-    local header = CreateFrame("Frame", "CysWeaponSwapHeader", UIParent, "SecureHandlerBaseTemplate")
+    header = CreateFrame("Frame", "CysWeaponSwapHeader", UIParent, "SecureHandlerBaseTemplate")
     SecureHandlerWrapScript(button, "OnClick", header, PRE_CLICK)
 
     keyOwner = CreateFrame("Frame")
@@ -176,7 +248,7 @@ local function Build()
             if WS.equipPending then WS.EquipSpecWeapons() end
             if WS.boxPending then WS.ShowBox() end
             WS:Apply()
-        elseif pending or arg1 == MH then
+        elseif pending or arg1 == MH or arg1 == OH then
             WS:Apply()
         end
     end)
@@ -193,8 +265,7 @@ function WS.EquipSpecWeapons()
     if InCombatLockdown() then WS.equipPending = true; return end
     WS.equipPending = nil
     local sets = Sets()
-    local worn = GetInventoryItemID("player", MH)
-    if worn and (worn == sets.a.mh or worn == sets.b.mh) then return end
+    if Worn() then return end
     local set = sets.a.mh and sets.a or sets.b
     if not set.mh then return end
     Equip(set.mh, MH)
@@ -227,8 +298,8 @@ CUI:RegisterModule({
 })
 
 --------------------------------------------------------------------------------
--- On-screen box: a small action button. Both sets side by side, the one you wear bright and the other dimmed;
--- click it (in combat too) to swap, your key in the corner. Sets are edited on the settings page.
+-- On-screen box: a small action button. Both sets side by side: the one you wear in color inside a gold frame, the
+-- other grey with your key on it. Click it (in combat too) to swap. Drop a weapon on an icon to change that set.
 --------------------------------------------------------------------------------
 local BuildBox -- defined further down
 
@@ -261,13 +332,60 @@ local allSlots = {}
 function WS.PaintAll()
     for _, s in ipairs(allSlots) do s:Paint() end
     if box then box:Paint() end
+    if WS.PaintTitles then WS.PaintTitles() end
 end
+
+-- the weapon, shield or off-hand item on your cursor, or nil
+local function HeldItem()
+    local kind, id = GetCursorInfo()
+    if kind ~= "item" or type(id) ~= "number" then return nil end
+    local loc = ItemInfo(id)
+    if not (MH_TYPES[loc] or OH_TYPES[loc]) then return nil, true end
+    return id, true, loc
+end
+
+-- Put what you hold into a set (the page's slots and the on-screen box both use this). It finds the right hand by
+-- itself: a shield dropped on the main hand goes to the off hand. Returns true when there was an item to handle.
+function WS.Drop(set, field)
+    local id, any, loc = HeldItem()
+    if not any then return false end
+    if not id then
+        UIErrorsFrame:AddMessage("Only weapons, shields and off-hand items go in a weapon set.", 1, 0.3, 0.3)
+        return true
+    end
+    if InCombatLockdown() then
+        UIErrorsFrame:AddMessage("Weapon sets can be changed after the fight.", 1, 0.8, 0.2)
+        return true
+    end
+    if not (field == "mh" and MH_TYPES or OH_TYPES)[loc] then field = field == "mh" and "oh" or "mh" end
+    set[field] = id
+    if loc == "INVTYPE_2HWEAPON" then set.oh = nil
+    elseif field == "oh" and IsTwoHand(set.mh) then set.mh = nil end -- no off hand beside a two-hander
+    ClearCursor()
+    WS:Apply()
+    WS.PaintAll()
+    return true
+end
+
+-- while you hold a weapon, every slot you can drop it on lights up
+local holding = false
+local cursor = CreateFrame("Frame")
+pcall(cursor.RegisterEvent, cursor, "CURSOR_CHANGED")
+pcall(cursor.RegisterEvent, cursor, "PLAYER_REGEN_DISABLED")
+pcall(cursor.RegisterEvent, cursor, "PLAYER_REGEN_ENABLED")
+function WS.CheckCursor()
+    local now = HeldItem() ~= nil
+    if now == holding then return end
+    holding = now
+    for _, s in ipairs(allSlots) do s:Light(now) end
+    if box then box:Drops(now) end
+end
+cursor:SetScript("OnEvent", function() WS.CheckCursor() end)
 
 -- a weapon slot: drop a weapon on it (or click while holding one), right-click to empty.
 -- getSet() returns the set this slot edits right now (it changes with the spec), so slots never hold on
 -- to one table.
 local function Slot(page, getSet, field, label, size)
-    local paintAll = WS.PaintAll
     local b = CreateFrame("Button", nil, page)
     b:SetSize(size or 40, size or 40)
     allSlots[#allSlots + 1] = b
@@ -296,29 +414,15 @@ local function Slot(page, getSet, field, label, size)
         self:SetAlpha(blocked and 0.35 or 1)
     end
 
-    local function Take()
-        local kind, id = GetCursorInfo()
-        if kind ~= "item" or not id then return false end
-        local loc = ItemInfo(id)
-        local ok = (field == "mh" and MH_TYPES[loc]) or (field == "oh" and OH_TYPES[loc])
-        if not ok then
-            UIErrorsFrame:AddMessage(field == "mh" and "That can't go in the main hand." or "That can't go in the off hand.", 1, 0.3, 0.3)
-            return true
-        end
-        local set = getSet()
-        set[field] = id
-        if field == "mh" and loc == "INVTYPE_2HWEAPON" then set.oh = nil end
-        ClearCursor()
-        paintAll()
-        WS:Apply()
-        return true
-    end
+    function b:Light(on) W.SetBorder(self.edges, on and T.accent or T.border) end
+
+    local function Take() return WS.Drop(getSet(), field) end
     b:SetScript("OnReceiveDrag", Take)
     b:SetScript("OnClick", function(_, mouse)
         if mouse == "RightButton" then
             getSet()[field] = nil
-            paintAll()
             WS:Apply()
+            WS.PaintAll()
         else
             Take()
         end
@@ -330,14 +434,14 @@ local function Slot(page, getSet, field, label, size)
         if set[field] then
             GameTooltip:SetItemByID(set[field])
             GameTooltip:AddLine(" ")
-            GameTooltip:AddLine("Right-click to empty this slot", 0.6, 0.6, 0.6)
+            GameTooltip:AddLine("Drop another weapon here to change it. Right-click to empty this slot.", 0.6, 0.6, 0.6)
         else
             GameTooltip:AddLine(label, T.accent[1], T.accent[2], T.accent[3])
             GameTooltip:AddLine("Drop a weapon from your bags here", 1, 1, 1)
         end
         GameTooltip:Show()
     end)
-    b:SetScript("OnLeave", function(self) W.SetBorder(self.edges, T.border); GameTooltip:Hide() end)
+    b:SetScript("OnLeave", function(self) self:Light(holding); GameTooltip:Hide() end)
     return b
 end
 
@@ -351,17 +455,19 @@ local function ShortKey(key)
 end
 
 BuildBox = function()
-    local S, GAP, PAD, SEP = 28, 2, 4, 8
-    -- a secure button that clicks the hidden swap button: works in combat, same as your key
+    local S, GAP, PAD, SEP = 30, 2, 6, 12
+    local GREY_TEXT = { 0.85, 0.85, 0.85 }
+    -- a secure button with the same swap as your key: works in combat
     local f = CreateFrame("Button", "CysWeaponSwapBox", UIParent, "SecureActionButtonTemplate")
     box = f
     f:SetSize(PAD * 2 + (S * 2 + GAP) * 2 + SEP, S + PAD * 2)
     f:SetFrameStrata("MEDIUM")
-    f:RegisterForClicks("AnyUp")
+    f:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     f:SetAttribute("useOnKeyDown", false)
-    f:SetAttribute("type1", "click")
-    f:SetAttribute("clickbutton1", button)
-    W.Texture(f, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.85 }):SetAllPoints()
+    f:SetAttribute("*type1", "macro") -- "*": also with Alt, Ctrl or Shift held
+    f:SetAttribute("macrotext", "")
+    SecureHandlerWrapScript(f, "OnClick", header, PRE_CLICK)
+    W.Texture(f, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.88 }):SetAllPoints()
     f.edges = W.Border(f, 1, T.line, "BORDER")
 
     -- one weapon icon (display only)
@@ -369,7 +475,7 @@ BuildBox = function()
         local i = CreateFrame("Frame", nil, parent)
         i:SetSize(S, S)
         W.Texture(i, "BACKGROUND", T.field):SetAllPoints()
-        i.edges = W.Border(i, 1, T.border, "BORDER")
+        W.Border(i, 1, { 0, 0, 0, 1 }, "BORDER")
         i.tex = i:CreateTexture(nil, "ARTWORK")
         i.tex:SetPoint("TOPLEFT", 1, -1)
         i.tex:SetPoint("BOTTOMRIGHT", -1, 1)
@@ -377,23 +483,35 @@ BuildBox = function()
         return i
     end
 
-    local groups = {}
+    local groups, drops = {}, {}
     for n, key in ipairs({ "a", "b" }) do
         local g = CreateFrame("Frame", nil, f)
         g:SetSize(S * 2 + GAP, S)
         g:SetPoint("LEFT", PAD + (n - 1) * (S * 2 + GAP + SEP), 0)
         g.key = key
+        -- the set you wear: a gold frame around the pair and a soft gold wash behind it
+        local frame = CreateFrame("Frame", nil, g)
+        frame:SetPoint("TOPLEFT", -4, 4)
+        frame:SetPoint("BOTTOMRIGHT", 4, -4)
+        frame:SetFrameLevel(g:GetFrameLevel())
+        W.Texture(frame, "BACKGROUND", { T.accent[1], T.accent[2], T.accent[3], 0.22 }):SetAllPoints()
+        W.Border(frame, 2, T.accent, "BORDER")
+        g.worn = frame
         g.mh = Icon(g)
         g.mh:SetPoint("LEFT")
         g.oh = Icon(g)
         g.oh:SetPoint("LEFT", g.mh, "RIGHT", GAP, 0)
-        -- a thin gold line under the set you wear
-        g.mark = W.Texture(g, "OVERLAY", T.accent)
-        g.mark:SetHeight(2)
-        g.mark:SetPoint("TOPLEFT", g, "BOTTOMLEFT", 0, -1)
-        g.mark:SetPoint("TOPRIGHT", g, "BOTTOMRIGHT", 0, -1)
+        local over = CreateFrame("Frame", nil, g)
+        over:SetAllPoints()
+        over:SetFrameLevel(g:GetFrameLevel() + 5)
+        g.shade = W.Texture(over, "BACKGROUND", { 0, 0, 0, 0.45 }) -- over the set you are not wearing
+        g.shade:SetAllPoints()
+        g.keyText = over:CreateFontString(nil, "OVERLAY")
+        g.keyText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(11), "OUTLINE")
+        g.keyText:SetTextColor(GREY_TEXT[1], GREY_TEXT[2], GREY_TEXT[3])
+        g.keyText:SetPoint("CENTER", 0, 0)
         -- a short gold flash when this set goes on
-        g.flash = W.Texture(g, "OVERLAY", { T.accent[1], T.accent[2], T.accent[3], 0.45 })
+        g.flash = W.Texture(over, "OVERLAY", { T.accent[1], T.accent[2], T.accent[3], 0.45 })
         g.flash:SetAllPoints()
         g.flash:SetBlendMode("ADD")
         g.flash:SetAlpha(0)
@@ -404,72 +522,88 @@ BuildBox = function()
         fade:SetDuration(0.45)
         g.flashAnim = ag
         groups[n] = g
+
+        -- a drop spot over each icon, there only while you hold a weapon (so a click never swaps by accident then)
+        for _, field in ipairs({ "mh", "oh" }) do
+            local d = CreateFrame("Button", nil, f)
+            d:SetAllPoints(g[field])
+            d:SetFrameLevel(f:GetFrameLevel() + 20)
+            d:RegisterForClicks("LeftButtonUp")
+            d.fill = W.Texture(d, "ARTWORK", { T.accent[1], T.accent[2], T.accent[3], 0.4 })
+            d.fill:SetAllPoints()
+            d.fill:SetAlpha(0.35)
+            W.Border(d, 2, T.accent, "OVERLAY")
+            local function Take() WS.Drop(Sets()[key], field) end
+            d:SetScript("OnReceiveDrag", Take)
+            d:SetScript("OnClick", Take)
+            d:SetScript("OnEnter", function(self)
+                self.fill:SetAlpha(1)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:AddLine(format("Set %d, %s", n, field == "mh" and "main hand" or "off hand"), T.accent[1], T.accent[2], T.accent[3])
+                GameTooltip:AddLine("Drop it here", 1, 1, 1)
+                GameTooltip:Show()
+            end)
+            d:SetScript("OnLeave", function(self) self.fill:SetAlpha(0.35); GameTooltip:Hide() end)
+            d:Hide()
+            drops[#drops + 1] = d
+        end
     end
-    -- a small divider between the two sets
-    local div = W.Texture(f, "ARTWORK", T.line)
-    div:SetSize(1, S - 8)
-    div:SetPoint("LEFT", PAD + S * 2 + GAP + SEP / 2, 0)
+    function f:Drops(on) for _, d in ipairs(drops) do d:SetShown(on) end end
 
-    local overlay = CreateFrame("Frame", nil, f)
-    overlay:SetAllPoints()
-    overlay:SetFrameLevel(f:GetFrameLevel() + 10)
-    f.keyText = W.Text(overlay, 9, T.text, "RIGHT")
-    f.keyText:SetPoint("TOPRIGHT", -3, -2)
-    f.specText = W.Text(overlay, 8, T.dim, "LEFT")
-    f.specText:SetPoint("BOTTOMLEFT", 3, 2)
-
-    local function PaintIcon(i, id, ghostOf)
-        local _, icon = ItemInfo(id or ghostOf)
+    local function PaintIcon(i, id, worn, ghost)
+        local _, icon = ItemInfo(id)
         if icon then
             i.tex:SetTexture(icon)
+            i.tex:SetDesaturated(ghost or not worn)
+            i.tex:SetAlpha(ghost and 0.35 or 1) -- the two-hander, faint in the off hand
             i.tex:Show()
-            i.tex:SetDesaturated(ghostOf and true or false) -- the two-hander, greyed out in the off hand
-            i.tex:SetAlpha(ghostOf and 0.35 or 1)
         else
             i.tex:Hide()
         end
     end
 
-    local lastWorn
+    local last
     function f:Paint()
-        local sets = Sets()
-        local worn = GetInventoryItemID("player", MH)
-        local db = DB()
+        local sets, worn = Sets(), Worn()
+        local key = ShortKey(DB().key)
+        local nxt = worn == "a" and "b" or "a"
         for _, g in ipairs(groups) do
             local set = sets[g.key]
-            PaintIcon(g.mh, set.mh)
-            PaintIcon(g.oh, (not IsTwoHand(set.mh)) and set.oh or nil, IsTwoHand(set.mh) and set.mh or nil)
-            local on = worn and set.mh == worn
-            g:SetAlpha(on and 1 or (self:IsMouseOver() and 0.8 or 0.45))
-            g.mark:SetShown(on and true or false)
-            if on and lastWorn and lastWorn ~= worn then g.flashAnim:Stop(); g.flashAnim:Play() end
+            local on = g.key == worn
+            local two = IsTwoHand(set.mh)
+            PaintIcon(g.mh, set.mh, on)
+            PaintIcon(g.oh, two and set.mh or set.oh, on, two)
+            g.worn:SetShown(on)
+            g.shade:SetShown(not on)
+            g.keyText:SetText(g.key == nxt and set.mh and key or "")
+            if on and last and last ~= worn then g.flashAnim:Stop(); g.flashAnim:Play() end
         end
-        lastWorn = worn
-        self.keyText:SetText(ShortKey(db.key))
-        self.specText:SetText("T" .. ActiveSpec())
+        last = worn or last
     end
 
     f:HookScript("OnClick", function(_, mouse)
         if mouse == "RightButton" and not InCombatLockdown() then CUI:OpenConfig("Weapon Swap") end
     end)
-    f:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     f:SetScript("OnEnter", function(self)
         W.SetBorder(self.edges, T.glow)
-        self:Paint()
+        WS.CheckCursor()
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("Weapon Swap", T.accent[1], T.accent[2], T.accent[3])
-        GameTooltip:AddLine("Talent " .. ActiveSpec() .. " sets", 0.7, 0.7, 0.7)
+        local worn = Worn()
+        GameTooltip:AddLine("Talent " .. ActiveSpec() .. (worn and (worn == "a" and ", wearing Set 1" or ", wearing Set 2") or ""), 0.7, 0.7, 0.7)
         GameTooltip:AddLine(" ")
         GameTooltip:AddDoubleLine("Click", "Swap sets (works in combat)", 1, 1, 1, 0.8, 0.8, 0.8)
-        GameTooltip:AddDoubleLine("Right-click", "Edit sets", 1, 1, 1, 0.8, 0.8, 0.8)
+        GameTooltip:AddDoubleLine("Drop a weapon", "Put it in that set", 1, 1, 1, 0.8, 0.8, 0.8)
+        GameTooltip:AddDoubleLine("Right-click", "Open the settings", 1, 1, 1, 0.8, 0.8, 0.8)
         local key = DB().key
         if key then GameTooltip:AddDoubleLine("Key", GetBindingText(key), 1, 1, 1, 0.8, 0.8, 0.8) end
         GameTooltip:Show()
     end)
-    f:SetScript("OnLeave", function(self) W.SetBorder(self.edges, T.line); GameTooltip:Hide(); self:Paint() end)
+    f:SetScript("OnLeave", function(self) W.SetBorder(self.edges, T.line); GameTooltip:Hide() end)
 
     f:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
-    f:SetScript("OnEvent", function(self) self:Paint() end)
+    f:RegisterEvent("PLAYER_ENTERING_WORLD")
+    f:SetScript("OnEvent", function() WS.PaintAll() end)
     CUI:RegisterMovable(f, "weaponswap", "Weapon Swap", { point = "CENTER", x = -260, y = 70 })
     WS.PaintAll()
 end
@@ -543,11 +677,18 @@ CUI:RegisterPage("Weapon Swap", function(page)
     watch:SetScript("OnEvent", function() view = ActiveSpec(); PaintTabs(); PaintAll() end)
 
     -- the two sets of the spec picked above
+    local titles = {}
+    WS.PaintTitles = function()
+        local worn = view == ActiveSpec() and Worn() or nil
+        for _, t in ipairs(titles) do
+            t.text:SetText(t.title .. (t.which == worn and "   |cFF4FD66Bwearing it now|r" or ""))
+        end
+    end
     local function SetRow(y, title, which)
         local get = function() return Sets(view)[which] end
         local t = W.Text(page, 12, T.accent)
         t:SetPoint("TOPLEFT", 4, y)
-        t:SetText(title)
+        titles[#titles + 1] = { text = t, title = title, which = which }
         local mh = Slot(page, get, "mh", "Main")
         mh:SetPoint("TOPLEFT", 4, y - 20)
         local oh = Slot(page, get, "oh", "Off")
@@ -558,8 +699,8 @@ CUI:RegisterPage("Weapon Swap", function(page)
             local set = get()
             set.mh = GetInventoryItemID("player", MH)
             set.oh = not IsTwoHand(set.mh) and GetInventoryItemID("player", OH) or nil
-            PaintAll()
             WS:Apply()
+            PaintAll()
         end)
         local clear = W.Button(page, 60, 22, "Clear")
         clear:SetPoint("LEFT", wear, "RIGHT", 8, 0)
@@ -584,8 +725,8 @@ CUI:RegisterPage("Weapon Swap", function(page)
         "Every character has its own sets, and Talent 1 and Talent 2 each have their own Set 1 and Set 2. Pick a spec above to fill its sets; the key and the box always use the spec you're in.",
         "Fill each set: put on the weapons and click Use what I'm wearing, or drop weapons from your bags on the slots. Right-click a slot to empty it.",
         "Leave the off hand empty for a two-hander. Swapping to a two-hander needs a free bag slot for your shield or off-hand.",
-        "Each press of the key puts on the other set. Works in combat. Weapons only (main and off hand).",
+        "Each press of the key puts on the other set, in combat too. Both sets can share a weapon, like sword and sword / sword and shield.",
         "Two copies of the same one-hander (one in each hand) may not swap cleanly.",
-        "The weapon box is a button: click it to swap (works in combat, same as the key). The set you wear is bright with a gold line under it; the other is dimmed. Your key shows in the corner, the spec in the other. Right-click it to open this page.",
+        "The weapon box: the set you wear is in color inside a gold frame, the other is grey with your key on it. Click it to swap, drop a weapon on an icon to change that set, right-click it to open this page.",
     })
 end)

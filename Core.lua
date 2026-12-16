@@ -158,14 +158,14 @@ end
 --------------------------------------------------------------------------------
 local DEFAULTS = {
     borderColor = "gold", -- gold / brightgold / class / black / grey
-    windowStyle = "soft", -- soft / classic (panel colours; needs a /reload)
+    windowStyle = "clean", -- clean / soft ("Warm") / classic (panel colours; needs a /reload)
     font = "cys", -- cys / game / narrow (see CysUICompat.FONTS; Look > Skins tab; needs a /reload)
     modules = {}, -- [key] = false when switched off; missing = on
     vendor = { autoRepair = true, autoSell = false, showButton = true },
     tooltip = { itemCount = true, skin = true, qualityBorder = true, sellPrice = true, classColors = true, healthBar = true,
                 targetLine = true, anchorCursor = false, cursorLift = 20, cursorShift = 160, scale = 100,
                 showIDs = false, hideUnitInCombat = false },
-    minimap = { zoneText = true, coords = true, wheelZoom = true },
+    minimap = { zoneText = true, zoneSpot = "inside", coords = true, wheelZoom = true },
     unitframes = { rangeFade = true, targetRange = true, player = true, target = true, targettarget = true, pet = true, party = true,
                    classColors = true, healthText = "both", auraSize = 24,
                    partyDebuffs = true, partyDispel = true, partyDispelOnly = true },
@@ -175,7 +175,7 @@ local DEFAULTS = {
     nameplates = { width = 112, height = 10, showLevel = true, healthText = true, classColors = true,
                    targetHighlight = true, myDebuffs = true, castBar = true, threat = "auto", debuffSize = 20 },
     chat = { skin = true, hideButtons = true, tabsSolid = true, classColors = true, timestamps = false, use24h = false, fontSize = 14,
-             shortChannels = true },
+             shortChannels = true, bgAlpha = 75 },
     layout = {},      -- saved positions / sizes / scales from layout mode
     snap = true,      -- snap dragged elements to a grid
     snapSize = 8,
@@ -403,6 +403,11 @@ events:SetScript("OnEvent", function(_, event, arg1)
             end
         end
         CysArmoryDB = nil
+        -- 0.58.61: the Clean window style is the standard look; whoever was on the old standard moves over once
+        if not CysUIDB.cleanLook then
+            CysUIDB.cleanLook = true
+            if CysUIDB.windowStyle == "soft" then CysUIDB.windowStyle = "clean" end
+        end
         CopyDefaults(CysUIDB, DEFAULTS)
         CUI.db = CysUIDB
         -- per-character module switches; a character's first login copies the account-wide ones
@@ -597,8 +602,12 @@ if CysChangelog then
                   "Warnings for tanks: a mob you lost that no tank has and who it is on, a taunt that failed, your co-tank died, you are losing your target, and your co-tank has it.",
                   "Warnings for everyone else: you are about to pull your target off the tank, and you pulled it.",
                   "Warnings: your kick landed or missed, your last healing or mana potion is used, and your raid leader's raid warnings in the same look.",
-                  "Missing list: between pulls in dungeons and raids, and on every ready check, a short list of what you are missing - Battle Shout, group buffs, flask, buff food, potions and reagents running low, worn gear. Nothing missing, nothing on screen.",
+                  "Missing list: between pulls in dungeons and raids, and on every ready check, a short list of what you are missing - group buffs, flask, buff food, potions and reagents running low, worn gear. Nothing missing, nothing on screen.",
                   "In combat: a red edge around your player frame for as long as the fight lasts, and a short line when you enter and leave combat. Switches: Unit Frames, and Warnings > In and out of combat.",
+                  "Window style: Clean, a cooler near-black look with thin dark edges on every window, bar and panel. Your Border color now colors what matters: what is selected, switched on or under your mouse. Everyone on the standard look moves to it once; the brown look is still there as Warm (Skins > Window style).",
+                  "Weapon Swap: drop a weapon or shield straight onto the on-screen box to change a set. The spots light up while you hold one, on the settings page too, and a shield finds the off hand by itself.",
+                  "Minimap: the zone name sits inside the top of the map. Put it back above the map, or hide it, under Minimap > Zone name.",
+                  "Chat: a Background slider sets how dark the chat window is.",
                   "Warnings page: pick Big, Small or Off and a sound for each warning. Show examples (or /cuiwarn) plays them.",
                   "Cooldown Manager: every bar has a Shows box. Pick the stances or forms the bar is for, your primary or secondary talents, or a talent you need to have (or not have). Make one bar for Cat Form and one for Bear Form, and each comes up by itself.",
                   "Cooldown Manager: a single spell can follow a talent too. Click its icon under Your bars.",
@@ -621,6 +630,15 @@ if CysChangelog then
                   "Settings: dropdowns no longer cover the end of their label when you use a wide font.",
                   "Cooldown Manager: Dire Bear Form counts as Bear Form, so what you set for Bear Form carries on when you learn it.",
                   "Battle Shout for other classes: 'Ask your Warrior for Battle Shout' no longer shows while your group role is Healer.",
+                  "Battle Shout missing only shows during a fight now and stays until you shout. Out of combat you have no rage for it, so it was only in the way. Pick another time under Warnings > Battle Shout line shows.",
+                  "Weapon Swap box: the set you wear is in color inside a gold frame. The other set is grey with your key on it.",
+                  "Chat: the tabs sit in one strip on top of the window instead of floating above it. The open tab is gold with a line under it, the others are grey, and Copy moved to the end of the strip.",
+                  "The data panel under the chat is exactly as wide as the chat window.",
+                  "Settings: longer notes stay inside their card when you use a wide font.",
+              },
+              fixed = {
+                  "Weapon Swap: two sets that share a weapon (sword and sword, sword and shield) were mixed up. The key could put on the set you already had on, and the box marked both sets as worn. Both hands count now.",
+                  "Weapon Swap: a press that the game ignored in a fight no longer puts the key out of step. It checks what you are wearing on every press, and it acts the moment the key goes down.",
               } },
             { version = "0.58.60", date = "2026-12-16",
               added = {

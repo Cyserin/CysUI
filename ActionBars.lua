@@ -202,7 +202,7 @@ local EQUIPPED = { 0.25, 0.85, 0.25 }
 local function EdgeColor(b)
     if b and b.cysFlashOn then return T.accent end
     if b and b.cysEquipped then return EQUIPPED end
-    return DB().goldBorders and T.border or T.line
+    return DB().goldBorders and T.tint or T.line
 end
 local function PaintEdge(b)
     local s = b and b.cysSlot
@@ -334,7 +334,7 @@ W.OnBorderStyle(function()
     for _, bar in pairs(AB.bars) do
         for _, slot in ipairs(bar.slots or {}) do
             local b = slot.cysButton
-            if b and b.cysSlot == slot then PaintEdge(b) else W.SetBorder(slot.edges, DB().goldBorders and T.border or T.line) end
+            if b and b.cysSlot == slot then PaintEdge(b) else W.SetBorder(slot.edges, DB().goldBorders and T.tint or T.line) end
         end
     end
 end)
@@ -406,7 +406,7 @@ function AB:LayoutBar(key)
             local host = CreateFrame("Frame", nil, slot)
             host:SetPoint("TOPLEFT", slot, "TOPLEFT", -1, 1)
             host:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", 1, -1)
-            slot.edges = W.Border(host, 2, DB().goldBorders and T.border or T.line, "BORDER")
+            slot.edges = W.Border(host, 2, DB().goldBorders and T.tint or T.line, "BORDER")
             bar.slots[i] = slot
         end
         b.cysSlot = slot

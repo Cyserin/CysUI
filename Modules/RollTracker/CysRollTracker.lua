@@ -1683,7 +1683,7 @@ local function CreateFrames()
     f.content:SetSize(ROW_W, 1)
     scroll:SetScrollChild(f.content)
 
-    local thumb = Texture(f, "ARTWORK", C.gold, 0.5)
+    local thumb = Texture(f, "ARTWORK", CysUI.W.T.tint, 0.5)
     thumb:Hide()
     local function UpdateThumb()
         local range = scroll:GetVerticalScrollRange()

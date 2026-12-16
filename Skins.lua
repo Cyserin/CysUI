@@ -224,7 +224,7 @@ local function PaintTab(tab, selected)
         fs:ClearAllPoints()
         fs:SetPoint("CENTER", tab.cysBox, "CENTER", 0, 0) -- Blizzard re-offsets it on every select; we re-centre it
     end
-    W.SetBorder(tab.cysBox.edges, selected and T.border or T.line)
+    W.SetBorder(tab.cysBox.edges, selected and T.tint or T.line)
     tab.cysFill:SetColorTexture((selected and T.card or T.field)[1], (selected and T.card or T.field)[2], (selected and T.card or T.field)[3], 1)
 end
 
@@ -5224,10 +5224,11 @@ CUI:RegisterPage("Skins", function(page)
     local bnote = W.Text(page, 11, T.desc)
     bnote:SetPoint("TOPLEFT", 4, -70 - math.floor((#styles - 1) / 5) * 30)
     bnote:SetWidth(width)
-    bnote:SetText("Applies right away to every frame edge in Cys's UI and the skinned windows. If something keeps its old color, type /reload.")
-    local extra = math.floor((#styles - 1) / 5) * 30 -- a second row of colours pushes the rest down
+    bnote:SetText("Applies right away. With the Clean window style it colors what is selected, switched on or under your mouse; with Warm and Classic it colors every frame edge too.")
+    local extra = 14 + math.floor((#styles - 1) / 5) * 30 -- a second row of colours pushes the rest down
 
-    -- Window style (Soft: warm, see-through, quieter edges / Classic: flat black, full edges) and the UI font
+    -- Window style (Clean: near-black, thin dark edges / Warm: brown, quieter edges / Classic: flat black, full edges)
+    -- and the UI font
     W.Header(page, "Window style and font", width):SetPoint("TOPLEFT", 0, -100 - extra)
     local function Picker(x, label, opts, get, set)
         local l = W.Text(page, 12, T.accent)
@@ -5240,7 +5241,7 @@ CUI:RegisterPage("Skins", function(page)
     local wsOpts, fontOpts = {}, {}
     for _, st in ipairs(W.WINDOW_STYLES) do wsOpts[#wsOpts + 1] = { st.key, st.label } end
     for _, ft in ipairs(CysUICompat.FONTS) do fontOpts[#fontOpts + 1] = { ft.key, ft.label } end
-    Picker(4, "Window style", wsOpts, function() return CysUIDB.windowStyle or "soft" end, function(v)
+    Picker(4, "Window style", wsOpts, function() return CysUIDB.windowStyle or "clean" end, function(v)
         CysUIDB.windowStyle = v
         CUI:Print("Window style changed. Type /reload to apply it.")
     end)

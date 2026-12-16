@@ -46,7 +46,7 @@ bar:SetStatusBarTexture(FLAT)
 local top = CreateFrame("Frame", nil, holder)
 top:SetAllPoints()
 top:SetFrameLevel(bar:GetFrameLevel() + 1)
-W.Border(top, 1, T.border, "OVERLAY") -- follows the Border color setting
+W.Border(top, 1, T.tint, "OVERLAY") -- follows the Border color setting
 local text = top:CreateFontString(nil, "OVERLAY")
 text:SetPoint("CENTER", 0, 0)
 local label = top:CreateFontString(nil, "OVERLAY")
@@ -101,7 +101,7 @@ if usesCombo then
         local edge = CreateFrame("Frame", nil, b)
         edge:SetAllPoints()
         edge:SetFrameLevel(b.full:GetFrameLevel() + 1)
-        W.Border(edge, 1, T.border, "OVERLAY") -- follows the Border color setting
+        W.Border(edge, 1, T.tint, "OVERLAY") -- follows the Border color setting
         combo.blocks[i] = b
     end
 end

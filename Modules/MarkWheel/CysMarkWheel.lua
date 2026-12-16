@@ -141,10 +141,10 @@ local function BuildRing(w, name)
     ring:Hide()
 
     -- the wheel: a thin gold rim around a dark, slightly see-through disc (the Cys window look, made round)
-    Circle(ring, "BACKGROUND", 0, SIZE, T.border, 0.7)
+    Circle(ring, "BACKGROUND", 0, SIZE, T.tint, 0.7)
     Circle(ring, "BACKGROUND", 1, SIZE - 4, T.bg, 0.9)
     -- the middle: let go inside it to cancel
-    Circle(ring, "BORDER", 0, HUB * 2, T.border, 0.45)
+    Circle(ring, "BORDER", 0, HUB * 2, T.tint, 0.45)
     Circle(ring, "BORDER", 1, HUB * 2 - 3, T.bg, 1)
 
     local label = ring:CreateFontString(nil, "OVERLAY")
@@ -160,7 +160,7 @@ local function BuildRing(w, name)
         -- soft halo in the marker's colour, only on the slot you point at
         s.halo = Circle(ring, "BORDER", 2, SLOT + 18, COLORS[look], 1, x, y, "ADD")
         s.halo:SetAlpha(0)
-        s.rim = Circle(ring, "ARTWORK", 0, SLOT, T.border, 0.5, x, y)
+        s.rim = Circle(ring, "ARTWORK", 0, SLOT, T.tint, 0.5, x, y)
         Circle(ring, "ARTWORK", 1, SLOT - 3, { 0.06, 0.055, 0.05 }, 1, x, y)
         s.icon = ring:CreateTexture(nil, "ARTWORK", nil, 2)
         s.icon:SetSize(SLOT - 14, SLOT - 14)
@@ -179,7 +179,7 @@ local function BuildRing(w, name)
         for i, s in ipairs(slots) do
             local on = i == hover
             local c = COLORS[s.look]
-            if on then s.rim:SetVertexColor(c[1], c[2], c[3], 1) else s.rim:SetVertexColor(T.border[1], T.border[2], T.border[3], 0.5) end
+            if on then s.rim:SetVertexColor(c[1], c[2], c[3], 1) else s.rim:SetVertexColor(T.tint[1], T.tint[2], T.tint[3], 0.5) end
             s.halo:SetAlpha(on and 0.35 or 0)
             s.icon:SetAlpha(on and 1 or (hover and 0.5 or 0.9))
         end

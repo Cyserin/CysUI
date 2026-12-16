@@ -728,7 +728,7 @@ local function CreateUnitFrame(def)
 
     -- body
     W.Texture(f, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.9 }):SetAllPoints()
-    f.edges = W.Border(f, 1, T.border, "BORDER")
+    f.edges = W.Border(f, 1, T.tint, "BORDER")
     -- soft drop shadow just outside the frame, so it lifts off busy ground
     f.shadow = {}
     for i, a in ipairs({ 0.45, 0.22, 0.1 }) do

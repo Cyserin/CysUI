@@ -3,10 +3,10 @@
 --
 -- Between pulls (and on a ready check) a short list of what is missing, in the same spot as the warnings:
 --   * group buffs: you can cast it (how many people lack it, hover for names), or someone else can and you lack it
---   * Battle Shout: yours, or a Warrior in your group could give it
 --   * flask (when you carry one) and buff food, in raids
 --   * healing and mana potions and your class's reagents running low (once you have carried a few)
 --   * worn or broken gear
+-- (Battle Shout is not on it: it needs rage, so it has its own line during a fight.)
 -- Only what is missing shows, nothing missing = nothing on screen. Never in combat. Works for any class.
 -- Settings: /cui -> Warnings. The Buff Helper and the Consumable Bar are the ones you click.
 --------------------------------------------------------------------------------
@@ -44,7 +44,7 @@ local REAGENTS = {
 }
 local POTION_LOW = 3
 
-local DEFAULTS = { fort = true, motw = true, int = true, spirit = false, shout = true, food = true, supplies = true,
+local DEFAULTS = { fort = true, motw = true, int = true, spirit = false, food = true, supplies = true,
     gear = true, where = "instance", ready = "on" }
 local function DB()
     CysUIDB = CysUIDB or {}
@@ -138,11 +138,6 @@ local function Collect()
         out[#out + 1] = { icon = icon, label = label, detail = detail, red = red, names = names }
     end
     local _, myClass = UnitClass("player")
-
-    if db.shout and CUI.ShoutState then
-        local s = CUI.ShoutState()
-        if s then Add("Interface\\Icons\\Ability_Warrior_BattleShout", "Battle Shout", s) end
-    end
 
     local units = GroupUnits()
     for _, b in ipairs(BUFFS) do
@@ -333,7 +328,7 @@ local function Active()
     if not started or fighting or InCombatLockdown() or UnitIsDeadOrGhost("player") then return false end
     return GetTime() < readyUntil or InPlace()
 end
--- the Battle Shout and gear lines ask this: while the list is up, it says it for them
+-- the gear line asks this: while the list is up, it says it for them
 function CUI.MissingShows(what) return Active() and DB()[what] and true or false end
 
 local wasActive
@@ -342,7 +337,6 @@ local function Update()
     local on = Active()
     if on ~= wasActive then
         wasActive = on
-        if CUI.ShoutRefresh then CUI.ShoutRefresh() end
         if CUI.Durability then CUI.Durability.Update() end
     end
     if not on then if frame then frame:Hide() end return end
@@ -373,12 +367,11 @@ function CUI.MissingTest()
     if InCombatLockdown() then return end
     testing = true
     Draw({
-        { icon = "Interface\\Icons\\Ability_Warrior_BattleShout", label = "Battle Shout", detail = "you" },
         { icon = (GetSpellTexture and GetSpellTexture(1243)) or "Interface\\Icons\\Spell_Holy_WordFortitude", label = "Fortitude", detail = "6 miss it" },
         { icon = "Interface\\Icons\\INV_Misc_Food_64", label = "Buff food", detail = "not on" },
         { icon = "Interface\\Icons\\INV_Potion_54", label = "Healing pot", detail = "2 left" },
         { icon = "Interface\\Icons\\INV_Chest_Chain_15", label = "Chest", detail = "18% left", red = true },
-    }, "Missing", "5")
+    }, "Missing", "4")
     C_Timer.After(6, function()
         testing = false
         if frame then frame:Hide() end

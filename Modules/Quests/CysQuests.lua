@@ -610,7 +610,7 @@ local function AnyZoneOpen()
     return false
 end
 local function PaintHeader()
-    head.line:SetVertexColor(T.border[1], T.border[2], T.border[3], 0.55)
+    head.line:SetVertexColor(T.tint[1], T.tint[2], T.tint[3], 0.55)
     head.zone.Paint = function(self)
         local c = db.zoneOnly and T.accent or T.dim
         self.text:SetTextColor(c[1], c[2], c[3])
@@ -826,7 +826,7 @@ local function Build(groups, total, elsewhere, logCount)
                         r.title:SetText(title)
                         r.title:SetTextColor(TitleColor(q.level, q.done, q.watched))
                         local focused = C_SuperTrack.GetSuperTrackedQuestID() == q.id
-                        r.focus:SetVertexColor(T.border[1], T.border[2], T.border[3], 1)
+                        r.focus:SetVertexColor(T.tint[1], T.tint[2], T.tint[3], 1)
                         r.focus:SetShown(focused)
                         r:Show()
 

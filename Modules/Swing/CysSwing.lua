@@ -61,7 +61,7 @@ local function MakeRow(kind)
     local top = CreateFrame("Frame", nil, r)
     top:SetAllPoints()
     top:SetFrameLevel(r.bar:GetFrameLevel() + 1)
-    W.Border(top, 1, T.border, "OVERLAY") -- follows the Border color setting
+    W.Border(top, 1, T.tint, "OVERLAY") -- follows the Border color setting
     r.text = top:CreateFontString(nil, "OVERLAY")
     r.text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(10), "OUTLINE") -- a font from the start: a line not laid out yet can still be cleared
     r.text:SetPoint("RIGHT", -3, 0)

@@ -311,7 +311,7 @@ local function Create(key, unit, label, w, h, point, x, y, parent)
     f:Hide()
     W.Texture(f, "BACKGROUND", f.clean and { 0, 0, 0, 1 } or { T.bg[1], T.bg[2], T.bg[3], 0.9 }):SetAllPoints()
     if f.clean then f.ring = CUI.GroupLook.Ring(f, f, 1, 1, CUI.GroupLook.RIM, "BACKGROUND", -7)
-    else W.Border(f, 1, T.border, "BORDER") end
+    else W.Border(f, 1, T.tint, "BORDER") end
 
     -- spell icon with its own thin edge
     local iconFrame = CreateFrame("Frame", nil, f)

@@ -1,6 +1,6 @@
 --------------------------------------------------------------------------------
 -- Cys's Warrior - warrior-only helpers (plus "ask your Warrior for Battle Shout" for the other classes, at the bottom)
---   * Battle Shout missing: a line in the Warnings spot, or an icon on the Missing list between pulls
+--   * Battle Shout missing: a line in the Warnings spot, during a fight unless you pick otherwise
 --   * Overpower alert: icon + countdown when a mob dodges, "> Battle Stance" while you're in another stance
 -- Debuff tracking (Sunder, Thunder Clap...) lives in Cys's Raid Debuffs, which works for every class.
 -- Battle Shout settings: /cui -> Warnings. Overpower: Class > Warrior.
@@ -94,8 +94,6 @@ function UpdateAlert()
     local missing = ShoutMissing() -- read every time, so the last real answer stays fresh
     CUI.ShoutLine(missing and ShoutKnown(), "Battle Shout missing")
 end
--- for the Missing list
-CUI.ShoutState = function() return ShoutMissing() and ShoutKnown() and "you" or nil end
 
 --------------------------------------------------------------------------------
 -- Events
@@ -111,10 +109,12 @@ pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_SUCCEEDED", "player")
 ev:SetScript("OnEvent", function(_, event, _, _, spellID)
     if event == "UNIT_SPELLCAST_SUCCEEDED" then ShoutCast(spellID) end
     UpdateAlert()
+    -- the game calls it a fight a moment after this event
+    if event == "PLAYER_REGEN_DISABLED" then C_Timer.After(0.2, UpdateAlert) end
 end)
 UpdateAlert()
 
-CUI.ShoutRefresh = UpdateAlert -- the settings page and the Missing list call this
+CUI.ShoutRefresh = UpdateAlert -- the settings page calls this
 
 -- /cui shout: why the alert is or isn't showing right now, one line per reason
 CUI.ShoutProbe = function()
@@ -125,7 +125,7 @@ CUI.ShoutProbe = function()
         .. ", buff on you: " .. YN(has) .. ", last real answer: " .. YN(known)
         .. ", buffs locked: " .. YN(CysUICompat.AurasLocked()) .. ", in combat: " .. YN(InCombatLockdown()))
     CUI:Print("resting: " .. YN(IsResting and IsResting()) .. ", mounted: " .. YN(IsMounted and IsMounted())
-        .. ", Missing list says it instead: " .. YN(CUI.MissingShows and CUI.MissingShows("shout")) .. ", line allowed now: " .. YN(CUI.ShoutAllowed()))
+        .. ", line allowed now: " .. YN(CUI.ShoutAllowed()))
 end
 
 --------------------------------------------------------------------------------
@@ -568,7 +568,6 @@ end
 function CUI.ShoutAllowed()
     if UnitIsDeadOrGhost("player") or (IsMounted and IsMounted()) or (UnitOnTaxi and UnitOnTaxi("player"))
         or (UnitInVehicle and UnitInVehicle("player")) then return false end
-    if CUI.MissingShows and CUI.MissingShows("shout") then return false end -- the Missing list says it between pulls
     local when = CUI.WarnDB().shoutWhen
     if when == "always" then return true end
     if when == "combat" then return (InCombatLockdown() or UnitAffectingCombat("player")) and true or false end
@@ -629,7 +628,6 @@ do
         -- (the old Battle Shout Reminder module: a character that had it off keeps it off)
         if not MELEE[myClass] or not CUI:IsModuleEnabled("shoutremind") then return end
         CUI.ShoutRefresh = UpdateReminder
-        CUI.ShoutState = function() return AskForIt() and "ask" or nil end
         local ev = CreateFrame("Frame")
         for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "GROUP_ROSTER_UPDATE",
                              "PLAYER_UPDATE_RESTING", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED" }) do

@@ -376,7 +376,7 @@ function Bugs.BuildIcon()
     local ring = icon:CreateTexture(nil, "BACKGROUND")
     ring:SetTexture(CIRCLE)
     ring:SetAllPoints()
-    local g = T and T.border or { 0.851, 0.643, 0.129 }
+    local g = T and T.tint or { 0.851, 0.643, 0.129 }
     ring:SetVertexColor(g[1], g[2], g[3], 0.9)
     local bg = icon:CreateTexture(nil, "BORDER")
     bg:SetTexture(CIRCLE)

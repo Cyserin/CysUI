@@ -1027,7 +1027,7 @@ local function MakeRow(i)
     -- round icon: a dark disc, the class / game icon on it, a status dot on its lower-right corner
     r.iconBg = r:CreateTexture(nil, "ARTWORK", nil, 1)
     r.iconBg:SetTexture(CIRCLE)
-    r.iconBg:SetVertexColor(T.border[1], T.border[2], T.border[3], 0.8)
+    r.iconBg:SetVertexColor(T.tint[1], T.tint[2], T.tint[3], 0.8)
     r.iconBg:SetSize(26, 26)
     r.iconBg:SetPoint("LEFT", 8, 0)
     r.icon = r:CreateTexture(nil, "ARTWORK", nil, 2)

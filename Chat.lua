@@ -4,7 +4,7 @@
 -- Restyles Blizzard's own chat windows (it doesn't replace them, so everything the game
 -- does with chat keeps working) and adds a few things people expect from a UI:
 --
---   * flat dark windows with a gold edge, a matching edit box, plain tabs
+--   * flat dark windows with the tabs in a strip along the top, the open one in gold, and a matching edit box
 --   * optional: hide the little scroll / menu buttons
 --   * class-colored names, timestamps, chat font size
 --   * a Copy button on each window: opens the recent lines in a box you can select
@@ -154,18 +154,34 @@ local function Panel(parent, anchorTo, grow, fill, alpha)
     p:SetPoint("TOPLEFT", anchorTo, "TOPLEFT", -grow, grow)
     p:SetPoint("BOTTOMRIGHT", anchorTo, "BOTTOMRIGHT", grow, -grow)
     p:SetFrameLevel(max(parent:GetFrameLevel() - 1, 0))
-    W.Texture(p, "BACKGROUND", { fill[1], fill[2], fill[3], alpha }):SetAllPoints()
+    p.bg = W.Texture(p, "BACKGROUND", { fill[1], fill[2], fill[3], alpha })
+    p.bg:SetAllPoints()
     p.edges = W.Border(p, 1, T.border, "BORDER")
     return p
 end
 
-local tabLift = 15 -- how far the tab row floats above the window (more while the combat log's button bar is up)
+-- The tab row is part of the window's panel: a strip along its top. tabLift = where the strip starts above the text
+-- (higher while the combat log's button bar is up); the tabs stand on that line.
+local LIFT, STRIP = 5, 23
+local tabLift = LIFT
+local strips = {} -- every skinned window's panel
+local function PlaceStrip(p)
+    p:SetPoint("TOPLEFT", p.owner, "TOPLEFT", -5, tabLift + STRIP)
+    p.head:SetPoint("BOTTOMRIGHT", p.owner, "TOPRIGHT", 4, tabLift)
+end
+local function Alpha(p)
+    local a = (tonumber(DB().bgAlpha) or 75) / 100
+    p.bg:SetColorTexture(T.bg[1], T.bg[2], T.bg[3], a)
+    p.head:SetColorTexture(T.header[1], T.header[2], T.header[3], math.min(1, a + 0.1))
+end
+function Chat:ApplyAlpha() for _, p in ipairs(strips) do Alpha(p) end end
 local liftTargets = {}
 local function ReliftTabs()
     for _, t in ipairs(liftTargets) do
         local p, rel, relPoint, x, y = t.f:GetPoint(1)
         if p then t.raise(t.f, p, rel, relPoint, x, y) end
     end
+    for _, p in ipairs(strips) do PlaceStrip(p) end
 end
 
 -- Short channel names: [1. General - Westfall] -> [Gen], [2. Trade - City] -> [T], [Guild] -> [G] ...
@@ -217,6 +233,21 @@ local function SkinWindow(i)
     if FCF_SetWindowAlpha then Guarded("window alpha", FCF_SetWindowAlpha, cf, 0) end
     for _, part in ipairs(FRAME_PARTS) do Kill(_G["ChatFrame" .. i .. part]) end
     cf.cysPanel = Panel(cf, cf, 5, T.bg, 0.82)
+    if db.tabsSolid ~= false then
+        local p = cf.cysPanel
+        p.owner = cf
+        p.head = W.Texture(p, "BACKGROUND", T.header, 1)
+        p.head:SetPoint("TOPLEFT", p, "TOPLEFT", 1, -1)
+        local rule = W.Texture(p, "BORDER", T.line)
+        rule:SetHeight(1)
+        rule:SetPoint("TOPLEFT", p.head, "BOTTOMLEFT", 0, 0)
+        rule:SetPoint("TOPRIGHT", p.head, "BOTTOMRIGHT", 0, 0)
+        strips[#strips + 1] = p
+        PlaceStrip(p)
+        Alpha(p)
+    else
+        cf.cysPanel.bg:SetColorTexture(T.bg[1], T.bg[2], T.bg[3], (tonumber(db.bgAlpha) or 75) / 100)
+    end
 
     -- edit box
     local eb = _G["ChatFrame" .. i .. "EditBox"]
@@ -246,21 +277,26 @@ local function SkinWindow(i)
                 fixing = false
             end)
             tab:SetAlpha(1)
-            -- ...and sit above the window's border instead of on top of it
+            -- ...and stand in the strip along the top of the window
+            -- (the game hangs the tab row off the window's background picture, which has the window's own top edge)
+            local art = cf.Background or _G["ChatFrame" .. i .. "Background"]
+            local function OnWindow(rel) return rel ~= nil and (rel == cf or rel == art) end
             local placing = false
             local function Raise(self, point, rel, relPoint, x, y)
                 if placing or DB().tabsSolid == false then return end
-                if rel == cf and type(point) == "string" and point:find("^BOTTOM") and type(relPoint) == "string"
-                    and relPoint:find("^TOP") and y ~= tabLift then
+                if OnWindow(rel) and type(point) == "string" and point:find("^BOTTOM") and type(relPoint) == "string"
+                    and relPoint:find("^TOP") and (rel ~= cf or y ~= tabLift) then
                     placing = true
                     -- re-set every point the frame has, with the lifted offset on the ones that hug the window
                     local pts = {}
                     for n = 1, self:GetNumPoints() do pts[n] = { self:GetPoint(n) } end
                     self:ClearAllPoints()
                     for _, q in ipairs(pts) do
-                        local qy = q[5]
-                        if q[2] == cf and type(q[1]) == "string" and q[1]:find("^BOTTOM") and type(q[3]) == "string" and q[3]:find("^TOP") then qy = tabLift end
-                        self:SetPoint(q[1], q[2], q[3], q[4] or 0, qy or 0)
+                        if OnWindow(q[2]) and type(q[1]) == "string" and q[1]:find("^BOTTOM") and type(q[3]) == "string" and q[3]:find("^TOP") then
+                            self:SetPoint(q[1], cf, q[3], q[4] or 0, tabLift)
+                        else
+                            self:SetPoint(q[1], q[2], q[3], q[4] or 0, q[5] or 0)
+                        end
                     end
                     placing = false
                 end
@@ -290,11 +326,22 @@ local function SkinWindow(i)
         end
     end
 
-    -- Copy button (top-right corner, faint until you hover it)
+    -- Copy button (right end of the tab strip, or the top-right corner without one; faint until you hover it)
     local copy = CreateFrame("Button", nil, cf)
     copy:SetSize(34, 14)
-    copy:SetPoint("TOPRIGHT", cf, "TOPRIGHT", 2, 2)
-    copy:SetFrameLevel(cf:GetFrameLevel() + 5)
+    if cf.cysPanel.head then
+        copy:SetPoint("RIGHT", cf.cysPanel.head, "RIGHT", -4, 0)
+        copy:SetFrameStrata("MEDIUM")
+        copy:SetFrameLevel(40)
+        -- more tabs than fit: the game's own arrow sits at the end of the row
+        copy:SetScript("OnShow", function(s)
+            local more = _G.GENERAL_CHAT_DOCK and GENERAL_CHAT_DOCK.overflowButton
+            s:SetPoint("RIGHT", cf.cysPanel.head, "RIGHT", cf.isDocked and more and more:IsShown() and -34 or -4, 0)
+        end)
+    else
+        copy:SetPoint("TOPRIGHT", cf, "TOPRIGHT", 2, 2)
+        copy:SetFrameLevel(cf:GetFrameLevel() + 5)
+    end
     copy:SetAlpha(0.35)
     copy.bg = W.Texture(copy, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.9 })
     copy.bg:SetAllPoints()
@@ -375,9 +422,21 @@ local function PlaceEditBox(cf, eb)
     end
 end
 
--- a thin gold line under the name of the tab that is showing
+-- the open tab's name in gold, the others grey (white under the mouse); whisper tabs keep the whisper color while open
+local OFF_TAB = { 0.62, 0.65, 0.70 }
+local function PaintTab(tab, on)
+    local fs = tab.GetFontString and tab:GetFontString() or tab.Text
+    if not fs then return end
+    if on == nil then on = tab.cysOn end
+    tab.cysOn = on
+    local c = on and T.accent or (tab.cysHot and T.desc or OFF_TAB)
+    if on and tab.selectedColorTable then c = { tab.selectedColorTable.r, tab.selectedColorTable.g, tab.selectedColorTable.b } end
+    fs:SetTextColor(c[1], c[2], c[3])
+end
+
+-- a thin line on the strip under the tab that is showing
 local function UpdateTabLines()
-    if DB().tabsSolid == false then return end
+    if DB().tabsSolid == false or not DB().skin then return end
     local selected = _G.SELECTED_CHAT_FRAME
     if _G.FCFDock_GetSelectedWindow and _G.GENERAL_CHAT_DOCK then
         local ok, w = pcall(FCFDock_GetSelectedWindow, GENERAL_CHAT_DOCK)
@@ -387,40 +446,34 @@ local function UpdateTabLines()
         local tab, cf = _G["ChatFrame" .. i .. "Tab"], _G["ChatFrame" .. i]
         if tab and cf then
             if not tab.cysFlat then
-                -- Cys tabs: Blizzard's tab art faded out, a flat dark plate behind the name instead
+                -- Cys tabs: Blizzard's tab art faded out, only the name is left
                 tab.cysFlat = true
                 for _, r in ipairs({ tab:GetRegions() }) do
                     if r.GetObjectType and r:GetObjectType() == "Texture" and r ~= tab.glow and r ~= tab.cysLine then r:SetAlpha(0) end
                 end
-                local plate = tab:CreateTexture(nil, "BACKGROUND", nil, -8)
-                plate:SetColorTexture(T.bg[1], T.bg[2], T.bg[3], 0.82)
-                plate:SetPoint("TOPLEFT", 2, -4)
-                plate:SetPoint("BOTTOMRIGHT", -2, 0)
                 local hl = tab.GetHighlightTexture and tab:GetHighlightTexture()
                 if hl then hl:SetAlpha(0) end
+                tab:HookScript("OnEnter", function(s) s.cysHot = true; PaintTab(s) end)
+                tab:HookScript("OnLeave", function(s) s.cysHot = nil; PaintTab(s) end)
             end
             if not tab.cysLine then
                 local line = tab:CreateTexture(nil, "OVERLAY")
-                line:SetColorTexture(T.border[1], T.border[2], T.border[3], 1)
-                W.TrackEdge(line)
-                line:SetHeight(1)
-                local text = _G["ChatFrame" .. i .. "TabText"] or tab.Text
-                if text then
-                    line:SetPoint("TOPLEFT", text, "BOTTOMLEFT", -2, -1)
-                    line:SetPoint("TOPRIGHT", text, "BOTTOMRIGHT", 2, -1)
-                else
-                    line:SetPoint("BOTTOMLEFT", 4, 2)
-                    line:SetPoint("BOTTOMRIGHT", -4, 2)
-                end
+                line:SetColorTexture(T.tint[1], T.tint[2], T.tint[3], 1)
+                W.TrackTint(line)
+                line:SetHeight(2)
+                line:SetPoint("BOTTOMLEFT", 10, 0)
+                line:SetPoint("BOTTOMRIGHT", -10, 0)
                 tab.cysLine = line
             end
+            local on = cf == selected or not cf.isDocked
             tab.cysLine:SetShown(cf == selected and tab:IsShown())
+            PaintTab(tab, on)
         end
     end
     -- lift the tab row clear of the combat log's button bar while the Log tab is showing
     local bar = _G.CombatLogQuickButtonFrame_Custom
-    local lift = 15
-    if bar and bar:IsShown() and selected == _G.ChatFrame2 then lift = 15 + math.floor((bar:GetHeight() or 24) + 2) end
+    local lift = LIFT
+    if bar and bar:IsShown() and selected == _G.ChatFrame2 then lift = LIFT + math.floor((bar:GetHeight() or 24) + 2) end
     if lift ~= tabLift then
         tabLift = lift
         ReliftTabs()
@@ -452,6 +505,10 @@ end
 
 local function SetupTabLines()
     UpdateTabLines()
+    -- the game paints every tab name in one color each time it looks at them
+    if _G.FCFTab_UpdateColors and DB().tabsSolid ~= false then
+        hooksecurefunc("FCFTab_UpdateColors", function(tab, on) if tab and tab.cysFlat then PaintTab(tab, on and true or false) end end)
+    end
     for _, fn in ipairs({ "FCF_Tab_OnClick", "FCF_SelectDockFrame", "FCFDock_SelectWindow", "FCF_DockUpdate", "FCF_OpenNewWindow", "FCF_Close" }) do
         if _G[fn] then hooksecurefunc(fn, function() C_Timer.After(0, UpdateTabLines) end) end
     end
@@ -548,7 +605,7 @@ local function SkinToast(toast)
     FadeToastArt(toast)
     W.Texture(toast, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.94 }, -8):SetAllPoints()
     W.Border(toast, 1, T.border, "ARTWORK", 7)
-    local stripe = W.Texture(toast, "ARTWORK", T.border, 7)
+    local stripe = W.Texture(toast, "ARTWORK", T.tint, 7)
     stripe:SetPoint("TOPLEFT", 1, -1)
     stripe:SetPoint("BOTTOMLEFT", 1, 1)
     stripe:SetWidth(2)
@@ -634,7 +691,7 @@ CUI:RegisterModule({
     key = "chat",
     name = "Chat",
     addon = "CysUI",
-    desc = "Flat gold-edged chat windows with a Copy button, class-colored names, timestamps and layout-mode positioning.",
+    desc = "Flat dark chat windows with their tabs in one strip, a Copy button, class-colored names, timestamps and layout-mode positioning.",
     onEnable = Chat.Enable,
     open = function() CUI:OpenConfig("Chat") end,
 })
@@ -661,25 +718,28 @@ CUI:RegisterPage("Chat", function(page)
     local size = W.Stepper(page, "Font size", function() return db.fontSize end,
         function(v) db.fontSize = v; Chat:ApplyFontSize() end, 9, 22, 1)
     size:SetPoint("TOPLEFT", 4, -144)
+    local back = W.Stepper(page, "Background", function() return db.bgAlpha or 75 end,
+        function(v) db.bgAlpha = v; Chat:ApplyAlpha() end, 0, 100, 5, "%")
+    back:SetPoint("TOPLEFT", 4, -170)
 
-    W.Header(page, "Look (needs a /reload)", width):SetPoint("TOPLEFT", 0, -184)
-    Check("Restyle the chat windows", "skin", -214)
-    Check("Hide the scroll and menu buttons", "hideButtons", -240)
-    Check("Chat tabs always visible, gold line under the active one", "tabsSolid", -266)
+    W.Header(page, "Look (needs a /reload)", width):SetPoint("TOPLEFT", 0, -210)
+    Check("Restyle the chat windows", "skin", -240)
+    Check("Hide the scroll and menu buttons", "hideButtons", -266)
+    Check("Chat tabs always visible, in a strip on top of the window", "tabsSolid", -292)
     local toast = W.Checkbox(page, "Battle.net pop-ups in the Cys look", function() return db.toastSkin ~= false end,
         function(on) db.toastSkin = on end)
-    toast:SetPoint("TOPLEFT", 4, -292)
+    toast:SetPoint("TOPLEFT", 4, -318)
     local bg = W.Checkbox(page, "Hide \"has joined / left the battle\" messages in battlegrounds", function() return db.hideBGJoins ~= false end,
         function(on) db.hideBGJoins = on end)
-    bg:SetPoint("TOPLEFT", 4, -318)
+    bg:SetPoint("TOPLEFT", 4, -344)
 
     local copy = W.Button(page, 110, 22, "Copy chat")
-    copy:SetPoint("TOPLEFT", 4, -358)
+    copy:SetPoint("TOPLEFT", 4, -384)
     copy:SetScript("OnClick", function() Chat:ShowCopy(1) end)
 
-    local note = W.Notes(page, 4, -396, width, "", {
+    local note = W.Notes(page, 4, -422, width, "", {
             "Chat window 1 can be moved and resized in layout mode.",
-            "Every chat window also has a small Copy button in its top-right corner.",
+            "Every chat window also has a small Copy button at its top right.",
             "If anything looks off, untick Chat under Modules and reload: the game's own chat comes straight back.",
         })
 end)

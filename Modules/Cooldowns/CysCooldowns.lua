@@ -137,7 +137,7 @@ local function SquareIcon(holder, tex, above)
     local edge = CreateFrame("Frame", nil, holder)
     edge:SetAllPoints(tex)
     edge:SetFrameLevel(((above and above:GetFrameLevel()) or holder:GetFrameLevel()) + 1)
-    W.Border(edge, 1, T.border, "OVERLAY") -- follows the Border color setting
+    W.Border(edge, 1, T.tint, "OVERLAY") -- follows the Border color setting
     return edge
 end
 
@@ -475,7 +475,7 @@ local function MakeIcon(bar)
     local top = CreateFrame("Frame", nil, f)
     top:SetAllPoints()
     top:SetFrameLevel(f.cd:GetFrameLevel() + 1)
-    W.Border(top, 1, T.border, "OVERLAY")
+    W.Border(top, 1, T.tint, "OVERLAY")
     f.top = top
     f.count = top:CreateFontString(nil, "OVERLAY")
     f.count:SetFontObject(fontStack)
@@ -776,7 +776,7 @@ local function AuraButton(size, mid, host, font, boxed)
             local back = button:CreateTexture(nil, "BACKGROUND")
             back:SetAllPoints()
             back:SetColorTexture(T.bg[1], T.bg[2], T.bg[3], 1)
-            W.Border(top, 1, T.border, "OVERLAY")
+            W.Border(top, 1, T.tint, "OVERLAY")
         end
         local line = CreateFrame("StatusBar", nil, top)
         line:SetPoint("BOTTOMLEFT", 1, 1)
@@ -1656,14 +1656,14 @@ local function LayoutStance()
                 f.tex = f:CreateTexture(nil, "ARTWORK")
                 f.tex:SetAllPoints()
                 f.tex:SetTexCoord(TRIM, 1 - TRIM, TRIM, 1 - TRIM)
-                f.edges = W.Border(f, 1, T.border, "OVERLAY")
+                f.edges = W.Border(f, 1, T.tint, "OVERLAY")
                 stanceBar.icons[shown] = f
             end
             f.tex:SetTexture(icon)
             local lit = i == current
             f.tex:SetDesaturated(not lit)
             f.tex:SetAlpha(lit and 1 or 0.45)
-            W.SetBorder(f.edges, lit and T.border or T.line)
+            W.SetBorder(f.edges, lit and T.tint or T.line)
             f:SetSize(size, size)
             f:ClearAllPoints()
             f:SetPoint("TOPLEFT", stanceBar.holder, "TOPLEFT", (shown - 1) * (size + gap), 0)
@@ -1905,7 +1905,7 @@ CUI:RegisterPage("Cooldown Manager", function(page)
     local function PaintToggle(b)
         b.tex:SetDesaturated(not b.shown)
         b.tex:SetAlpha(b.shown and 1 or 0.35)
-        W.SetBorder(b.edges, b.shown and T.border or T.line)
+        W.SetBorder(b.edges, b.shown and T.tint or T.line)
     end
     local function ShowMenu(anchor, h, right)
         menu:SetSize(216, h)
@@ -2140,7 +2140,7 @@ CUI:RegisterPage("Cooldown Manager", function(page)
         b.tex:SetTexCoord(TRIM, 1 - TRIM, TRIM, 1 - TRIM)
         b.edges = W.Border(b, 1, T.line, "OVERLAY")
         b:SetScript("OnEnter", function(self)
-            W.SetBorder(self.edges, T.border)
+            W.SetBorder(self.edges, T.tint)
             local e = self.entry
             if not e then return end
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -2302,7 +2302,7 @@ CUI:RegisterPage("Cooldown Manager", function(page)
         b.mark:SetPoint("TOPRIGHT", -2, -2)
         b.mark:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 1)
         b:SetScript("OnEnter", function(self)
-            W.SetBorder(self.edges, T.border)
+            W.SetBorder(self.edges, T.tint)
             local e = self.waiting or (self.bar and self.bar.list[self.index])
             if not e or held then return end
             GameTooltip:SetOwner(self, "ANCHOR_TOP")

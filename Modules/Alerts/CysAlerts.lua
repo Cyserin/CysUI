@@ -62,7 +62,7 @@ local KINDS = {
 local KIND = {}
 for _, k in ipairs(KINDS) do KIND[k.key] = k end
 
-local DEFAULTS = { hold = 4, pullPct = 90, potionCombat = true, petResting = false, shoutWhen = "world",
+local DEFAULTS = { hold = 4, pullPct = 90, potionCombat = true, petResting = false, shoutWhen = "combat",
     healerManaPct = 30, healerManaCrit = 15, healerManaInstance = true, healerManaCombat = false,
     healerManaSelf = false, zeroXP = true, zeroXPGap = 13 }
 
@@ -101,6 +101,10 @@ local function DB()
         Migrate(db)
     end
     db.snd = db.snd or {}
+    if not db.shoutV then -- it costs rage, so out of combat the line was only in the way
+        db.shoutV = 1
+        db.shoutWhen = "combat"
+    end
     for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
     return db
 end
@@ -1181,8 +1185,8 @@ CUI:RegisterPage("Warnings", function(page)
     y = y - 8
     Head("Group and you")
     Rows(2)
-    Pick("Battle Shout line shows", 260, { { "world", "Anywhere but towns" }, { "group", "Only in a group" },
-        { "combat", "Only in combat" }, { "always", "Always, towns too" } },
+    Pick("Battle Shout line shows", 260, { { "combat", "Only in combat" }, { "world", "Anywhere but towns" },
+        { "group", "Only in a group" }, { "always", "Always, towns too" } },
         function() return db.shoutWhen end, function(v) db.shoutWhen = v end)
     Pick("Gear counts as worn at", 260, { { 10, "10%" }, { 20, "20%" }, { 30, "30%" }, { 50, "50%" } },
         function() return CUI.Durability and CUI.Durability.DB().warnAt end, function(v) if CUI.Durability then CUI.Durability.DB().warnAt = v end end)
@@ -1201,7 +1205,6 @@ CUI:RegisterPage("Warnings", function(page)
         Pick("Between pulls in", 260, { { "instance", "Dungeons and raids" }, { "raid", "Raids" }, { "group", "Any group" }, { "off", "Off" } },
             function() return m.where end, function(v) m.where = v end)
         Pick("On a ready check", 260, { { "on", "Everywhere" }, { "off", "Off" } }, function() return m.ready end, function(v) m.ready = v end)
-        Check("Battle Shout", m, "shout")
         Check("Fortitude", m, "fort")
         Check("Mark of the Wild", m, "motw")
         Check("Arcane Intellect", m, "int")

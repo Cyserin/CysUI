@@ -300,7 +300,7 @@ local function SelectMover(key)
     selected = key
     for k, m in pairs(CUI.movers) do
         local on = (k == key)
-        W.SetBorder(m.moverEdges, on and T.glow or T.border)
+        W.SetBorder(m.moverEdges, on and T.glow or T.tint)
         m.moverFill:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], on and 0.38 or 0.2)
     end
     if panel then panel:RefreshAll() end
@@ -424,7 +424,7 @@ function CUI:RegisterMovable(frame, key, label, opts)
     mover:Hide()
     m.moverFill = W.Texture(mover, "BACKGROUND", { T.accent[1], T.accent[2], T.accent[3], 0.2 })
     m.moverFill:SetAllPoints()
-    m.moverEdges = W.Border(mover, 1, T.border, "BORDER")
+    m.moverEdges = W.Border(mover, 1, T.tint, "BORDER")
     local text = W.Text(mover, 11, { 1, 1, 1 }, "CENTER") -- white with an outline so it reads on any background
     text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(11), "OUTLINE")
     text:SetPoint("CENTER", 0, 0)
@@ -531,9 +531,9 @@ function CUI:MakeResizeGrip(key)
     t:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
     t:SetDesaturated(true)
     local function Paint(c) t:SetVertexColor(c[1], c[2], c[3], 0.9) end
-    Paint(T.border)
+    Paint(T.tint)
     g:SetScript("OnEnter", function() Paint(T.glow) end)
-    g:SetScript("OnLeave", function() Paint(T.border) end)
+    g:SetScript("OnLeave", function() Paint(T.tint) end)
     g:SetScript("OnMouseDown", function(_, button)
         if button ~= "LeftButton" or CUI.layoutMode then return end
         if InCombatLockdown() and f.IsProtected and f:IsProtected() then return end
@@ -880,11 +880,11 @@ local function BuildGuides()
     g:Hide()
 
     -- the centre of the screen
-    local v = W.Texture(g, "BACKGROUND", T.border) -- tracks the Border color setting (gold / class / ...)
+    local v = W.Texture(g, "BACKGROUND", T.tint) -- tracks the Border color setting (gold / class / ...)
     v:SetAlpha(0.6)
     v:SetWidth(1)
     v:SetPoint("TOP"); v:SetPoint("BOTTOM")
-    local h = W.Texture(g, "BACKGROUND", T.border)
+    local h = W.Texture(g, "BACKGROUND", T.tint)
     h:SetAlpha(0.6)
     h:SetHeight(1)
     h:SetPoint("LEFT"); h:SetPoint("RIGHT")
@@ -907,7 +907,7 @@ local function BuildGuides()
             n = n + 1
             local t = self.grid[n]
             if not t then
-                t = W.Texture(self, "BACKGROUND", T.border) -- grid lines take the Border color too
+                t = W.Texture(self, "BACKGROUND", T.tint) -- grid lines take the Border color too
                 self.grid[n] = t
             end
             t.vertical = vertical
