@@ -244,7 +244,7 @@ end
 --------------------------------------------------------------------------------
 CUI.LEVEL_CAP = 60
 CUI.LEVELING = { -- module key = its settings page
-    xpbar = "XP Bar", killtracker = "Kill Tracker", runs = "Dungeon Runs", levelup = "Level-Up Spells",
+    killtracker = "Kill Tracker", runs = "Dungeon Runs", levelup = "Level-Up Spells",
     ranks = "Spell Ranks", talentplan = "Talent Planner", queststart = "Quest Starter",
 }
 function CUI:HidesAtMax(key)
@@ -413,9 +413,9 @@ events:SetScript("OnEvent", function(_, event, arg1)
         -- per-character module switches; a character's first login copies the account-wide ones
         CysUICharDB = CysUICharDB or {}
         if type(CysUICharDB.modules) ~= "table" then CUI:SetModuleSwitches(CysUIDB.modules) end
-        if type(CysUIDB.leveling) ~= "table" then -- the XP bar and Kill Tracker had their own "hide at max level" before
+        if type(CysUIDB.leveling) ~= "table" then -- the Kill Tracker had its own "hide at max level" before
             CysUIDB.leveling = { keep = {} }
-            for _, k in ipairs({ "xpbar", "killtracker" }) do
+            for _, k in ipairs({ "killtracker" }) do
                 if type(CysUIDB[k]) == "table" and CysUIDB[k].hideAtMax == false then CysUIDB.leveling.keep[k] = true end
             end
         end
@@ -480,7 +480,7 @@ do
             if def and def.loadedEnabled and CUI:HidesAtMax(key) then going = true end
         end
         if going then
-            CUI:Print("Level 60, congratulations! The leveling tools (XP bar, Spell Ranks, Talent Planner and so on) are put away from your next login or /reload. To keep one: /cui > Modules > Leveling tools.")
+            CUI:Print("Level 60, congratulations! The leveling tools (Kill Tracker, Spell Ranks, Talent Planner and so on) are put away from your next login or /reload. To keep one: /cui > Modules > Leveling tools. Your XP bar shows a reputation from now on.")
         end
     end)
 end
@@ -612,6 +612,12 @@ if CysChangelog then
                   "Cooldown Manager: every bar has a Shows box. Pick the stances or forms the bar is for, your primary or secondary talents, or a talent you need to have (or not have). Make one bar for Cat Form and one for Bear Form, and each comes up by itself.",
                   "Cooldown Manager: a single spell can follow a talent too. Click its icon under Your bars.",
                   "Flight Timer: a Land button on the card asks to land at the next stop. In a vehicle the same spot shows a small card with a Leave button.",
+                  "Reputation bar at level 60: the XP bar turns into a reputation bar in the same spot, with the standing as its color. It shows the reputation you watch, or the last one you gained. Point at it for what is left and what you gained this session, click it for the Reputation window. Options: Items & Leveling, the XP & Reputation tab.",
+                  "Kill Streak (Frames & Combat > PvP): a pop-up when you land a killing blow on an enemy player, with the name in class color. Kill again without dying and the multiplier climbs: x2, x3, x4. Kills close together get their own name, from Double Kill up, and a thin line shows the time left for the next one. Dying ends the streak, and your best one is kept. Only your own killing blows count, in the world and in battlegrounds. /cuikill test plays an example. New file: restart the game once.",
+                  "PvP Timers: who wins the battleground, when, and with what score, worked out from the points, the bases held and the ones being taken right now (Arathi Basin, Darkspear Islands).",
+                  "PvP Timers: how many bases you have to hold to win from here.",
+                  "PvP Timers: when the flags are back after a capture (Warsong Gulch, Darkspear Islands), and how long the enemy boss keeps his buff in Alterac Valley, with one stack less for every tower you burn.",
+                  "PvP Timers: the taskbar icon flashes when a queue pops, and you hear it even with sound effects off.",
               },
               improved = {
                   "Settings window: rebuilt in the new near-black look, larger and solid, so nothing shows through it. Every page has the same shape now: the name of a setting on the left, its switch, list or slider lined up on the right.",
@@ -619,7 +625,7 @@ if CysChangelog then
                   "Settings: the Modules page is one short line per module (point at one for the full text), the Profile list moved to the bottom bar, and a small gold dot marks what is new.",
                   "Settings: text fits in every font, the wide game font too.",
                   "Nameplates settings: the threat colors of your role are shown as colors.",
-                  "Leveling tools step aside at level 60: XP Bar, Kill Tracker, Dungeon Runs, Level-Up Spells, Spell Ranks, Talent Planner and Quest Starter no longer load on your level 60 characters, so their windows, Layout mode boxes and settings pages are gone there. Alts keep them. Want one back at 60? Turn it on under Modules > Leveling tools.",
+                  "Leveling tools step aside at level 60: Kill Tracker, Dungeon Runs, Level-Up Spells, Spell Ranks, Talent Planner and Quest Starter no longer load on your level 60 characters, so their windows, Layout mode boxes and settings pages are gone there. Alts keep them. Want one back at 60? Turn it on under Modules > Leveling tools.",
                   "Vehicle Exit is part of the Flight Timer now: one card, one box in Layout mode. If you had Vehicle Exit switched off, the button stays off.",
                   "Bags: the Disenchant button no longer disenchants anything by itself. Left-click it and the items that can be disenchanted glow; left-click the ones you want gone, right-click one to keep it for good. Closing your bags or entering a fight turns the mode off, and a click right after items move in the bag is ignored.",
                   "Combat Text (Frames & Combat > Combat Text): Game, Frame and Scrolling Combat Text are one module with one page. For hits on you and for hits on your target, pick rising numbers, one still number, both or off. Your old choices carry over.",
@@ -637,6 +643,7 @@ if CysChangelog then
                   "Battle Shout for other classes: 'Ask your Warrior for Battle Shout' no longer shows while your group role is Healer.",
                   "Battle Shout missing only shows during a fight now and stays until you shout. Out of combat you have no rage for it, so it was only in the way. Pick another time under Warnings > Battle Shout line shows.",
                   "Weapon Swap box: the set you wear is in color inside a gold frame. The other set is grey with your key on it.",
+                  "XP and reputation bar: easier to read. Larger text with a soft shadow instead of an outline, flat colors, and the slim bar on the action bars is a touch taller.",
                   "Chat: the tabs sit in one strip on top of the window instead of floating above it. The open tab is gold with a line under it, the others are grey, and Copy moved to the end of the strip.",
                   "The data panel under the chat is exactly as wide as the chat window.",
                   "Minimap: the new mail icon sits inside the map's top right corner.",
@@ -646,6 +653,9 @@ if CysChangelog then
                   "Nameplates: the whole name shows with the level right after it, in dungeons too, where long names used to end in dots. Shorter choices are under Nameplates > Long names.",
                   "Damage Meter: when a player's full name does not fit beside the numbers, the first name shows instead of a cut-off one.",
                   "Settings: longer notes stay inside their card when you use a wide font.",
+                  "PvP Timers: bases, towers and graveyards are read from the map instead of chat lines. They work in every language, include Darkspear Islands, and keep their time through a /reload. If one was already being taken when you joined, the bar shows the longest it can still take.",
+                  "PvP Timers: new look to match the Warnings, with an icon on every bar. Their standard spot moved to the right, so they no longer sit behind the Warnings. A spot you picked yourself stays.",
+                  "Addon conflicts: Cys's UI asks which timers you want when Capping is also on.",
               },
               fixed = {
                   "Unit Frames: switching off Dock target of target, or Sit beside the target frame for the co-tank, could stop with an error.",

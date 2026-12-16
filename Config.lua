@@ -30,7 +30,7 @@ local GROUPS = {
                             "Damage Meter", "Details Skin",
                             "Warnings", "Swing Timer", "Threat", "Buff Helper", "Mana Tick",
                             "Marker Wheel", "Weapon Swap", "Trinkets", "Flight Timer", "Quest Starter",
-                            "Combat Text", "Cooldown Manager", "Resource Bar", "Interrupts", "PvP Timers" } },
+                            "Combat Text", "Cooldown Manager", "Resource Bar", "Interrupts", "PvP Timers", "Kill Streak" } },
     { "Items & Leveling", { "Vendor", "Bags", "Consumables", "Loot", "Roll Tracker", "Crate Tracker", "Tracked Recipes", "Upgrade",
                             "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Characters", "Waypoints" } },
 }
@@ -46,11 +46,12 @@ local MERGED = {
     { "Damage Meter",   { "Damage Meter", "Details Skin" } },
     { "Combat Helpers", { "Swing Timer", "Threat", "Buff Helper", "Mana Tick" } },
     { "Handy Extras",   { "Marker Wheel", "Weapon Swap", "Trinkets", "Flight Timer", "Quest Starter" } },
+    { "PvP",            { "PvP Timers", "Kill Streak" } },
     { "Vendor & Bags",  { "Vendor", "Bags", "Consumables" } },
     { "Loot",           { "Loot", "Roll Tracker", "Crate Tracker" } },
     { "Leveling",       { "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Characters" }, "Quests & Characters" },
 }
-local TAB_NAMES = { PlayerAuras = "Player Auras", ["Cys's UI Users"] = "Cys's UI Users" }
+local TAB_NAMES = { ["XP Bar"] = "XP & Reputation", PlayerAuras = "Player Auras", ["Cys's UI Users"] = "Cys's UI Users" }
 
 
 -- Class pages live under CLASS: a General page (works for every class), then a heading for your own class
@@ -121,7 +122,7 @@ local function BuildTabGroups()
         for _, t in ipairs(m[2]) do if byT[t] then list[#list + 1] = byT[t] end end
         if #list > 1 then
             local name = m[1]
-            if m[3] and not (byT["XP Bar"] or byT["Kill Tracker"] or byT["Dungeon Runs"]) then name = m[3] end -- level 60
+            if m[3] and not (byT["Kill Tracker"] or byT["Dungeon Runs"]) then name = m[3] end -- level 60
             local g = { name = name, pages = list }
             for _, i in ipairs(list) do tabGroup[i] = g end
             LABELS[CUI.pages[list[1]].title] = name
@@ -429,11 +430,11 @@ end
 
 -- Modules page groups, most-used first. Modules not listed land in "Other".
 local MODULE_GROUPS = {
-    { "Frames & Combat",  { "unitframes", "raidframes", "bossframes", "actionbars", "castbar", "nameplates", "raiddebuffs", "playerAuras", "damagemeters", "meter", "swing", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "alerts", "missingbuffs", "buffhelper", "manatick", "combattext", "cooldowns", "resource", "interrupt", "pvptimers" } },
-    { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "characters", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight", "waypoints" } },
+    { "Frames & Combat",  { "unitframes", "raidframes", "bossframes", "actionbars", "castbar", "nameplates", "raiddebuffs", "playerAuras", "damagemeters", "meter", "swing", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "alerts", "missingbuffs", "buffhelper", "manatick", "combattext", "cooldowns", "resource", "interrupt", "pvptimers", "killstreak" } },
+    { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "xpbar", "characters", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight", "waypoints" } },
     { "Bags & Loot",      { "bags", "vendor", "consumables", "grouploot", "rolls", "upgrade", "crates", "recipes" } },
     { "Character & Class", { "skills", "totems", "healadvisor", "warrior", "classmacros" } },
-    { "Leveling tools",   { "xpbar", "killtracker", "runs", "levelup", "ranks", "talentplan", "queststart" } },
+    { "Leveling tools",   { "killtracker", "runs", "levelup", "ranks", "talentplan", "queststart" } },
 }
 
 -- One line per module. (The full description shows as a tooltip; a module without a line here shows the start of it.)
@@ -456,7 +457,7 @@ local SHORT = {
     bossframes = "Every boss of the fight, and the other tank",
     raiddebuffs = "Raid debuffs on your target, from anyone",
     killtracker = "How many more kills to the next level",
-    xpbar = "A slim XP bar with rested XP",
+    xpbar = "A slim XP bar, a reputation bar at level 60",
     characters = "Rested XP, gold and items of all your characters",
     hello = "Marks other players who run Cys's UI",
     markwheel = "Hold a key and pick a raid marker from a ring",
@@ -500,7 +501,8 @@ local SHORT = {
     recruit = "Finds players without a guild and whispers them",
     questlist = "Your tracked quests, grouped by zone",
     runs = "Times dungeon runs and counts their XP",
-    pvptimers = "Countdown bars for battlegrounds and your PvP flag",
+    pvptimers = "Countdown bars and the final score in battlegrounds",
+    killstreak = "A pop-up and a multiplier for your killing blows",
     classmacros = "Shares macros between characters of one class",
 }
 

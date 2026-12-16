@@ -4,6 +4,7 @@
 -- A slim, gold-edged XP bar with a rested overlay and a tooltip (XP, remaining, quest
 -- log XP, rested). Move and resize it in layout mode (/cui layout). Blizzard's own
 -- experience bar is hidden by the Action Bars module.
+-- At level 60 there is no XP left to show, so the same bar (same spot, same size) shows a reputation instead.
 --------------------------------------------------------------------------------
 local CUI = CysUI
 local W = CUI.W
@@ -12,8 +13,9 @@ local T = W.T
 local XP = {}
 CUI.XPBar = XP
 
-local floor, min = math.floor, math.min
+local floor, min, max = math.floor, math.min, math.max
 local LEVEL_CAP = 60
+local FLAT = "Interface\\Buttons\\WHITE8X8"
 
 local TEXT_MODES = { "Always", "On mouseover", "Never" }
 
@@ -33,6 +35,8 @@ local function DB()
     if db.questXP == nil then db.questXP = true end
     if db.questBar == nil then db.questBar = true end
     if db.killsText == nil then db.killsText = true end
+    if db.atCap == nil then db.atCap = "rep" end       -- at level 60: "rep" | "hide"
+    if db.repPick == nil then db.repPick = "watch" end -- "watch" (picked in the Reputation window) | "last" (last one gained)
     for k, v in pairs(COLOR_DEFAULTS) do if db[k] == nil then db[k] = v end end
     return db
 end
@@ -50,15 +54,175 @@ local function Hex(key)
     return format("|cFF%02X%02X%02X", floor(r * 255 + 0.5), floor(g * 255 + 0.5), floor(b * 255 + 0.5))
 end
 
+--------------------------------------------------------------------------------
+-- Reputation (level 60)
+--------------------------------------------------------------------------------
+-- Hated and Hostile red, Unfriendly orange, Neutral yellow, Friendly green, Honored teal, Revered blue, Exalted purple
+local STANDING = {
+    { 0.75, 0.15, 0.15 }, { 0.80, 0.22, 0.18 }, { 0.85, 0.45, 0.15 }, { 0.78, 0.62, 0.12 },
+    { 0.22, 0.62, 0.25 }, { 0.12, 0.60, 0.52 }, { 0.15, 0.45, 0.85 }, { 0.60, 0.28, 0.80 },
+}
+local GUILD_FACTION = 1168 -- goes up along with everything else, so it never counts as the last one you gained
+local standingOf, startedAt = {}, {} -- [factionID] = standing as last seen / when this session started
+
+local function AtCap() return (UnitLevel("player") or 1) >= LEVEL_CAP end
+
+local function Faction(id)
+    local C = C_Reputation
+    if not C then return nil end
+    local ok, d
+    if id then
+        if C.GetFactionDataByID then ok, d = pcall(C.GetFactionDataByID, id) end
+    elseif C.GetWatchedFactionData then
+        ok, d = pcall(C.GetWatchedFactionData)
+    end
+    if ok and type(d) == "table" and d.factionID and d.factionID ~= 0 and d.name and d.name ~= "" then return d end
+end
+
+-- The reputation to show: { id, name, standing, color, value, max, next, capped }, nil when there is none yet.
+-- The other way of picking steps in when yours has nothing to show.
+local function Reputation()
+    local last = CysUICharDB and CysUICharDB.lastRep
+    local d
+    if DB().repPick == "last" then
+        d = (last and Faction(last)) or Faction()
+    else
+        d = Faction() or (last and Faction(last))
+    end
+    if not d then return nil end
+    local n = d.reaction or 4
+    local lo, hi, v = d.currentReactionThreshold or 0, d.nextReactionThreshold or 0, d.currentStanding or 0
+    local r = { id = d.factionID, name = d.name, color = STANDING[n] or STANDING[4], capped = n >= 8,
+                standing = _G["FACTION_STANDING_LABEL" .. n] or "", next = _G["FACTION_STANDING_LABEL" .. (n + 1)] }
+    -- factions with their own ranks (friendships) or with renown levels instead of standings
+    local ok, f = pcall(function() return C_GossipInfo.GetFriendshipReputation(d.factionID) end)
+    if ok and type(f) == "table" and (f.friendshipFactionID or 0) > 0 then
+        r.standing, r.next, r.color, r.capped = f.reaction or "", nil, STANDING[5], not f.nextThreshold
+        lo, hi, v = f.reactionThreshold or 0, f.nextThreshold or 0, f.standing or 0
+    else
+        local okM, m = pcall(function()
+            return C_Reputation.IsMajorFaction(d.factionID) and C_MajorFactions.GetMajorFactionData(d.factionID)
+        end)
+        if okM and type(m) == "table" and m.renownLevel then
+            r.standing, r.next, r.color, r.capped = "Renown " .. m.renownLevel, "Renown " .. (m.renownLevel + 1), STANDING[7], false
+            lo, hi, v = 0, m.renownLevelThreshold or 0, m.renownReputationEarned or 0
+        end
+    end
+    r.value, r.max = v - lo, hi - lo
+    if r.capped or r.max <= 0 then r.value, r.max, r.capped = 1, 1, true end
+    if startedAt[r.id] and d.currentStanding then r.session = d.currentStanding - startedAt[r.id] end
+    return r
+end
+
+local function Amount(v)
+    return BreakUpLargeNumbers and BreakUpLargeNumbers(v) or tostring(v)
+end
+
+local function RefreshRep(db)
+    rested:Hide()
+    quest:Hide()
+    local r = Reputation()
+    local line
+    if r then
+        status:SetMinMaxValues(0, r.max)
+        status:SetValue(max(0, min(r.max, r.value)))
+        status:SetStatusBarColor(r.color[1] * 0.62, r.color[2] * 0.62, r.color[3] * 0.62, 1) -- deep, so white text stands out
+        if r.capped then
+            line = r.name .. "   " .. r.standing
+        else
+            line = format("%s   %s  %s / %s (%d%%)", r.name, r.standing, Amount(r.value), Amount(r.max),
+                floor(r.value / r.max * 100))
+        end
+    else
+        status:SetMinMaxValues(0, 1)
+        status:SetValue(0)
+        line = "Click to pick a reputation"
+    end
+    text:SetText(line)
+    text2:SetText("")
+    text:SetShown(db.textMode == 1 or (db.textMode == 2 and bar.hovering) or false)
+    text2:Hide()
+end
+
+-- Which reputation went up last: the game names every faction that changed (one quest can move four cities at
+-- once), so they are collected for a moment and the biggest gain wins.
+local changed, learned
+local function ReadStandings()
+    local best, gain
+    for id in pairs(changed or {}) do
+        local d = Faction(id)
+        local now = d and d.currentStanding
+        if now then
+            local was = standingOf[id]
+            standingOf[id] = now
+            if not startedAt[id] then startedAt[id] = was or now end
+            local g = was and now - was or 0 -- 0: a faction seen for the first time
+            if id ~= GUILD_FACTION and g >= 0 and (not gain or g > gain) and (g > 0 or not was) then best, gain = id, g end
+        end
+    end
+    changed = nil
+    if best and CysUICharDB then CysUICharDB.lastRep = best end
+end
+local function OnStandingChanged(id)
+    if type(id) ~= "number" or not learned then return end -- what the game reports while logging in is not a gain
+    if not changed then
+        changed = {}
+        C_Timer.After(0.3, function() ReadStandings(); XP:Refresh() end)
+    end
+    changed[id] = true
+end
+-- where every reputation in the list stands at login, to measure gains from
+local function LearnStandings()
+    learned = true
+    local C = C_Reputation
+    if not (C and C.GetNumFactions and C.GetFactionDataByIndex) then return end
+    for i = 1, (C.GetNumFactions() or 0) do
+        local ok, d = pcall(C.GetFactionDataByIndex, i)
+        if ok and type(d) == "table" and d.factionID and d.factionID ~= 0 and d.currentStanding and not standingOf[d.factionID] then
+            standingOf[d.factionID], startedAt[d.factionID] = d.currentStanding, d.currentStanding
+        end
+    end
+end
+
+local function RepTooltip(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    GameTooltip:ClearLines()
+    local r = Reputation()
+    if r then
+        GameTooltip:AddDoubleLine(r.name, r.standing, 1, 0.82, 0, r.color[1] + 0.15, r.color[2] + 0.15, r.color[3] + 0.15)
+        if not r.capped then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddDoubleLine("Reputation:", format("%s / %s (%.1f%%)", Amount(r.value), Amount(r.max), r.value / r.max * 100),
+                0.8, 0.8, 0.8, 1, 1, 1)
+            GameTooltip:AddDoubleLine(r.next and ("To " .. r.next .. ":") or "To the next rank:", Amount(r.max - r.value), 0.8, 0.8, 0.8, 1, 1, 1)
+        end
+        if r.session and r.session ~= 0 then
+            local up = r.session > 0
+            GameTooltip:AddDoubleLine("This session:", (up and "+" or "-") .. Amount(math.abs(r.session)), 0.8, 0.8, 0.8,
+                up and 0.3 or 1, up and 1 or 0.3, 0.3)
+        end
+    else
+        GameTooltip:AddLine("Reputation", 1, 0.82, 0)
+        GameTooltip:AddLine("Nothing to show yet. Pick a faction in the Reputation window, or gain some.", 1, 1, 1, true)
+    end
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine("Click: Reputation window", 0.6, 0.6, 0.6)
+    GameTooltip:Show()
+end
+
 local function Refresh()
     if not bar then return end
     local db = DB()
-    local level = UnitLevel("player") or 1
-    if not db.show or (CUI:HidesAtMax("xpbar") and level >= LEVEL_CAP) then
+    local cap = AtCap()
+    local away = cap and db.atCap == "hide"
+    local m = CUI.movers and CUI.movers.cys_xp_bar
+    if m then m.disabled = away and true or nil end -- no box in Layout mode for a bar that never shows
+    if not db.show or away then
         bar:Hide()
         return
     end
     bar:Show()
+    if cap then RefreshRep(db) return end
 
     local cur, maxXP = UnitXP("player") or 0, UnitXPMax("player") or 100
     local rest = GetXPExhaustion() or 0
@@ -189,6 +353,7 @@ local counting, countTimer = false, nil
 local function UpdateQuestXP()
     if counting then return end
     if countTimer then return end
+    if AtCap() then return end -- nothing to add up
     countTimer = true
     C_Timer.After(0.5, function()
         countTimer = nil
@@ -200,6 +365,7 @@ local function UpdateQuestXP()
 end
 
 local function ShowTooltip(self)
+    if AtCap() then RepTooltip(self) return end
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
     GameTooltip:ClearLines()
     local cur, maxXP = UnitXP("player") or 0, UnitXPMax("player") or 1
@@ -249,7 +415,7 @@ function XP:Refresh() Refresh() end
 -- On the action bars: a thin XP line pinned along the top of the highest of action bars 1-3, as wide as that bar
 -- (it follows the bar's width), numbers only when you point at it. Uses Layout mode's Attach, so it can still be
 -- re-pinned or moved there. Off puts it back on its own spot with its old height and text setting.
-local ONBARS_H = 12 -- tall enough for the numbers to sit inside it
+local ONBARS_H = 14 -- tall enough for the numbers to sit inside it
 local function TopActionBar()
     local best, bestTop
     for _, key in ipairs({ "bar_main", "bar_bl", "bar_br" }) do
@@ -320,39 +486,43 @@ function XP.Enable()
     quest = CreateFrame("StatusBar", nil, bar)
     quest:SetPoint("TOPLEFT", 1, -1)
     quest:SetPoint("BOTTOMRIGHT", -1, 1)
-    quest:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    quest:SetStatusBarTexture(FLAT)
     quest:SetFrameLevel(bar:GetFrameLevel() + 1)
     rested = CreateFrame("StatusBar", nil, bar)
     rested:SetPoint("TOPLEFT", 1, -1)
     rested:SetPoint("BOTTOMRIGHT", -1, 1)
-    rested:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    rested:SetStatusBarTexture(FLAT)
     rested:SetFrameLevel(quest:GetFrameLevel() + 1)
     status = CreateFrame("StatusBar", nil, bar)
     status:SetPoint("TOPLEFT", 1, -1)
     status:SetPoint("BOTTOMRIGHT", -1, 1)
-    status:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    status:SetStatusBarTexture(FLAT)
     status:SetFrameLevel(rested:GetFrameLevel() + 1)
 
     local textFrame = CreateFrame("Frame", nil, bar)
     textFrame:SetAllPoints(bar)
     textFrame:SetFrameLevel(status:GetFrameLevel() + 5)
     text = textFrame:CreateFontString(nil, "OVERLAY")
-    text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "OUTLINE")
+    text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "")
     text:SetTextColor(1, 1, 1)
     text2 = textFrame:CreateFontString(nil, "OVERLAY")
-    text2:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "OUTLINE")
+    text2:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "")
     text2:SetTextColor(1, 1, 1)
-    text:SetPoint("CENTER", 0, -1)
+    for _, fs in ipairs({ text, text2 }) do -- a shadow instead of an outline: an outline fills in letters this small
+        fs:SetShadowColor(0, 0, 0, 1)
+        fs:SetShadowOffset(1, -1)
+    end
+    text:SetPoint("CENTER", 0, 0)
     text2:SetPoint("CENTER", text, "CENTER", 0, 0)
     -- text size follows the bar's height
     local function SizeText()
         local h = bar:GetHeight()
-        local size = math.max(8, math.min(10, math.floor(h * 0.6 + 0.5)))
-        text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(size), "OUTLINE")
-        text2:SetFont(CysUICompat.Font(), CysUICompat.FontSize(size), "OUTLINE")
+        local size = math.max(8, math.min(13, math.floor(h * 0.85 + 0.5)))
+        text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(size), "")
+        text2:SetFont(CysUICompat.Font(), CysUICompat.FontSize(size), "")
         -- a bar too thin for its numbers (on the action bars) shows them just above it instead
         text:ClearAllPoints()
-        if h < 10 then text:SetPoint("BOTTOM", bar, "TOP", 0, 3) else text:SetPoint("CENTER", 0, -1) end
+        if h < 10 then text:SetPoint("BOTTOM", bar, "TOP", 0, 3) else text:SetPoint("CENTER", 0, 0) end
         if h < 10 then bar:SetHitRectInsets(0, 0, -4, -1) else bar:SetHitRectInsets(0, 0, 0, 0) end -- easier to point at
     end
     bar:SetScript("OnSizeChanged", SizeText)
@@ -369,7 +539,13 @@ function XP.Enable()
         GameTooltip:Hide()
     end)
 
-    CUI:RegisterMovable(bar, "cys_xp_bar", "Experience Bar", {
+    bar:SetScript("OnClick", function()
+        if not AtCap() then return end
+        if InCombatLockdown() then CUI:Print("Out of combat, please.") return end
+        if ToggleCharacter then ToggleCharacter("ReputationFrame") end
+    end)
+
+    CUI:RegisterMovable(bar, "cys_xp_bar", "XP / Reputation Bar", {
         point = "BOTTOM", x = 0, y = 4,
         resizable = true, minW = 150, maxW = 2000, minH = 4, maxH = 30, scalable = false,
     })
@@ -379,7 +555,14 @@ function XP.Enable()
                           "QUEST_LOG_UPDATE", "UNIT_QUEST_LOG_CHANGED", "QUEST_TURNED_IN" }) do
         f:RegisterEvent(ev)
     end
-    f:SetScript("OnEvent", function(_, event)
+    for _, ev in ipairs({ "UPDATE_FACTION", "FACTION_STANDING_CHANGED", "MAJOR_FACTION_RENOWN_LEVEL_CHANGED" }) do
+        pcall(f.RegisterEvent, f, ev)
+    end
+    C_Timer.After(2, function() LearnStandings(); Refresh() end) -- the list is there a moment after login
+    f:SetScript("OnEvent", function(_, event, arg)
+        if event == "FACTION_STANDING_CHANGED" then OnStandingChanged(arg) return end
+        if event == "PLAYER_LEVEL_UP" then C_Timer.After(1, Refresh) end -- UnitLevel is a step behind in this event
+        if AtCap() and event:find("QUEST", 1, true) then return end
         if event == "QUEST_LOG_UPDATE" or event == "UNIT_QUEST_LOG_CHANGED" or event == "QUEST_TURNED_IN"
             or event == "PLAYER_ENTERING_WORLD" then
             UpdateQuestXP()
@@ -396,7 +579,7 @@ function XP.Enable()
             hookedBars[e.attach] = true
             m.mover:HookScript("OnSizeChanged", function() C_Timer.After(0, FollowWidth) end)
         end
-        -- earlier versions made it 5 / 8 px with numbers on mouseover: now 12 px, numbers always shown inside
+        -- earlier versions made it 5 / 8 / 12 px with numbers on mouseover: now 14 px, numbers always shown inside
         if m and (e.height or 0) < ONBARS_H then e.height = ONBARS_H; CUI:ApplyLayout("cys_xp_bar") end
         if m and not db.onBarsText then
             db.onBarsText = true
@@ -411,7 +594,7 @@ CUI:RegisterModule({
     key = "xpbar",
     name = "Experience Bar",
     addon = "CysUI",
-    desc = "A slim gold-edged XP bar with a rested overlay and a detailed tooltip.",
+    desc = "A slim XP bar with a rested overlay and a detailed tooltip. At level 60 it turns into a reputation bar.",
     onEnable = XP.Enable,
     open = function() CUI:OpenConfig("XP Bar") end,
 })
@@ -431,15 +614,6 @@ CUI:RegisterPage("XP Bar", function(page)
         function(v) db.textMode = v; db.onBarsText = true; Refresh() end, "Numbers on the bar: ")
     mode:SetPoint("TOPLEFT", 4, -66)
 
-    local cap = W.Checkbox(page, "Hide it at level 60", function() return CUI:HidesAtMax("xpbar") end,
-        function(on) CUI:SetHidesAtMax("xpbar", on); Refresh() end)
-    cap:SetPoint("TOPLEFT", 4, -98)
-    local q = W.Checkbox(page, "Include quest log XP in the tooltip", function() return db.questXP end,
-        function(on) db.questXP = on end)
-    q:SetPoint("TOPLEFT", 4, -124)
-    local qb = W.Checkbox(page, "Show XP from completed quests as a segment on the bar", function() return db.questBar end,
-        function(on) db.questBar = on; Refresh() end)
-    qb:SetPoint("TOPLEFT", 4, -150)
     -- the same switch as on the Action Bars page: Blizzard's own XP and reputation bars
     local blizz = W.Checkbox(page, "Hide Blizzard's XP and reputation bars (off needs a /reload)",
         function()
@@ -451,15 +625,29 @@ CUI:RegisterPage("XP Bar", function(page)
             CysUIDB.actionbars.hideStatusBars = on
             if on and CUI.ActionBars and CUI.ActionBars.HideStatusBars then CUI.ActionBars:HideStatusBars() end
         end)
-    blizz:SetPoint("TOPLEFT", 4, -176)
-    local kt = W.Checkbox(page, "Show kills to level on the bar (from the Kill Tracker)", function() return db.killsText end,
-        function(on) db.killsText = on; Refresh() end)
-    kt:SetPoint("TOPLEFT", 4, -202)
+    blizz:SetPoint("TOPLEFT", 4, -98)
     local ob = W.Checkbox(page, "Slim bar along the top of the action bars",
         function() return db.onBars end, function(on) XP.SetOnBars(on); mode:Refresh() end)
-    ob:SetPoint("TOPLEFT", 4, -228)
+    ob:SetPoint("TOPLEFT", 4, -124)
 
-    W.Header(page, "Colors (click to change)", width):SetPoint("TOPLEFT", 0, -264)
+    W.Header(page, "At level 60", width):SetPoint("TOPLEFT", 0, -160)
+    W.Dropdown(page, 260, { { "rep", "Reputation" }, { "hide", "Nothing" } }, function() return db.atCap end,
+        function(v) db.atCap = v; Refresh() end, "The bar shows: "):SetPoint("TOPLEFT", 4, -190)
+    W.Dropdown(page, 260, { { "watch", "The one you watch" }, { "last", "The last one you gained" } },
+        function() return db.repPick end, function(v) db.repPick = v; Refresh() end, "Reputation: "):SetPoint("TOPLEFT", 4, -222)
+
+    W.Header(page, "While leveling", width):SetPoint("TOPLEFT", 0, -258)
+    local q = W.Checkbox(page, "Include quest log XP in the tooltip", function() return db.questXP end,
+        function(on) db.questXP = on end)
+    q:SetPoint("TOPLEFT", 4, -288)
+    local qb = W.Checkbox(page, "Show XP from completed quests as a segment on the bar", function() return db.questBar end,
+        function(on) db.questBar = on; Refresh() end)
+    qb:SetPoint("TOPLEFT", 4, -314)
+    local kt = W.Checkbox(page, "Show kills to level on the bar (from the Kill Tracker)", function() return db.killsText end,
+        function(on) db.killsText = on; Refresh() end)
+    kt:SetPoint("TOPLEFT", 4, -340)
+
+    W.Header(page, "XP colors", width):SetPoint("TOPLEFT", 0, -376)
     local function ColorButton(y, label, key)
         local opts = {}
         for i, p in ipairs(PALETTE) do
@@ -469,14 +657,14 @@ CUI:RegisterPage("XP Bar", function(page)
             function(v) db[key] = v; Refresh() end, label .. ": ")
         b:SetPoint("TOPLEFT", 4, y)
     end
-    ColorButton(-294, "Your XP", "xpColor")
-    ColorButton(-322, "Rested XP", "restedColor")
-    ColorButton(-350, "Completed-quest XP", "questColor")
+    ColorButton(-406, "Your XP", "xpColor")
+    ColorButton(-434, "Rested XP", "restedColor")
+    ColorButton(-462, "Completed-quest XP", "questColor")
 
     local note = W.Text(page, 11, T.desc)
-    note:SetPoint("TOPLEFT", 4, -388)
+    note:SetPoint("TOPLEFT", 4, -500)
     note:SetWidth(width)
     note:SetJustifyV("TOP")
     note:SetSpacing(3)
-    note:SetText("Width and height are set in layout mode. The Blizzard bars switch is the same one as on the Action Bars page.")
+    note:SetText("Watch a reputation in the Reputation window (click the bar at level 60 to open it): select the faction and tick the box that shows it as a bar. With none picked, the last one you gained shows. Width and height are set in layout mode. The Blizzard bars switch is the same one as on the Action Bars page.")
 end)

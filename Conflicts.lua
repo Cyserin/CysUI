@@ -49,6 +49,7 @@ local LIST = {
     { addon = "SexyMap",            label = "SexyMap",            modules = { "minimap" } },
     { addon = "TipTac",             label = "TipTac",             match = "^TipTac", modules = { "tooltip" } },
     { addon = "TitanClassic",       label = "Titan Panel",        match = "^Titan", modules = { "infobar" } },
+    { addon = "Capping",            label = "Capping",            match = "^Capping", modules = { "pvptimers" } },
     { addon = "ForeverCombatText",  label = "Forever Combat Text", modules = { "combattext" } },
     { addon = "Consumable-Connoisseur", label = "Connoisseur & Restocker", modules = { "consumables" } },
     -- Questie's own quest tracker overlaps Cys's Quest Tracker; "Cys's" switches off Questie, QuestieDB and QuestieTrace

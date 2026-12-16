@@ -107,4 +107,5 @@ Modules\Recruit\CysRecruit.lua
 Modules\Quests\CysQuests.lua
 Modules\Runs\CysRuns.lua
 Modules\PvP\CysPvPTimers.lua
+Modules\PvP\CysKillStreak.lua
 Modules\Macros\CysClassMacros.lua
