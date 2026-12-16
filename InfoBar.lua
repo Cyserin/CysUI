@@ -645,7 +645,15 @@ function IB.Enable()
         { point = "TOPRIGHT", x = -24, y = -211, minW = 100, maxW = 2000, minH = 18, maxH = 40 })
     -- the two thin data panels along the bottom edge (shown only when a readout sits on them)
     MakeBar(3, "CysUIDataPanelLeft", "datapanel_left", "Data Panel (left)", 430,
-        { point = "BOTTOMLEFT", x = 4, y = 4, minW = 120, maxW = 2000, minH = 14, maxH = 40, h = 20 })
+        { point = "BOTTOMLEFT", x = 4, y = 4, minW = 120, maxW = 2000, minH = 14, maxH = 40, h = 20,
+          -- moved or sized by hand: your spot wins, it stops following the chat (else the next login undid it)
+          onUserMove = function()
+              local d = DB()
+              if d.panels and d.followChat ~= false then
+                  d.followChat = false
+                  CUI:Print("The left data panel keeps your spot now and no longer follows the chat. Info Bar settings turn that back on.")
+              end
+          end })
     MakeBar(4, "CysUIDataPanelRight", "datapanel_right", "Data Panel (right)", 360,
         { point = "BOTTOMRIGHT", x = -4, y = 4, minW = 120, maxW = 2000, minH = 14, maxH = 40, h = 20 })
     IB:Apply()

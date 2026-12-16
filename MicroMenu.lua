@@ -191,6 +191,8 @@ function MM.Enable()
         resizable = true, minW = 220, maxW = 900, minH = 14, maxH = 40,
         onResize = function() Relayout() end,
     })
+    -- opened from the Menu button it always sits over that button: no box of its own in Layout mode
+    CUI.movers.micromenu.disabled = db.popup and true or nil
 
     -- Solid Dark Background matching CysUI theme
     local bg = holder:CreateTexture(nil, "BACKGROUND")
@@ -297,6 +299,7 @@ end
 function MM.SetPopup(on)
     local db = DB()
     db.popup = on and true or false
+    if CUI.movers.micromenu then CUI.movers.micromenu.disabled = on and true or nil end
     if not holder or InCombatLockdown() then return end
     if on then
         holder:Hide()

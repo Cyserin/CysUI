@@ -634,6 +634,10 @@ if CysChangelog then
                   "Weapon Swap box: the set you wear is in color inside a gold frame. The other set is grey with your key on it.",
                   "Chat: the tabs sit in one strip on top of the window instead of floating above it. The open tab is gold with a line under it, the others are grey, and Copy moved to the end of the strip.",
                   "The data panel under the chat is exactly as wide as the chat window.",
+                  "Minimap: the new mail icon sits inside the map's top right corner.",
+                  "Layout mode: everything moves and sizes by single pixels now. Click a box and use the arrow keys (Shift for 10), press - and + in the panel, or type the exact number. Width, height and scale used to jump in steps of 10, 2 and 5, and rounded what you typed.",
+                  "Layout mode: dragging only snaps when you are close to a line or another box. Hold Shift while dragging to turn snapping off.",
+                  "Layout mode: the Micro Menu has no box while it opens from the Menu button, and a left data panel you place yourself stays where you put it.",
                   "Settings: longer notes stay inside their card when you use a wide font.",
               },
               fixed = {

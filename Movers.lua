@@ -308,7 +308,11 @@ end
 
 -- Alignment: finds where the dragged box lines up with the screen centre or with another box
 -- (left / middle / right, top / middle / bottom). Returns, per direction, how far to nudge and what matched.
-local ALIGN_RANGE = 8
+local ALIGN_RANGE = 6
+
+-- Snapping while dragging: off with the switch, or for this one drag while Shift is held. Then the box lands on the
+-- exact pixel you leave it at.
+local function Snapping() return CysUIDB.snap and not IsShiftKeyDown() end
 
 -- The grid cuts the screen into equal cells (like ElvUI), around 64 units wide, with a line through the centre.
 local function GridSteps()
@@ -369,6 +373,7 @@ end
 
 -- store where the mover ended up after a drag (always as an offset from the screen centre)
 local function CaptureDrag(m)
+    if m.opts.onUserMove then m.opts.onUserMove() end
     if AttachTarget(m) then
         GapFromHere(m)
         CUI:ApplyLayout(m.key)
@@ -378,19 +383,31 @@ local function CaptureDrag(m)
     local cx, cy = m.mover:GetCenter()
     local ux, uy = UIParent:GetCenter()
     if not (cx and ux) then return end
-    local al = Align(m)
+    local al = Snapping() and Align(m) or nil
     local x, y = cx - ux, cy - uy
-    local snappedX, snappedY
-    if al and al.x then x = x + al.x.d; snappedX = true end
-    if al and al.y then y = y + al.y.d; snappedY = true end
-    if CysUIDB.snap then
-        local s = CysUIDB.snapSize or 8
-        if not snappedX then x = floor(x / s + 0.5) * s end
-        if not snappedY then y = floor(y / s + 0.5) * s end
-    end
+    if al and al.x then x = x + al.x.d else x = floor(x + 0.5) end
+    if al and al.y then y = y + al.y.d else y = floor(y + 0.5) end
     local e = Entry(m.key, true)
     e.point, e.x, e.y = "CENTER", x, y
     CUI:ApplyLayout(m.key)
+    if panel then panel:RefreshAll() end
+end
+
+-- move an element by whole pixels (arrow keys, mouse wheel). Pinned: the gap changes instead
+local function Nudge(key, dx, dy)
+    local m = CUI.movers[key]
+    if not m then return end
+    local e = Entry(key, true)
+    if not e.point then e.point, e.x, e.y = Position(m) end
+    local fx, fy = "x", "y"
+    if AttachTarget(m) then
+        fx, fy = "ax", "ay"
+        if e.ax == nil then GapFromHere(m) end
+    end
+    if dx ~= 0 then e[fx] = floor((e[fx] or 0) + 0.5) + dx end
+    if dy ~= 0 then e[fy] = floor((e[fy] or 0) + 0.5) + dy end
+    if m.opts.onUserMove then m.opts.onUserMove() end
+    CUI:ApplyLayout(key)
     if panel then panel:RefreshAll() end
 end
 
@@ -398,7 +415,7 @@ end
 local function DragTick(m)
     local g = guides
     if not g then return end
-    local al = Align(m)
+    local al = Snapping() and Align(m) or nil
     g:ShowAlign(al)
     g:Reveal(m.mover)
 end
@@ -435,17 +452,8 @@ function CUI:RegisterMovable(frame, key, label, opts)
     mover:EnableMouseWheel(true)
     mover:SetScript("OnMouseWheel", function(_, delta)
         SelectMover(key)
-        local e = Entry(key, true)
-        if not e.point then e.point, e.x, e.y = Position(m) end
         local amount = (delta > 0 and 1 or -1) * (IsControlKeyDown() and 10 or 1)
-        local fx, fy = "x", "y"
-        if AttachTarget(m) then -- pinned: nudge the gap
-            fx, fy = "ax", "ay"
-            if e.ax == nil then GapFromHere(m) end
-        end
-        if IsShiftKeyDown() then e[fx] = (e[fx] or 0) + amount else e[fy] = (e[fy] or 0) + amount end
-        CUI:ApplyLayout(key)
-        if panel then panel:RefreshAll() end
+        if IsShiftKeyDown() then Nudge(key, amount, 0) else Nudge(key, 0, amount) end
     end)
     mover:SetScript("OnDragStart", function(s)
         SelectMover(key)
@@ -585,6 +593,108 @@ end
 --------------------------------------------------------------------------------
 local function Current() return selected and CUI.movers[selected] end
 
+-- One line of the panel: "Label        [-] [ 437 ] [+]". - and + change it by 1 (hold to keep going, with Shift by 10),
+-- the mouse wheel over the line does the same, and the number takes exactly what you type.
+local function NumberRow(parent, label, get, set, lo, hi, suffix)
+    suffix = suffix or ""
+    local row = CreateFrame("Frame", nil, parent)
+    row:SetSize(332, 22)
+    row:EnableMouse(true)
+    row:EnableMouseWheel(true)
+    row.hl = row:CreateTexture(nil, "BACKGROUND")
+    row.hl:SetColorTexture(1, 1, 1, 0.045)
+    row.hl:SetPoint("TOPLEFT", -6, 1)
+    row.hl:SetPoint("BOTTOMRIGHT", 6, -1)
+    row.hl:Hide()
+    row.label = W.Text(row, 12, T.text)
+    row.label:SetPoint("LEFT", 0, 0)
+    row.label:SetText(label)
+
+    local function Commit(v)
+        v = min(hi, max(lo, floor(v + 0.5)))
+        if v ~= get() then set(v) end
+        row:Refresh()
+    end
+    local function Bump(dir) Commit(get() + dir * ((IsShiftKeyDown() or IsControlKeyDown()) and 10 or 1)) end
+
+    local function Sign(kind, dir)
+        local b = W.Button(row, 24, 20, "")
+        b.glyph = W.Glyph(b, kind, 8, T.accent, 1.5)
+        b.glyph:SetPoint("CENTER", 0, 0)
+        local held
+        b:HookScript("OnMouseDown", function(s, mouse)
+            if mouse ~= "LeftButton" then return end
+            row.box:ClearFocus()
+            Bump(dir)
+            held = 0
+            s:SetScript("OnUpdate", function(_, elapsed)
+                held = held + elapsed
+                if held > 0.4 then held = 0.36; Bump(dir) end -- held down: about 25 a second
+            end)
+        end)
+        local function Stop(s) s:SetScript("OnUpdate", nil) end
+        b:HookScript("OnMouseUp", Stop)
+        b:HookScript("OnHide", Stop)
+        return b
+    end
+
+    local box = CreateFrame("EditBox", nil, row)
+    row.box = box
+    local plus = Sign("plus", 1)
+    plus:SetPoint("RIGHT", 0, 0)
+    box:SetSize(64, 20)
+    box:SetPoint("RIGHT", plus, "LEFT", -4, 0)
+    box:SetAutoFocus(false)
+    box:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "")
+    box:SetJustifyH("CENTER")
+    box:SetTextColor(T.accent[1], T.accent[2], T.accent[3])
+    box:SetMaxLetters(8)
+    W.Texture(box, "BACKGROUND", T.field):SetAllPoints()
+    box.edges = W.Border(box, 1, T.line, "BORDER")
+    Sign("minus", -1):SetPoint("RIGHT", box, "LEFT", -4, 0)
+
+    box:SetScript("OnEditFocusGained", function(s) W.SetBorder(s.edges, T.glow); s:SetText(tostring(get())); s:HighlightText() end)
+    box:SetScript("OnEditFocusLost", function(s) W.SetBorder(s.edges, T.line); s:HighlightText(0, 0); row:Refresh() end)
+    box:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
+    box:SetScript("OnEnterPressed", function(s)
+        local n = tonumber((s:GetText() or ""):match("%-?[%d%.]+") or "")
+        s:ClearFocus()
+        if n then Commit(n) end
+    end)
+    row:SetScript("OnMouseWheel", function(_, delta) Bump(delta > 0 and 1 or -1) end)
+    row:SetScript("OnEnter", function(s) s.hl:Show() end)
+    row:SetScript("OnLeave", function(s) s.hl:Hide() end)
+    function row:Refresh() if not box:HasFocus() then box:SetText(tostring(get()) .. suffix) end end
+    row:Refresh()
+    return row
+end
+
+-- arrow keys move the selected box by 1, with Shift by 10 (hold to keep going). Every other key still reaches the game.
+local ARROWS = { LEFT = { -1, 0 }, RIGHT = { 1, 0 }, UP = { 0, 1 }, DOWN = { 0, -1 } }
+local function WatchArrows(f)
+    f:EnableKeyboard(true)
+    f:SetPropagateKeyboardInput(true)
+    local keys = CreateFrame("Frame", nil, f)
+    local function Go(a)
+        local n = IsShiftKeyDown() and 10 or 1
+        Nudge(selected, a[1] * n, a[2] * n)
+    end
+    f:SetScript("OnKeyDown", function(self, key)
+        local a = ARROWS[key]
+        if not a or not selected or InCombatLockdown() then return end -- the game guards this switch in a fight
+        self:SetPropagateKeyboardInput(false) -- the camera stays put
+        C_Timer.After(0, function() if not InCombatLockdown() then self:SetPropagateKeyboardInput(true) end end)
+        Go(a)
+        local held = 0
+        keys:SetScript("OnUpdate", function(s, elapsed)
+            if not (IsKeyDown and IsKeyDown(key)) then s:SetScript("OnUpdate", nil) return end
+            held = held + elapsed
+            if held > 0.4 then held = 0.36; Go(a) end
+        end)
+    end)
+    f:HookScript("OnHide", function() keys:SetScript("OnUpdate", nil) end)
+end
+
 local function BuildPanel()
     local f = CreateFrame("Frame", "CysUILayoutPanel", UIParent)
     f:SetSize(360, 300)
@@ -608,7 +718,8 @@ local function BuildPanel()
     help:SetPoint("TOPLEFT", 14, -32)
     help:SetWidth(332)
     help:SetJustifyV("TOP")
-    help:SetText("Drag a gold box to move it. Click one to fine-tune it below, or scroll over it to nudge it (Shift = sideways, Ctrl = 10 at a time).")
+    help:SetText("Click a box, then move it with the arrow keys: 1 pixel, or 10 with Shift. Or drag it; hold Shift while dragging to turn snapping off.")
+    WatchArrows(f)
     f.filter = W.Button(f, 200, 20, "")
     f.filter:SetPoint("TOPRIGHT", -14, -10)
 
@@ -663,14 +774,14 @@ local function BuildPanel()
         local e = Entry(m.key, true)
         if not e.point then e.point, e.x, e.y = Position(m) end
         fn(e, m)
+        if m.opts.onUserMove then m.opts.onUserMove() end
         CUI:ApplyLayout(m.key)
     end
 
     f.rows = {}
     f.pickRows = {}
-    local function AddRow(label, get, set, lo, hi, step, suffix, applies)
-        local row = W.Stepper(f, label, get, set, lo, hi, step, suffix)
-        row.wheelAlways = true -- the layout panel doesn't scroll: the wheel nudges values here
+    local function AddRow(label, get, set, lo, hi, suffix, applies)
+        local row = NumberRow(f, label, get, set, lo, hi, suffix)
         row.applies = applies
         f.rows[#f.rows + 1] = row
     end
@@ -689,10 +800,10 @@ local function BuildPanel()
     end
     AddRow("X position",
         function() return Num(function(m) if AttachTarget(m) then return Gap(m, 1) end local _, x = Position(m); return x end) end,
-        function(v) Edit(function(e, m) if AttachTarget(m) then e.ax = v else e.x = v end end) end, -4000, 4000, 1)
+        function(v) Edit(function(e, m) if AttachTarget(m) then e.ax = v else e.x = v end end) end, -4000, 4000)
     AddRow("Y position",
         function() return Num(function(m) if AttachTarget(m) then return Gap(m, 2) end local _, _, y = Position(m); return y end) end,
-        function(v) Edit(function(e, m) if AttachTarget(m) then e.ay = v else e.y = v end end) end, -4000, 4000, 1)
+        function(v) Edit(function(e, m) if AttachTarget(m) then e.ay = v else e.y = v end end) end, -4000, 4000)
 
     -- Attach to: the elements worth pinning to (unit frames, cooldown bars, resource / cast bars, action bars...)
     local function PickRow(label, options, get, set, applies)
@@ -751,33 +862,32 @@ local function BuildPanel()
         function(v)
             local m = Current()
             if m then Edit(function(e) e.width = min(m.opts.maxW or 3000, max(m.opts.minW or 40, v)) end) end
-        end, 0, 99999, 10, "", function(m) return m.opts.resizable end)
+        end, 0, 99999, "", function(m) return m.opts.resizable end)
     AddRow("Height",
         function() return Num(function(m) local e = Entry(m.key); return (e and e.height) or m.defH end) end,
         function(v)
             local m = Current()
             if m then Edit(function(e) e.height = min(m.opts.maxH or 600, max(m.opts.minH or 10, v)) end) end
-        end, 0, 99999, 2, "", function(m) return m.opts.resizable and not m.opts.keepSquare end)
+        end, 0, 99999, "", function(m) return m.opts.resizable and not m.opts.keepSquare end)
     AddRow("Scale",
         function() local m = Current(); return m and floor(Scale(m) * 100 + 0.5) or 100 end,
-        function(v) Edit(function(e) e.scale = v / 100 end) end, 50, 200, 5, "%")
+        function(v) Edit(function(e) e.scale = v / 100 end) end, 50, 200, "%")
 
     -- up to 3 extra rows a module can add for its own element:
     --   opts.extras = { { label = "Buttons per row", get = fn, set = fn(v), min = 1, max = 12 }, ... }
     for i = 1, 3 do
         local function Extra() local mm = Current(); return mm and mm.opts.extras and mm.opts.extras[i] end
-        local row = W.Stepper(f, "", function() local x = Extra(); return x and x.get() or 0 end,
+        local row = NumberRow(f, "", function() local x = Extra(); return x and tonumber(x.get()) or 0 end,
             function(v)
                 local x = Extra()
                 if x then x.set(max(x.min or -99999, min(x.max or 99999, v))) end
-            end, -99999, 99999, 1)
+            end, -99999, 99999)
         row.extra = i
-        row.wheelAlways = true
         row.applies = function() return Extra() ~= nil end
         f.rows[#f.rows + 1] = row
     end
 
-    f.snap = W.Checkbox(f, "Snap to a grid when dragging", function() return CysUIDB.snap end,
+    f.snap = W.Checkbox(f, "Snap to lines and other boxes when dragging", function() return CysUIDB.snap end,
         function(on) CysUIDB.snap = on end)
 
     f.showGrid = W.Checkbox(f, "Show grid lines near the box I move", function() return CysUIDB.showGrid ~= false end,

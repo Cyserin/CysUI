@@ -28,7 +28,7 @@ Every item below has its own switch in `/cui`. Anything marked *(layout)* can be
 - **Cys's UI Users**: other players in your group or guild who run Cys's UI get a Cys's UI line (with their version) on their tooltip and a small Cys mark on your target, focus and party frames. Hidden addon messages, version only, never in combat; optional chat note when one joins your group. `/cuiusers`.
 - **UI scale**: pixel-perfect scale for your resolution.
 - **Friends window** *(layout)*: game and Battle.net friends grouped by what they're playing, Guild and Ignore, search, whisper and invite. `/cfriends`. Adds **Guild invite** to the right-click menu of players without a guild (for ranks that can invite).
-- **Layout mode**: drag and resize everything, snap to a grid, reset one or all.
+- **Layout mode**: drag and resize everything, snap to lines and other boxes, move by single pixels with the arrow keys, reset one or all.
 
 ## Cys's modules
 - **Bags** *(layout)*: one categorized window with a sidebar, search, sort, an "All slots" view, drag to recategorize. Or pick the **One bag** layout: every slot in one compact grid that never scrolls, 10 to 20 columns, equipment sets together or in their slots with a color strip per set, empty slots all or as one, optional split by bag, dots on new items, faded junk. Layout choices on the Bags page (or the gear in the bag window).

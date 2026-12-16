@@ -590,7 +590,7 @@ BuildBox = function()
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("Weapon Swap", T.accent[1], T.accent[2], T.accent[3])
         local worn = Worn()
-        GameTooltip:AddLine("Talent " .. ActiveSpec() .. (worn and (worn == "a" and ", wearing Set 1" or ", wearing Set 2") or ""), 0.7, 0.7, 0.7)
+        GameTooltip:AddLine("Talent " .. ActiveSpec() .. (worn == "a" and ", wearing Set 1" or worn == "b" and ", wearing Set 2" or ", wearing neither set"), 0.7, 0.7, 0.7)
         GameTooltip:AddLine(" ")
         GameTooltip:AddDoubleLine("Click", "Swap sets (works in combat)", 1, 1, 1, 0.8, 0.8, 0.8)
         GameTooltip:AddDoubleLine("Drop a weapon", "Put it in that set", 1, 1, 1, 0.8, 0.8, 0.8)
@@ -603,7 +603,14 @@ BuildBox = function()
 
     f:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
     f:RegisterEvent("PLAYER_ENTERING_WORLD")
-    f:SetScript("OnEvent", function() WS.PaintAll() end)
+    f:RegisterUnitEvent("UNIT_INVENTORY_CHANGED", "player")
+    f:SetScript("OnEvent", function(_, event)
+        WS.PaintAll()
+        -- your talent group and gear can be known a moment after a loading screen
+        if event == "PLAYER_ENTERING_WORLD" then
+            for _, s in ipairs({ 1, 4 }) do C_Timer.After(s, function() WS:Apply(); WS.PaintAll() end) end
+        end
+    end)
     CUI:RegisterMovable(f, "weaponswap", "Weapon Swap", { point = "CENTER", x = -260, y = 70 })
     WS.PaintAll()
 end

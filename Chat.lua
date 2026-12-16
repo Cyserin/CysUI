@@ -236,6 +236,10 @@ local function SkinWindow(i)
     if db.tabsSolid ~= false then
         local p = cf.cysPanel
         p.owner = cf
+        -- the game's tab row sits in the same layer as the chat text, and lower once you click the chat: the panel
+        -- goes a whole layer down, or it would cover the tab names
+        p:SetFrameStrata("BACKGROUND")
+        if p.SetFixedFrameStrata then p:SetFixedFrameStrata(true) end
         p.head = W.Texture(p, "BACKGROUND", T.header, 1)
         p.head:SetPoint("TOPLEFT", p, "TOPLEFT", 1, -1)
         local rule = W.Texture(p, "BORDER", T.line)

@@ -368,6 +368,9 @@ function MM.Enable()
         -- the day / night indicator: Blizzard puts it on the round map's top-right edge, which is now under
         -- our square map
         { function() return MinimapCluster and MinimapCluster.DielFrame end, "BOTTOMRIGHT", -3, 3 },
+        -- new mail (and crafting orders): Blizzard hangs it off the old zone button, which left it outside the map. Its
+        -- width changes with what it shows, so it keeps its own size
+        { function() return MinimapCluster and MinimapCluster.IndicatorFrame end, "TOPRIGHT", -4, -5, true },
     }
     for _, icon in ipairs(FOREVER_ICONS) do
         local okF, f = pcall(icon[1])
@@ -384,7 +387,7 @@ function MM.Enable()
                     placing = false
                 end
                 local w = f:GetWidth()
-                if w and w > 0 then f:SetScale(max(0.4, min(1.2, ICON_SIZE / w))) end
+                if w and w > 0 and not icon[5] then f:SetScale(max(0.4, min(1.2, ICON_SIZE / w))) end
                 Place()
                 hooksecurefunc(f, "SetPoint", function() if not placing then C_Timer.After(0, Place) end end)
             end)
