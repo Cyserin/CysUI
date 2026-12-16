@@ -494,6 +494,8 @@ local function GetDetailedItemStats(itemLink)
     return stats
 end
 
+CysUI.ItemStats = GetDetailedItemStats -- the Inspect window adds these up for its stats side
+
 -- the part of an item's stats that comes from its enchant or armor kit
 local function GetEnchantStats(itemLink)
     GetDetailedItemStats(itemLink)

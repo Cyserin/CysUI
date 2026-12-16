@@ -569,9 +569,8 @@ function SHEET.PaintTab(t)
     t.cysFill:SetColorTexture(bg[1], bg[2], bg[3], bg[4])
     t.cysLine:SetShown(on and true or false)
 end
-function SHEET.LayoutTabs()
-    local f = Get("CharacterFrame")
-    if not (f and f.ModeTabs) then return end
+-- lays a window's word tabs edge to edge under it; `room` = the width they may take
+function SHEET.PlaceTabs(f, room)
     local shown, text = {}, 0
     for _, t in ipairs(f.ModeTabs.Tabs) do
         if t.cysLabel and t:IsShown() then
@@ -581,11 +580,6 @@ function SHEET.LayoutTabs()
         end
     end
     if #shown == 0 then return end
-    local room = f:GetWidth()
-    if CysUICompat.Secret(room) or not room or room < 100 then room = 631 end
-    -- the WowSims exporter hangs its button under the right corner: leave it its spot
-    local sims = Get("WSECharacterFrameButton")
-    if sims and sims:IsShown() then room = room - (sims:GetWidth() or 70) - 6 end
     local pad = max(6, min(32, floor((room - text) / #shown)))
     local x = 0
     for _, t in ipairs(shown) do
@@ -596,32 +590,44 @@ function SHEET.LayoutTabs()
         x = x + w - 1 -- neighbors share an edge
     end
 end
-function SHEET.Tabs(f)
-    for i, t in ipairs(f.ModeTabs.Tabs) do
-        if not t.cysLabel then
-            for _, k in ipairs({ "Background", "SelectedTexture", "TabGlow", "HighlightTexture", "Icon" }) do
-                if t[k] and t[k].SetAlpha then t[k]:SetAlpha(0) end
-            end
-            t.cysFill = Own(t:CreateTexture(nil, "BACKGROUND", nil, -6))
-            t.cysFill:SetAllPoints()
-            for _, e in ipairs(W.Border(t, 1, SHEET.line, "BORDER")) do Own(e) end
-            t.cysLabel = Own(W.Text(t, 11, SHEET.grey, "CENTER"))
-            t.cysLabel:SetPoint("CENTER", 0, 0)
-            t.cysLabel:SetText(SHEET.names[i] or t.tooltipText or "")
-            t.cysLine = Own(W.Texture(t, "OVERLAY", T.glow))
-            t.cysLine:SetHeight(2)
-            t.cysLine:SetPoint("BOTTOMLEFT", 1, 1)
-            t.cysLine:SetPoint("BOTTOMRIGHT", -1, 1)
-            local function Paint() SHEET.PaintTab(t) end
-            if t.SetChecked then hooksecurefunc(t, "SetChecked", Paint) end
-            t:HookScript("OnEnter", function()
-                t.cysHover = true; Paint()
-                if GameTooltip:GetOwner() == t then GameTooltip:Hide() end -- it would only repeat the word
-            end)
-            t:HookScript("OnLeave", function() t.cysHover = false; Paint() end)
+function SHEET.LayoutTabs()
+    local f = Get("CharacterFrame")
+    if not (f and f.ModeTabs) then return end
+    local room = f:GetWidth()
+    if CysUICompat.Secret(room) or not room or room < 100 then room = 631 end
+    -- the WowSims exporter hangs its button under the right corner: leave it its spot
+    local sims = Get("WSECharacterFrameButton")
+    if sims and sims:IsShown() then room = room - (sims:GetWidth() or 70) - 6 end
+    SHEET.PlaceTabs(f, room)
+end
+-- one of Blizzard's side tabs, turned into a word tab
+function SHEET.TabLook(t, word)
+    if not t.cysLabel then
+        for _, k in ipairs({ "Background", "SelectedTexture", "TabGlow", "HighlightTexture", "Icon" }) do
+            if t[k] and t[k].SetAlpha then t[k]:SetAlpha(0) end
         end
-        SHEET.PaintTab(t)
+        t.cysFill = Own(t:CreateTexture(nil, "BACKGROUND", nil, -6))
+        t.cysFill:SetAllPoints()
+        for _, e in ipairs(W.Border(t, 1, SHEET.line, "BORDER")) do Own(e) end
+        t.cysLabel = Own(W.Text(t, 11, SHEET.grey, "CENTER"))
+        t.cysLabel:SetPoint("CENTER", 0, 0)
+        t.cysLabel:SetText(word or t.tooltipText or "")
+        t.cysLine = Own(W.Texture(t, "OVERLAY", T.glow))
+        t.cysLine:SetHeight(2)
+        t.cysLine:SetPoint("BOTTOMLEFT", 1, 1)
+        t.cysLine:SetPoint("BOTTOMRIGHT", -1, 1)
+        local function Paint() SHEET.PaintTab(t) end
+        if t.SetChecked then hooksecurefunc(t, "SetChecked", Paint) end
+        t:HookScript("OnEnter", function()
+            t.cysHover = true; Paint()
+            if GameTooltip:GetOwner() == t then GameTooltip:Hide() end -- it would only repeat the word
+        end)
+        t:HookScript("OnLeave", function() t.cysHover = false; Paint() end)
     end
+    SHEET.PaintTab(t)
+end
+function SHEET.Tabs(f)
+    for i, t in ipairs(f.ModeTabs.Tabs) do SHEET.TabLook(t, SHEET.names[i]) end
     if not SHEET.tabHook then
         SHEET.tabHook = true
         if f.UpdateTabLayout then hooksecurefunc(f, "UpdateTabLayout", function() Safe(SHEET.LayoutTabs) end) end
@@ -678,8 +684,8 @@ function SHEET.Toggle(f)
 end
 
 -- "Level 60 Warrior": white, the number gold, the class in its own color (Blizzard colors that part)
-function SHEET.LevelText()
-    local fs = Get("CharacterLevelText")
+function SHEET.LevelText(fs)
+    fs = fs or Get("CharacterLevelText")
     if not fs then return end
     fs:SetTextColor(SHEET.white[1], SHEET.white[2], SHEET.white[3])
     local ok, text = pcall(fs.GetText, fs)
@@ -2671,7 +2677,7 @@ local function SlotStrings(s, btn, store)
     t.en:SetFont(CysUICompat.Font(), CysUICompat.FontSize(10), "OUTLINE")
     t.en:SetWordWrap(false) -- one line; long names end in "..." (the full name is on the item's tooltip)
     if s[3] == "DOWN" or s[3] == "UP" then
-        t.en:SetWidth(110); t.en:SetJustifyH("CENTER"); t.il:SetJustifyH("CENTER")
+        t.en:SetWidth(s.width or 110); t.en:SetJustifyH("CENTER"); t.il:SetJustifyH("CENTER")
     else
         t.en:SetWidth(112)
         local j = s[3] == "L" and "LEFT" or "RIGHT"
@@ -2747,7 +2753,7 @@ local function FillSlots(unit, slots, store)
             end
             t.il:SetText(ilText or "")
             local second
-            if enGood and t.en2 and unit == "player" and SHEET.On() then -- "+4 Def/+10 Stam" would run over the model
+            if enGood and t.en2 and SHEET.On() and (slots == INFO_SLOTS or SHEET.InspectOn()) then -- "+4 Def/+10 Stam" would run over the model
                 local a, b = enText:match("^([^/]+)/([^/]+)$")
                 if a then enText, second = a, b end
             end
@@ -2903,7 +2909,9 @@ local function UpdateInspectInfo()
     local f = Get("InspectFrame")
     if not (f and f:IsShown() and f.unit) then return end
     local missing, levels = FillSlots(f.unit, INSPECT_INFO_SLOTS, inspectText)
-    local a = slotInfo.ilvl and InspectAvgFrame()
+    local sheet = f.cysForeverSkin and SHEET.InspectOn()
+    if sheet and SHEET.FillInspect(f, slotInfo.ilvl and not missing and next(levels) ~= nil and levels or nil) then missing = true end
+    local a = slotInfo.ilvl and not sheet and InspectAvgFrame()
     if a then
         if next(levels) ~= nil and not missing then
             a.num:SetText(tostring(floor(InspectAverage(f.unit, levels))))
@@ -2931,6 +2939,7 @@ end
 local function SetupInspectInfo()
     if inspectHooked or not (hooksecurefunc and InspectPaperDollItemSlotButton_Update) then return end
     inspectHooked = true
+    if SHEET.InspectOn() then SHEET.InspectSlots() end
     hooksecurefunc("InspectPaperDollItemSlotButton_Update", QueueInspectInfo)
     local f = Get("InspectFrame")
     if f then f:HookScript("OnShow", QueueInspectInfo) end
@@ -2951,7 +2960,14 @@ function Skins.EnchantProbe()
     end
     Dump("player", "You")
     local f = Get("InspectFrame")
-    if f and f:IsShown() and f.unit then Dump(f.unit, "Inspected") end
+    if f and f:IsShown() and f.unit then
+        Dump(f.unit, "Inspected")
+        local ok, trees = pcall(SHEET.InspectTalents, f.unit)
+        local out = {}
+        for _, t in ipairs(ok and trees or {}) do out[#out + 1] = t[1] .. " " .. t[2] end
+        CUI:Print("  Talents: " .. (#out > 0 and table.concat(out, ", ") or ("not shown by the game (" .. tostring(trees) .. ", data "
+            .. tostring(C_Traits and C_Traits.HasValidInspectData and C_Traits.HasValidInspectData()) .. ")")))
+    end
 end
 
 local slotInfoSetup = false
@@ -3603,6 +3619,488 @@ local function SkinTrade()
     ev:SetScript("OnEvent", function() if f:IsShown() then Reflat() end end)
 end
 
+--------------------------------------------------------------------------------
+-- Inspect in the clean sheet look: a wider window (the text clears the model), word tabs under it, and a stats
+-- side with their item level against yours, talents, a gear check and the stats their gear gives. The thin
+-- arrow folds the stats side away. Follows the Character window's clean sheet switch.
+--------------------------------------------------------------------------------
+SHEET.insp = { w = 430, side = 200, h = 500, text = { 0.82, 0.83, 0.85 }, rule = { 0.118, 0.129, 0.149, 1 } }
+SHEET.slotWord = { [1] = "Head", [2] = "Neck", [3] = "Shoulders", [15] = "Back", [5] = "Chest", [9] = "Wrists", [10] = "Hands",
+    [7] = "Legs", [8] = "Feet", [16] = "Weapon", [17] = "Off hand" }
+-- stat rows: label, the item stats that count for it, color group, "%" when the number is a percent
+SHEET.gearStats = {
+    { "Strength", "ITEM_MOD_STRENGTH", "stat" }, { "Agility", "ITEM_MOD_AGILITY", "stat" },
+    { "Stamina", "ITEM_MOD_STAMINA", "stat" }, { "Intellect", "ITEM_MOD_INTELLECT", "stat" },
+    { "Spirit", "ITEM_MOD_SPIRIT", "stat" },
+    { "Armor", "RESISTANCE0_NAME", "def", plain = true }, { "Defense", "ITEM_MOD_DEFENSE_SKILL_RATING", "def" },
+    { "Dodge", "ITEM_MOD_DODGE_RATING", "def", pct = true }, { "Parry", "ITEM_MOD_PARRY_RATING", "def", pct = true },
+    { "Block", "ITEM_MOD_BLOCK_RATING", "def", pct = true },
+    { "Block value", "ITEM_MOD_BLOCK_VALUE ITEM_MOD_BLOCK_VALUE_BONUS", "def" },
+    { "Attack power", "ITEM_MOD_ATTACK_POWER", "power" }, { "Ranged attack power", "ITEM_MOD_RANGED_ATTACK_POWER", "power" },
+    { "Feral attack power", "ITEM_MOD_FERAL_ATTACK_POWER", "power" },
+    { "Spell power", "ITEM_MOD_SPELL_POWER", "power" }, { "Spell damage", "ITEM_MOD_SPELL_DAMAGE_DONE", "power" },
+    { "Healing", "ITEM_MOD_SPELL_HEALING_DONE", "power" },
+    { "Hit", "ITEM_MOD_HIT_RATING", "power", pct = true }, { "Crit", "ITEM_MOD_CRIT_RATING", "power", pct = true },
+    { "Spell hit", "ITEM_MOD_SPELL_HIT_RATING", "power", pct = true },
+    { "Spell crit", "ITEM_MOD_SPELL_CRIT_RATING", "power", pct = true },
+    { "Expertise", "ITEM_MOD_EXPERTISE_RATING", "power", pct = true }, { "Haste", "ITEM_MOD_HASTE_RATING", "power" },
+    { "Mana per 5 sec", "ITEM_MOD_POWER_REGEN0", "life" }, { "Health per 5 sec", "ITEM_MOD_HEALTH_REGEN", "life" },
+    { "Fire resistance", "RESISTANCE2_NAME", "fire" }, { "Frost resistance", "RESISTANCE4_NAME", "frost" },
+    { "Nature resistance", "RESISTANCE3_NAME", "nature" }, { "Shadow resistance", "RESISTANCE5_NAME", "shadow" },
+    { "Arcane resistance", "RESISTANCE6_NAME", "arcane" },
+}
+SHEET.gearColor = { stat = { 0.56, 0.88, 0.54 }, def = { 0.58, 0.73, 1 }, power = { 0.78, 0.68, 1 }, life = { 0.50, 0.89, 0.84 },
+    fire = { 1, 0.66, 0.46 }, frost = { 0.55, 0.82, 1 }, nature = { 0.62, 0.90, 0.46 }, shadow = { 0.76, 0.62, 1 }, arcane = { 1, 0.66, 0.95 } }
+
+function SHEET.InspectOn()
+    local db = CysUIDB and CysUIDB.skins
+    return SHEET.On() and not (db and db.inspect == false)
+end
+-- weapons: enchant above the slot, item level under it (all three; the Character window's main hand has its text beside it)
+function SHEET.InspectSlots()
+    for _, s in ipairs(INSPECT_INFO_SLOTS) do
+        if s[2] >= 16 then s[3], s.split, s.width = "DOWN", true, 76 end
+    end
+end
+
+-- points per talent tree of the player being inspected: { { name, points }, ... } in the game's order, or nil when
+-- the game has none to show
+function SHEET.InspectTalents(unit)
+    local tr = C_Traits
+    if not (tr and tr.HasValidInspectData and tr.HasValidInspectData() and tr.GetGroupDisplayInfoByTreeID and tr.GetGroupCurrencyInfo) then return nil end
+    local config = Constants and Constants.TraitConsts and Constants.TraitConsts.INSPECT_TRAIT_CONFIG_ID or -1
+    local okC, info = pcall(tr.GetConfigInfo, config)
+    local tree = okC and info and info.treeIDs and info.treeIDs[1]
+    if not tree and C_ClassTalents and C_ClassTalents.GetTraitTreeForSpec and C_SpecializationInfo and C_SpecializationInfo.GetInspectSpecialization then
+        local okS, spec = pcall(C_SpecializationInfo.GetInspectSpecialization, unit)
+        if okS and spec and spec > 0 then
+            local okT, id = pcall(C_ClassTalents.GetTraitTreeForSpec, spec)
+            tree = okT and id or nil
+        end
+    end
+    if not tree then return nil end
+    local groups = tr.GetGroupDisplayInfoByTreeID(tree)
+    if type(groups) ~= "table" or #groups == 0 then return nil end
+    table.sort(groups, function(a, b)
+        if (a.orderIndex or 0) ~= (b.orderIndex or 0) then return (a.orderIndex or 0) < (b.orderIndex or 0) end
+        return a.groupID < b.groupID
+    end)
+    local ids, spent, out, total = {}, {}, {}, 0
+    for i, g in ipairs(groups) do ids[i] = g.groupID end
+    for _, g in ipairs(tr.GetGroupCurrencyInfo(config, ids) or {}) do
+        local c = g.currencyInfos and g.currencyInfos[1]
+        spent[g.traitNodeGroupID] = c and tonumber(c.spent) or 0
+    end
+    for i, g in ipairs(groups) do
+        out[i] = { g.displayName or "", spent[g.groupID] or 0 }
+        total = total + out[i][2]
+    end
+    return total > 0 and out or nil
+end
+
+-- what their gear says: enchants done and missing, set pieces, stats added up. nil, true = items still loading
+function SHEET.InspectGear(unit)
+    local info = { done = 0, need = 0, missing = {}, sets = {}, stats = {} }
+    local loading = false
+    local byName = {}
+    for _, s in ipairs(INSPECT_INFO_SLOTS) do
+        local link = GetInventoryItemLink(unit, s[2])
+        if link then
+            local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+            if get and not get(link) then loading = true end
+            if s.ench and not (s.offhand and not OFFHAND_TAKES[EquipLoc(link) or ""]) then
+                info.need = info.need + 1
+                if (tonumber(link:match("item:%d+:(%d*)") or "") or 0) > 0 then info.done = info.done + 1
+                else info.missing[#info.missing + 1] = SHEET.slotWord[s[2]] or "?" end
+            end
+            -- "Battlegear of Might (3/8)" on the item's tooltip names the set and how many pieces it has
+            local okT, data = pcall(function() return C_TooltipInfo.GetInventoryItem(unit, s[2]) end)
+            for _, line in ipairs(okT and data and data.lines or {}) do
+                local text = line.leftText
+                if type(text) == "string" and not CysUICompat.Secret(text) then
+                    local name, _, all = text:match("^(.-) %((%d+)/(%d+)%)$")
+                    if name then
+                        name = name:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+                        if not byName[name] then
+                            byName[name] = { name = name, have = 0, all = tonumber(all) }
+                            info.sets[#info.sets + 1] = byName[name]
+                        end
+                        byName[name].have = byName[name].have + 1
+                        break
+                    end
+                end
+            end
+            local okS, stats = pcall(CUI.ItemStats or (C_Item and C_Item.GetItemStats) or GetItemStats, link)
+            for k, v in pairs(okS and type(stats) == "table" and stats or {}) do
+                k = k:gsub("_SHORT$", "")
+                if type(v) == "number" then info.stats[k] = (info.stats[k] or 0) + v end
+            end
+        end
+    end
+    if loading then return nil, true end
+    for i = #info.sets, 1, -1 do if info.sets[i].have < 2 then table.remove(info.sets, i) end end -- one piece is no set
+    table.sort(info.sets, function(a, b) if a.have ~= b.have then return a.have > b.have end return a.name < b.name end)
+    return info
+end
+
+-- a row with a word on the left and a value on the right (line = thin rule under it)
+function SHEET.Row(parent, width, size, line)
+    local r = CreateFrame("Frame", nil, parent)
+    r:SetSize(width, line and 24 or 16)
+    r.value = W.Text(r, size, SHEET.white, "RIGHT")
+    r.value:SetPoint("RIGHT", 0, line and 2 or 0)
+    r.label = W.Text(r, size, SHEET.insp.text, "LEFT")
+    r.label:SetPoint("LEFT", 0, line and 2 or 0)
+    r.label:SetPoint("RIGHT", r.value, "LEFT", -6, 0)
+    r.label:SetWordWrap(false)
+    if line then
+        r.rule = W.Texture(r, "BORDER", SHEET.insp.rule)
+        r.rule:SetHeight(1); r.rule:SetPoint("BOTTOMLEFT"); r.rule:SetPoint("BOTTOMRIGHT")
+    end
+    function r:Set(label, value, c)
+        self.label:SetText(label); self.value:SetText(value)
+        c = c or SHEET.white
+        self.value:SetTextColor(c[1], c[2], c[3])
+        self:Show()
+    end
+    return r
+end
+
+function SHEET.InspectSide(f)
+    local I = SHEET.insp
+    if I.frame then return I.frame end
+    local s = Own(CreateFrame("Frame", nil, Get("InspectPaperDollFrame")))
+    s:SetPoint("TOPLEFT", f, "TOPLEFT", I.w, -26)
+    s:SetSize(I.side, I.h - 27)
+    s:SetFrameLevel(f:GetFrameLevel() + 5)
+    local line = W.Texture(s, "BORDER", SHEET.line)
+    line:SetWidth(1); line:SetPoint("TOPLEFT"); line:SetPoint("BOTTOMLEFT")
+    s.width = I.side - 24
+    s.avg = W.Text(s, 24, SHEET.white, "CENTER")
+    s.avg:SetPoint("TOP", 0, -7)
+    s.vs = W.Text(s, 12, SHEET.grey, "CENTER")
+    s.vs:SetPoint("TOP", 0, -37)
+    local function Head(text)
+        local h = CreateFrame("Frame", nil, s)
+        h:SetSize(s.width, 19)
+        local t = W.Text(h, 11, T.accent)
+        t:SetPoint("LEFT", 0, 1)
+        t:SetText(text)
+        local r = W.Texture(h, "BORDER", I.rule)
+        r:SetHeight(1); r:SetPoint("BOTTOMLEFT"); r:SetPoint("BOTTOMRIGHT")
+        return h
+    end
+    s.hTalents, s.hGear, s.hStats = Head("TALENTS"), Head("GEAR CHECK"), Head("STATS FROM GEAR")
+    s.trees = {}
+    s.treeName = W.Text(s, 12, SHEET.white, "RIGHT")
+    s.rows, s.used = {}, 0
+    -- the whole list of missing enchants, when it doesn't fit in the row
+    s.tip = CreateFrame("Frame", nil, s)
+    s.tip:EnableMouse(true)
+    s.tip:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Missing enchants", T.accent[1], T.accent[2], T.accent[3])
+        for _, n in ipairs(self.list or {}) do GameTooltip:AddLine(n, 1, 1, 1) end
+        GameTooltip:Show()
+    end)
+    s.tip:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    s.tip:Hide()
+    I.frame = s
+    return s
+end
+
+function SHEET.FillInspect(f, levels)
+    local s = SHEET.InspectSide(f)
+    local unit, x, y = f.unit, 12, -5
+    local info = SHEET.InspectGear(unit)
+    for _, r in ipairs(s.rows) do r:Hide() end
+    for _, t in ipairs(s.trees) do t:Hide() end
+    for _, k in ipairs({ "treeName", "hTalents", "hGear", "hStats", "tip" }) do s[k]:Hide() end
+    s.avg:SetText(""); s.vs:SetText("")
+    s.used = 0
+    local function Place(fr, h) fr:ClearAllPoints(); fr:SetPoint("TOPLEFT", x, y); fr:Show(); y = y - h end
+    local function Row(label, value, color)
+        s.used = s.used + 1
+        local r = s.rows[s.used] or SHEET.Row(s, s.width, 12)
+        s.rows[s.used] = r
+        r:Set(label, value, color)
+        Place(r, 16)
+        return r
+    end
+    -- item level: theirs big, yours and the difference under it
+    if levels then
+        local avg = InspectAverage(unit, levels)
+        s.avg:SetText(format("%.2f", avg))
+        local sum, n = 0, 0
+        for _, sl in ipairs(INSPECT_INFO_SLOTS) do
+            local q = GetInventoryItemQuality(unit, sl[2])
+            if type(q) == "number" then sum, n = sum + min(q, 5), n + 1 end
+        end
+        local c = n > 0 and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[floor(sum / n + 0.5)]
+        if c then s.avg:SetTextColor(c.r, c.g, c.b) end
+        local ok, _, mine = pcall(GetAverageItemLevel)
+        if ok and type(mine) == "number" and not CysUICompat.Secret(mine) and mine > 0 and not UnitIsUnit(unit, "player") then
+            local d = floor(avg * 100 + 0.5) / 100 - floor(mine * 100 + 0.5) / 100
+            s.vs:SetText(format("You %.2f  |cFF%s%+.2f|r", mine, d >= 0 and "6FDB68" or "E0584C", d))
+        end
+        y = -59
+    end
+    -- talents: one bar cut by points, the main tree in their class color
+    local okT, trees = pcall(SHEET.InspectTalents, unit)
+    if okT and trees then
+        Place(s.hTalents, 25)
+        local _, class = UnitClass(unit)
+        local cc = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class] or { r = 0.8, g = 0.8, b = 0.8 }
+        local total, best = 0, 1
+        for i, t in ipairs(trees) do total = total + t[2]; if t[2] > trees[best][2] then best = i end end
+        local minW, left = 22, x
+        local room = s.width - (#trees - 1) * 2 - #trees * minW
+        for i, t in ipairs(trees) do
+            local b = s.trees[i]
+            if not b then
+                b = CreateFrame("Frame", nil, s)
+                b.fill = b:CreateTexture(nil, "BACKGROUND"); b.fill:SetAllPoints()
+                b.num = W.Text(b, 12, SHEET.white, "CENTER"); b.num:SetPoint("CENTER")
+                s.trees[i] = b
+            end
+            local w = i == #trees and (x + s.width - left) or floor(minW + room * t[2] / total + 0.5)
+            b:SetSize(w, 18)
+            b:ClearAllPoints(); b:SetPoint("TOPLEFT", left, y)
+            left = left + w + 2
+            if i == best then
+                b.fill:SetColorTexture(cc.r, cc.g, cc.b, 1)
+                b.num:SetTextColor(0.06, 0.05, 0.04); b.num:SetShadowOffset(0, 0)
+            else
+                b.fill:SetColorTexture(cc.r * 0.28, cc.g * 0.28, cc.b * 0.28, 1)
+                b.num:SetTextColor(0.80, 0.78, 0.75)
+            end
+            b.num:SetText(t[2])
+            b:Show()
+        end
+        y = y - 21
+        s.treeName:ClearAllPoints(); s.treeName:SetPoint("TOPRIGHT", s, "TOPLEFT", x + s.width, y)
+        s.treeName:SetText(trees[best][1]); s.treeName:Show()
+        y = y - 20
+    end
+    if not info then return true end -- items still loading: this runs again in a moment
+    if slotInfo.ench or #info.sets > 0 then
+        Place(s.hGear, 24)
+        if slotInfo.ench and info.need > 0 then
+            Row("Enchants", info.done .. " of " .. info.need, info.done >= info.need and { 0.44, 0.86, 0.41 } or { 1, 0.75, 0.30 })
+            if #info.missing > 0 then
+                local red = { 0.90, 0.40, 0.35 }
+                local r = Row("Missing", table.concat(info.missing, ", "), red)
+                if r.value:GetStringWidth() > s.width - 56 then r.value:SetText(#info.missing .. " slots") end
+                s.tip.list = info.missing
+                s.tip:ClearAllPoints(); s.tip:SetAllPoints(r); s.tip:SetFrameLevel(r:GetFrameLevel() + 2); s.tip:Show()
+            end
+        end
+        for i = 1, min(#info.sets, 3) do
+            local set = info.sets[i]
+            Row(set.name, set.have .. " / " .. set.all, set.have >= set.all and { 0.44, 0.86, 0.41 } or SHEET.white)
+        end
+        y = y - 5
+    end
+    local first = true
+    for _, st in ipairs(SHEET.gearStats) do
+        local v = 0
+        for k in st[2]:gmatch("%S+") do v = v + (info.stats[k] or 0) end
+        if v > 0 and y - 17 - (first and 24 or 0) > -s:GetHeight() + 6 then
+            if first then Place(s.hStats, 24); first = false end
+            local num = floor(v + 0.5)
+            local text = tostring(num)
+            if st.pct then text = (v % 1 ~= 0 and format("%.1f", v) or text) .. "%"
+            elseif not st.plain then text = "+" .. text
+            elseif num >= 1000 then text = format("%d,%03d", floor(num / 1000), num % 1000) end
+            Row(st[1], text, SHEET.gearColor[st[3]])
+            y = y - 1
+        end
+    end
+end
+
+-- window size and the fold arrow: the stats side shows only on the Character tab
+function SHEET.InspectSize(f)
+    local I = SHEET.insp
+    local db = CysUIDB.skins
+    local pd = Get("InspectPaperDollFrame")
+    local doll = pd and pd:IsShown()
+    local open = doll and not db.inspectFold
+    f:SetSize(I.w + (open and I.side or 0), I.h)
+    SHEET.InspectSide(f):SetShown(open and true or false)
+    I.arrow:SetKind(db.inspectFold and "right" or "left")
+end
+
+-- the PvP tab: rank and title on one line, Blizzard's ring, progress, kills
+function SHEET.InspectPvP()
+    local p = Get("InspectPVPFrame")
+    local m = p and p.MainInfoFrame
+    if not m then return end
+    local I = SHEET.insp
+    for _, k in ipairs({ "CurrentSeasonField", "CurrentRankField", "CurrentRankProgressField", "HonorableKillsField", "LifetimeHKsField", "TodayHKsField", "Line" }) do
+        if m[k] then m[k]:SetAlpha(0) end
+    end
+    local ring = m.RankProgressBarDisplay
+    if ring then
+        for _, k in ipairs({ "Bar", "Background", "FactionBadge" }) do if ring[k] then ring[k]:SetAlpha(1) end end
+        if ring.NextRewardLevel then ring.NextRewardLevel:SetAlpha(0) end -- the rank is written above the ring
+        local sc = ring:GetScale() or 1
+        ring:ClearAllPoints()
+        ring:SetPoint("CENTER", Get("InspectFrame"), "TOPLEFT", I.w / 2 / sc, -176 / sc)
+    end
+    local o = I.pvp
+    if not o then
+        o = Own(CreateFrame("Frame", nil, p))
+        o:SetPoint("TOPLEFT", Get("InspectFrame"), "TOPLEFT"); o:SetSize(I.w, I.h)
+        o.rank = W.Text(o, 18, SHEET.white, "CENTER"); o.rank:SetPoint("TOP", 0, -46)
+        o.prog = W.Text(o, 13, I.text, "CENTER"); o.prog:SetPoint("TOP", 0, -268)
+        o.life = SHEET.Row(o, 290, 14, true); o.life:SetPoint("TOP", 0, -312)
+        o.today = SHEET.Row(o, 290, 14, true); o.today:SetPoint("TOP", 0, -342)
+        I.pvp = o
+    end
+    local unit = Get("InspectFrame").unit
+    if not (unit and GetInspectHonorData) then return end
+    local today, _, _, _, life, _, rank, have, need = GetInspectHonorData()
+    local function Big(n) n = tonumber(n) or 0; return BreakUpLargeNumbers and BreakUpLargeNumbers(n) or tostring(n) end
+    rank = rank or 0
+    local title = PVP_RANK_0_NAME or "No rank"
+    if rank > 0 then
+        local okR, t = pcall(function()
+            return GetText("PVP_RANK_" .. (Enum.PvPRanks.Rank_1 + rank - 1) .. (UnitFactionGroup(unit) == "Alliance" and "_1" or "_0"), UnitSex(unit))
+        end)
+        title = okR and t or ""
+        o.rank:SetText("|cFFE8B54ARank " .. rank .. "|r  " .. title)
+    else
+        o.rank:SetText(title)
+    end
+    if (need or 0) > 0 then
+        o.prog:SetText(Big(have) .. " / " .. Big(need) .. (rank < 14 and (" to rank " .. (rank + 1)) or ""))
+    else
+        o.prog:SetText("")
+    end
+    o.life:Set("Honorable kills, lifetime", Big(life))
+    o.today:Set("Honorable kills, today", Big(today))
+end
+
+-- the Guild tab: banner, name, faction and members
+function SHEET.InspectGuild()
+    local g, f = Get("InspectGuildFrame"), Get("InspectFrame")
+    if not g then return end
+    local I = SHEET.insp
+    for _, k in ipairs({ "guildName", "guildLevel", "guildNumMembers" }) do if g[k] then g[k]:SetAlpha(0) end end
+    local banner = Get("InspectGuildFrameBanner")
+    if banner then banner:ClearAllPoints(); banner:SetPoint("TOP", f, "TOPLEFT", I.w / 2, -56) end
+    local o = I.guild
+    if not o then
+        o = Own(CreateFrame("Frame", nil, g))
+        o:SetPoint("TOPLEFT", f, "TOPLEFT"); o:SetSize(I.w, I.h)
+        o.name = W.Text(o, 22, SHEET.white, "CENTER"); o.name:SetPoint("TOP", 0, -216); o.name:SetWidth(I.w - 30)
+        o.faction = SHEET.Row(o, 290, 14, true); o.faction:SetPoint("TOP", 0, -272)
+        o.members = SHEET.Row(o, 290, 14, true); o.members:SetPoint("TOP", 0, -302)
+        I.guild = o
+    end
+    if not f.unit then return end
+    local _, members, name = C_PaperDollInfo.GetInspectGuildInfo(f.unit)
+    local _, faction = UnitFactionGroup(f.unit)
+    o.name:SetText(name or "")
+    o.faction:Set("Faction", faction or "")
+    o.members:Set("Members", tostring(members or ""))
+end
+
+-- once, when the window is skinned: sizes, places and the small buttons
+function SHEET.InspectBuild(f)
+    local I = SHEET.insp
+    local bar = W.Texture(f.cysPanel, "BORDER", SHEET.line)
+    bar:SetHeight(1); bar:SetPoint("TOPLEFT", 1, -26); bar:SetPoint("TOPRIGHT", -1, -26)
+    if f.TitleContainer then
+        f.TitleContainer:SetPoint("TOPLEFT", f, "TOPLEFT", 24, -3)
+        f.TitleContainer:SetPoint("TOPRIGHT", f, "TOPRIGHT", -24, -3)
+    end
+    -- slots: two columns of eight, weapons apart at the bottom (room for an enchant name over each)
+    local function At(name, x, y)
+        local b = Get("Inspect" .. name .. "Slot")
+        if b then b:ClearAllPoints(); b:SetPoint("TOPLEFT", f, "TOPLEFT", x, y) end
+    end
+    for i, n in ipairs({ "Head", "Neck", "Shoulder", "Back", "Chest", "Shirt", "Tabard", "Wrist" }) do At(n, 10, -60 - (i - 1) * 42) end
+    for i, n in ipairs({ "Hands", "Waist", "Legs", "Feet", "Finger0", "Finger1", "Trinket0", "Trinket1" }) do At(n, I.w - 47, -60 - (i - 1) * 42) end
+    for i, n in ipairs({ "MainHand", "SecondaryHand", "Ranged" }) do At(n, 120 + (i - 1) * 77, -418) end
+    local m, pd = Get("InspectModelFrame"), Get("InspectPaperDollFrame")
+    if m then
+        m:ClearAllPoints()
+        m:SetPoint("TOPLEFT", f, "TOPLEFT", 85, -56)
+        m:SetSize(260, 340)
+    end
+    local logo = Get("InspectFaction")
+    if logo then logo:ClearAllPoints(); logo:SetPoint("CENTER", f, "TOPLEFT", I.w / 2, -226) end
+    if pd and pd.LevelTextWrapper then
+        pd.LevelTextWrapper:ClearAllPoints()
+        pd.LevelTextWrapper:SetPoint("TOP", f, "TOPLEFT", I.w / 2, -35)
+    end
+    local lt = Get("InspectLevelText")
+    if lt then
+        lt:SetFont(CysUICompat.Font(), CysUICompat.FontSize(13), "")
+        if pd and pd.SetLevel then hooksecurefunc(pd, "SetLevel", function() Safe(SHEET.LevelText, lt) end) end
+    end
+    -- zoom in / out / reset: ours, small and grey in the corner; Blizzard's strip over the model's head goes
+    if m and pd then
+        local strip = m.controlFrame
+        if strip then
+            strip:SetAlpha(0)
+            for _, b in ipairs(Kids(strip)) do if b.EnableMouse then b:EnableMouse(false) end end
+        end
+        for i, k in ipairs({ "plus", "minus", "reset" }) do
+            local b = Own(CreateFrame("Button", nil, pd))
+            b:SetSize(18, 18)
+            b:SetPoint("TOPLEFT", f, "TOPLEFT", 5 + (i - 1) * 19, -30)
+            b:SetFrameLevel(m:GetFrameLevel() + 20)
+            local g
+            if k == "reset" then
+                g = b:CreateTexture(nil, "OVERLAY")
+                g:SetTexture("Interface\\Buttons\\UI-RefreshButton"); g:SetDesaturated(true); g:SetSize(12, 12)
+                function g:SetColor(c) self:SetVertexColor(c[1], c[2], c[3]) end
+                g:SetColor(SHEET.grey)
+            else
+                g = W.Glyph(b, k, 9, SHEET.grey, 1.5)
+            end
+            g:SetPoint("CENTER")
+            b:SetScript("OnEnter", function() g:SetColor(T.glow) end)
+            b:SetScript("OnLeave", function() g:SetColor(SHEET.grey) end)
+            b:SetScript("OnClick", function()
+                if k == "reset" then if m.ResetModel then m:ResetModel() end
+                elseif m.OnMouseWheel then m:OnMouseWheel(k == "plus" and 1 or -1) end
+            end)
+        end
+        local a = Own(CreateFrame("Button", nil, pd))
+        a:SetSize(22, 22)
+        a:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", I.w - 3, 4)
+        a:SetFrameLevel(m:GetFrameLevel() + 20)
+        I.arrow = W.Glyph(a, "left", 9, SHEET.grey, 1.5)
+        I.arrow:SetPoint("CENTER")
+        a:SetScript("OnEnter", function(self)
+            I.arrow:SetColor(T.glow)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(CysUIDB.skins.inspectFold and "Show stats" or "Hide stats")
+            GameTooltip:Show()
+        end)
+        a:SetScript("OnLeave", function() I.arrow:SetColor(SHEET.grey); GameTooltip:Hide() end)
+        a:SetScript("OnClick", function()
+            CysUIDB.skins.inspectFold = not CysUIDB.skins.inspectFold or nil
+            GameTooltip:Hide()
+            SHEET.InspectSize(f)
+        end)
+    end
+    if f.ModeTabs and f.ModeTabs.Tabs then
+        for i, t in ipairs(f.ModeTabs.Tabs) do SHEET.TabLook(t, ({ "Character", "PvP", "Guild" })[i]) end
+        local function Place() Safe(SHEET.PlaceTabs, f, I.w) end
+        if f.UpdateTabs then hooksecurefunc(f, "UpdateTabs", Place) end -- the Guild tab comes and goes
+        W.OnBorderStyle(function() for _, t in ipairs(f.ModeTabs.Tabs) do SHEET.PaintTab(t) end end)
+        Place()
+    end
+    local pvp = Get("InspectPVPFrame")
+    if pvp and pvp.Update then hooksecurefunc(pvp, "Update", function() Safe(SHEET.InspectPvP) end) end
+    if InspectGuildFrame_Update then hooksecurefunc("InspectGuildFrame_Update", function() Safe(SHEET.InspectGuild) end) end
+    SHEET.InspectSize(f)
+end
+
 -- WoW Forever's Inspect window. It is built like the Character window (side tabs for Character, PvP and Guild),
 -- so it gets the same look: flat panel, atlas art faded, square side tabs, slot edges in the item's colour.
 -- Only alpha changes and hooksecurefunc are used, so nothing of Blizzard's is tainted.
@@ -3615,10 +4113,14 @@ local function SkinInspect()
     f.cysForeverSkin = true
     Strip(f)
     if f.TitleContainer then Blank(f.TitleContainer) end
-    local panel = Panel(f, 0, 0, 0, 0)
+    local sheet = SHEET.InspectOn()
+    local quiet = sheet and SHEET.line or T.line
+    local panel = sheet and SHEET.Panel(f) or Panel(f, 0, 0, 0, 0)
     SkinClose(f.CloseButton or Get("InspectFrameCloseButton"), panel)
     local function Title()
-        TitleText((f.TitleContainer and f.TitleContainer.TitleText) or Get("InspectFrameTitleText"))
+        local fs = (f.TitleContainer and f.TitleContainer.TitleText) or Get("InspectFrameTitleText")
+        TitleText(fs)
+        if sheet and fs then fs:SetTextColor(SHEET.white[1], SHEET.white[2], SHEET.white[3]) end
     end
     Title()
 
@@ -3648,9 +4150,9 @@ local function SkinInspect()
             Blank(b, function(r) return r == icon end)
             if b.BorderFrame then Blank(b.BorderFrame) end -- the round gear-slot ring
             if icon and icon.SetTexCoord then icon:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
-            b.cysSlotBox = Box(b, T.line, -1, -1)
+            b.cysSlotBox = Box(b, quiet, -1, -1)
             b:HookScript("OnEnter", function() W.SetBorder(b.cysSlotBox.edges, T.glow) end)
-            b:HookScript("OnLeave", function() W.SetBorder(b.cysSlotBox.edges, b.cysSlotColor or T.line) end)
+            b:HookScript("OnLeave", function() W.SetBorder(b.cysSlotBox.edges, b.cysSlotColor or quiet) end)
         end
         if b and b.cysSlotSkinned then slots[#slots + 1] = b end
     end
@@ -3660,7 +4162,7 @@ local function SkinInspect()
             local id = b:GetID()
             local q = id and GetInventoryItemQuality and GetInventoryItemQuality(unit, id)
             local c = q and q >= 2 and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
-            local col = c and { c.r, c.g, c.b } or T.line
+            local col = c and { c.r, c.g, c.b } or quiet
             b.cysSlotColor = col
             if b.cysSlotBox then W.SetBorder(b.cysSlotBox.edges, col) end
             local nt = b.GetNormalTexture and b:GetNormalTexture()
@@ -3673,9 +4175,11 @@ local function SkinInspect()
         Safe(Title)
         Safe(ForeverFadeTree, f, 0)
         local tabs = f.ModeTabs and f.ModeTabs.Tabs
-        if tabs then for _, t in ipairs(tabs) do Safe(SkinForeverSideTab, t); if t.cysPaint then Safe(t.cysPaint) end end end
+        if sheet then Safe(SHEET.InspectSize, f); Safe(SHEET.InspectPvP); Safe(SHEET.InspectGuild)
+        elseif tabs then for _, t in ipairs(tabs) do Safe(SkinForeverSideTab, t); if t.cysPaint then Safe(t.cysPaint) end end end
         Safe(Paint)
     end
+    if sheet then Safe(SHEET.InspectBuild, f) end
     f:HookScript("OnShow", function()
         Refresh()
         if C_Timer and C_Timer.After then C_Timer.After(0.2, function() Safe(Paint) end) end
@@ -3684,7 +4188,10 @@ local function SkinInspect()
         hooksecurefunc("InspectPaperDollItemSlotButton_Update", function() Safe(Paint) end)
     end
     if hooksecurefunc and InspectSwitchTabs then
-        hooksecurefunc("InspectSwitchTabs", function() Safe(ForeverFadeTree, f, 0) end) -- PvP / Guild tabs fill in on first open
+        hooksecurefunc("InspectSwitchTabs", function() -- PvP / Guild tabs fill in on first open
+            Safe(ForeverFadeTree, f, 0)
+            if sheet then Safe(SHEET.InspectSize, f); Safe(SHEET.InspectPvP); Safe(SHEET.InspectGuild) end
+        end)
     end
     local ev = CreateFrame("Frame")
     ev:RegisterEvent("INSPECT_READY")
@@ -4609,14 +5116,14 @@ Skins.list = {
     { key = "tradeskill", label = "Profession windows (Alchemy, Cooking...)", apply = SkinTradeSkill, addon = "Blizzard_TradeSkillUI" },
     { key = "trade",     label = "Player trade window", apply = SkinTrade },
     { key = "craft",     label = "Enchanting window", apply = SkinCraft, addon = "Blizzard_CraftUI" },
-    { key = "inspect",   label = "Inspect window", apply = SkinInspect, addon = "Blizzard_InspectUI" },
+    { key = "inspect",   label = "Inspect window (stats side with the clean sheet look)", apply = SkinInspect, addon = "Blizzard_InspectUI" },
     { key = "battleground", label = "Battleground queue and scoreboard", apply = SkinBattleground },
     { key = "dressup",   label = "Dressing room (outfits and appearance list)", apply = SkinDressUp },
     { key = "questie",   label = "Questie quest tracker", apply = SkinQuestie, addon = "Questie" },
     { key = "objtracker", label = "Quest tracker: soft dark background", apply = SkinObjectiveTracker },
     { key = "options",   label = "Game options and key bindings", apply = SkinOptions },
     { key = "chatconfig", label = "Chat settings window", apply = SkinChatConfig },
-    { key = "charsheet", label = "Character: clean sheet look (word tabs below, colored numbers)", apply = function() end },
+    { key = "charsheet", label = "Character + Inspect: clean sheet look (word tabs below)", apply = function() end },
     { key = "slotilvl",  label = "Character + Inspect: item levels and big average item level", apply = SkinSlotItemLevels },
     { key = "enchants",  label = "Character + Inspect: enchant check on every enchantable slot", apply = SkinEnchants },
     { key = "statcolors", label = "Character: colored stat headers, soft labels, white values", apply = function() end },

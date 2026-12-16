@@ -122,7 +122,8 @@ end
 -- clipping strip just past the frame's right edge, so only the part beyond full health shows there (one colour:
 -- telling a small overheal from a big one would need math on the locked number).
 -- owner: the frame to keep the bar on; health: its health StatusBar; color: { r, g, b, a }.
-function Compat.ForeverHealBar(owner, health, unit, color)
+-- inside = true (party and raid frames, which sit close together): no overheal past the frame's edge.
+function Compat.ForeverHealBar(owner, health, unit, color, inside)
     local bar = owner.cysForeverHeal
     if not bar then
         bar = CreateFrame("StatusBar", nil, health)
@@ -151,6 +152,10 @@ function Compat.ForeverHealBar(owner, health, unit, color)
         over:SetPoint("BOTTOMLEFT", fill, "BOTTOMRIGHT", -1, 0)
         owner.cysForeverOver, owner.cysForeverStrip = over, strip
     end
+    if color and bar.cysColor ~= color then
+        bar.cysColor = color
+        bar:SetStatusBarColor(color[1], color[2], color[3], color[4] or 0.6)
+    end
     local w = math.max(health:GetWidth() or 1, 1)
     bar:SetWidth(w)
     local over, strip = owner.cysForeverOver, owner.cysForeverStrip
@@ -163,7 +168,7 @@ function Compat.ForeverHealBar(owner, health, unit, color)
     local ok = pcall(bar.SetMinMaxValues, bar, 0, mx) and pcall(bar.SetValue, bar, incoming)
     local ok2 = pcall(over.SetMinMaxValues, over, 0, mx) and pcall(over.SetValue, over, incoming)
     bar:SetShown(ok)
-    strip:SetShown(ok2)
+    strip:SetShown(ok2 and not inside)
 end
 
 -- The game's own countdown text on a cooldown swipe ("59m") is drawn at full size; on small aura icons it spills
@@ -858,6 +863,11 @@ local function AuraCellInit(spec)
         end
 
         if spec.noClicks then pcall(button.SetMouseClickEnabled, button, false) end
+        if spec.noMouse then -- icons on a party / raid frame: hovering and clicking still reach the frame under them
+            pcall(button.SetMouseClickEnabled, button, false)
+            pcall(button.SetMouseMotionEnabled, button, false)
+        end
+        if spec.noNumbers and cd.SetHideCountdownNumbers then cd:SetHideCountdownNumbers(true) end
 
         local function Try(label, fn, ...)
             local ok, err = pcall(fn, button, ...)
@@ -945,36 +955,94 @@ function Compat.AuraContainer(parent, unit, spec)
     return c
 end
 
--- A dispel-type outline for a whole frame (raid frames): one aura slot that takes the first debuff matching the
--- filter, drawn as four thin edges the game tints by debuff type (magic blue, curse purple, ...). The slot never
--- takes the mouse, so clicks and tooltips still reach the frame under it.
-function Compat.AuraDispelEdges(c, key, filter, owner, thickness)
+-- One icon in a fixed spot: the first aura that fits (party / raid frames: what you can dispel, a big cooldown).
+-- place(frame) puts it where it belongs. spec = the look, same fields as AuraContainer.
+function Compat.AuraSpot(c, key, filter, cand, spec, place)
+    if not (c and c.AddAuraSlot) then return nil end
+    local ok, f = pcall(c.AddAuraSlot, c, key, filter, { initializeFrame = AuraCellInit(spec), candidateFilters = cand })
+    if not ok or not f then
+        Compat.errors[#Compat.errors + 1] = "Aura spot " .. key .. ": " .. tostring(f)
+        return nil
+    end
+    pcall(f.ClearAllPoints, f)
+    pcall(place, f)
+    return f
+end
+
+-- The colors of the four debuff types on party and raid frames, and the same as a curve the game reads itself.
+Compat.DISPEL_COLORS = { Magic = { 0.196, 0.588, 1 }, Curse = { 0.643, 0.294, 1 }, Disease = { 0.80, 0.52, 0.20 }, Poison = { 0.22, 0.78, 0.35 } }
+local dispelWash = {}
+local function DispelWash(alpha)
+    local key = math.floor(alpha * 1000 + 0.5)
+    if dispelWash[key] == nil then
+        dispelWash[key] = false
+        local ok, c = pcall(C_CurveUtil.CreateColorCurve)
+        if ok and c then
+            if c.SetType and Enum.LuaCurveType then pcall(c.SetType, c, Enum.LuaCurveType.Step) end
+            local okP = pcall(function()
+                c:AddPoint(0, CreateColor(0.8, 0.2, 0.2, alpha))
+                for i, name in ipairs({ "Magic", "Curse", "Disease", "Poison" }) do -- the game's numbers 1-4
+                    local t = Compat.DISPEL_COLORS[name]
+                    c:AddPoint(i, CreateColor(t[1], t[2], t[3], alpha))
+                end
+                c:AddPoint(5, CreateColor(0.8, 0.2, 0.2, alpha))
+            end)
+            if okP then dispelWash[key] = c end
+        end
+    end
+    return dispelWash[key] or nil
+end
+-- heights and strengths of the color wash: strong at the bottom, fading upward (4 px steps)
+function Compat.WashSteps()
+    local out = {}
+    for i = 1, 12 do out[i] = { (i - 1) * 4, 4, math.max(0.06, 0.78 - (i - 1) * 0.075) } end
+    return out
+end
+
+-- "You can dispel this" on a party / raid frame: a 2 px outline (1 px out, 1 px in) with a dark rim, and a wash over the
+-- health bar, all in the debuff type's color and drawn by the game, so it works in combat.
+function Compat.AuraDispelLook(c, key, filter, cand, owner, over, level)
     if not (c and c.AddAuraSlot) then return nil end
     local styles = Enum and Enum.CustomAuraButtonDispelTypeTextureStyle
     if not (styles and styles.PreserveAsset ~= nil) then return nil end
-    thickness = thickness or 2
     local function Init(button)
         pcall(button.SetMouseClickEnabled, button, false)
         pcall(button.SetMouseMotionEnabled, button, false)
-        local edges = {
-            { "TOPLEFT", "TOPRIGHT", nil, thickness }, { "BOTTOMLEFT", "BOTTOMRIGHT", nil, thickness },
-            { "TOPLEFT", "BOTTOMLEFT", thickness, nil }, { "TOPRIGHT", "BOTTOMRIGHT", thickness, nil },
-        }
-        for _, e in ipairs(edges) do
-            local t = button:CreateTexture(nil, "OVERLAY", nil, 6)
+        local leveled = pcall(button.SetFrameLevel, button, level)
+        local function Tint(t, alpha)
             t:SetTexture("Interface\\Buttons\\WHITE8X8")
-            t:SetPoint(e[1]); t:SetPoint(e[2])
-            if e[3] then t:SetWidth(e[3]) else t:SetHeight(e[4]) end
-            local ok, err = pcall(button.AddDispelTypeTexture, button, t, { style = styles.PreserveAsset })
-            if not ok then Compat.errors[#Compat.errors + 1] = "Aura dispel edge: " .. tostring(err) end
+            local curve = DispelWash(alpha)
+            local ok = curve and pcall(button.AddDispelTypeTexture, button, t, { style = styles.PreserveAsset, customDispelColorCurve = curve })
+            if not ok and alpha == 1 then ok = pcall(button.AddDispelTypeTexture, button, t, { style = styles.PreserveAsset }) end
+            if not ok then t:Hide() end
+        end
+        local function Ring(out, thick, sub, plain)
+            for i = 1, 4 do
+                local t = button:CreateTexture(nil, "OVERLAY", nil, sub)
+                if i == 1 then t:SetPoint("TOPLEFT", button, "TOPLEFT", -out, out); t:SetPoint("TOPRIGHT", button, "TOPRIGHT", out, out); t:SetHeight(thick)
+                elseif i == 2 then t:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", -out, -out); t:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", out, -out); t:SetHeight(thick)
+                elseif i == 3 then t:SetPoint("TOPLEFT", button, "TOPLEFT", -out, out); t:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", -out, -out); t:SetWidth(thick)
+                else t:SetPoint("TOPRIGHT", button, "TOPRIGHT", out, out); t:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", out, -out); t:SetWidth(thick) end
+                if plain then t:SetColorTexture(0, 0, 0, 1) else Tint(t, 1) end
+            end
+        end
+        Ring(2, 1, 5, true)
+        Ring(1, 2, 6)
+        if leveled then -- under the text; if the level can't be set, the outline alone has to do
+            local clip = CreateFrame("Frame", nil, button)
+            clip:SetAllPoints(over)
+            clip:SetClipsChildren(true)
+            for _, s in ipairs(Compat.WashSteps()) do
+                local t = clip:CreateTexture(nil, "ARTWORK")
+                t:SetPoint("BOTTOMLEFT", 0, s[1]); t:SetPoint("BOTTOMRIGHT", 0, s[1])
+                t:SetHeight(s[2])
+                Tint(t, s[3])
+            end
         end
     end
-    local ok, f = pcall(c.AddAuraSlot, c, key, filter, {
-        initializeFrame = Init,
-        candidateFilters = { includeDispelTypes = { Magic = true, Curse = true, Disease = true, Poison = true } },
-    })
+    local ok, f = pcall(c.AddAuraSlot, c, key, filter, { initializeFrame = Init, candidateFilters = cand })
     if not ok or not f then
-        Compat.errors[#Compat.errors + 1] = "Aura dispel slot: " .. tostring(f)
+        Compat.errors[#Compat.errors + 1] = "Aura dispel look: " .. tostring(f)
         return nil
     end
     pcall(f.ClearAllPoints, f)

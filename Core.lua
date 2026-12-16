@@ -523,8 +523,13 @@ if CysChangelog then
         version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.59",
         db = function() return CysUIDB end,
         entries = {
-            { version = "0.58.59", date = "2026-12-15",
+            { version = "0.58.59", date = "2026-12-16",
               added = {
+                  "Inspect window: rebuilt to match the character sheet, and wider, so item levels and enchants no longer cover the character. Word tabs under the window, colored enchant names, and tidy PvP and Guild tabs.",
+                  "Inspect window: a stats side with their average item level next to yours, points per talent tree (when the game shares them), enchants done and missing, set pieces, and the stats their gear adds up to. The small arrow folds it away.",
+                  "Raid and party frames: a new look built for healing. A debuff you can remove gives the frame a thick outline, a wash of color and the debuff's icon; the space behind the health turns dark red below 35%; a red strip on top means they have aggro and are not a tank; your target has a gold outline.",
+                  "Raid and party frames: your own heals on each player sit small in the corner, and big cooldowns (Shield Wall, Last Stand, Blessing of Protection, Ice Block...) and resurrections on the way show as one icon.",
+                  "Raid and party frames: choose class colored bars or dark bars with class colored names. Raid groups can be rows or columns, and you can show yourself in the party frames (Unit Frames > Party).",
                   "Raid Debuffs (new, Frames & Combat > Nameplates tab): the raid debuffs on your target from anyone in the group - Sunder Armor, Faerie Fire, the Warlock curses, Judgements, the spell vulnerabilities, Demoralizing Shout, Thunder Clap, Hunter's Mark and more - as spell icons with the target frame, with stacks and time left. An icon only shows while that debuff is up, and it keeps working in combat.",
                   "Target frame: debuffs now sit under the frame and its cast bar. Yours are big and always in the same order (Warrior: Sunder Armor, Thunder Clap, Rend, Demoralizing Shout), with stacks in gold and the time left, which turns orange for the last 5 seconds. Other players' debuffs sit small below them: all of them in a party, the raid debuffs in a raid. Size, what shows and the old spot above the frame are under Unit Frames.",
                   "Combo points (Rogue, and Druid in Cat Form): five blocks on top of the Resource Bar, always exactly as wide as the bar. Red as you build, all green at five points. They can stay up the whole time or show only with an enemy targeted. Put them above or under the bar, small above the target frame, or turn them off under Resource Bar.",
@@ -546,6 +551,9 @@ if CysChangelog then
                   "Damage Meter: optional - show Deaths after a wipe until the next pull, and reset the meter in a new instance (never, ask or always).",
               },
               improved = {
+                  "Raid frames: names have their own line and shrink a little before they get cut. Every group is one row of five, and the mana bar on 10-man only shows for mana users.",
+                  "Party frames: name, missing health and percent on clear lines, with the debuffs you can't remove beside the frame with their time left.",
+                  "Raid frames: lighter on your frame rate in big fights, since each change only updates the part it touches.",
                   "Character window: a cleaner sheet. Near-black with a thin dark edge, word tabs under the window instead of the big icons on the side, your average item level big above the stats in the color of your gear, and stat numbers in the color of their group. Enchant names take the color of what they give (stats green, defense blue, hit and haste lavender, named ones like Crusader amber), a missing one is red. The zoom and turn buttons moved to the top corner, so they no longer cover your character. To go back to the older look, untick Character: clean sheet look under Skins and reload.",
                   "Nameplates: mobs keep their normal color while you are alone without a pet. The orange warning (it's on you) only shows when someone else could be holding it.",
                   "Nameplates: easier to read. Mob names are white, health numbers are white and sit on the right, and the bars have the same soft shading as the unit frames.",
@@ -570,6 +578,8 @@ if CysChangelog then
                   "Damage Meter: during a fight, other players' spell breakdowns open in more cases.",
               },
               fixed = {
+                  "Raid frames: the missing health number shows again, also in combat.",
+                  "Raid and party frames: the dispel outline goes by the cures you know yourself. Before, it could light up for debuffs only someone else in the raid can remove.",
                   "Combo points: the marks above the target frame now change as soon as your points do, also in combat.",
                   "Damage Meter: DPS and fight length are right again when the game's own fight clock has been running for hours. Mid-fight the DPS part is left out until the fight ends; before, it showed a long number like 0.31003967043027.",
                   "Bags: the close button on Cys's Bags works in combat.",

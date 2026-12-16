@@ -4,15 +4,13 @@
 -- Flat raid frames for 10, 20 and 40 player raids, built on the game's secure group headers
 -- (one per raid group) so they update, target and click in combat just like the stock ones.
 --
---   10-man: groups 1-2 side by side, big frames with a small power bar
---   20-man: groups 1-4 side by side, medium frames
---   40-man: groups 1-8 side by side, compact frames
+--   10-man: groups 1-2, 100 x 48 with a mana bar     20-man: groups 1-4, 100 x 42     40-man: all 8, 82 x 38
+--   Each group is one row of five (or one column, see the Groups setting).
 --   "Auto" picks the layout from the highest raid group in use (checked out of combat).
 --
--- Class colored health bars, name, missing-health text, incoming heals, debuff-type border,
--- debuff icons, target highlight, out-of-range fade, raid markers and a leader star.
--- Layout changes wait for combat to end. Party frames stay in the Unit Frames module.
--- Untick Raid Frames under /cui > Modules and reload to get Blizzard's raid frames back.
+-- What one frame shows is in the GroupLook part below; the party frames use the same look.
+-- Layout changes wait for combat to end. Untick Raid Frames under /cui > Modules and reload to get Blizzard's
+-- raid frames back.
 --------------------------------------------------------------------------------
 local CUI = CysUI
 local W = CUI.W
@@ -27,290 +25,612 @@ local RF = {}
 CUI.RaidFrames = RF
 RF.headers = {}
 local byUnit = {}   -- unit token ("raid7") -> its button
-local buttons = {}  -- every button we dressed up
 
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 
 local MODES = {
-    ["10"] = { groups = 2, w = 118, h = 38, gap = 4, font = 11, icons = 3, power = true },
-    ["20"] = { groups = 4, w = 94,  h = 30, gap = 3, font = 10, icons = 2, power = false },
-    ["40"] = { groups = 8, cols = 4, w = 92, h = 24, gap = 2, font = 9, icons = 0, power = false },
+    ["10"] = { groups = 2, w = 100, h = 48, gap = 3, font = 13, icon = 18, role = 11, hot = 11, power = true },
+    ["20"] = { groups = 4, w = 100, h = 42, gap = 3, font = 13, icon = 18, role = 11, hot = 11 },
+    ["40"] = { groups = 8, cols = 4, w = 82, h = 38, gap = 3, font = 13, icon = 18, role = 11, hot = 11 },
 }
 RF.MODES = MODES
 
-local DEFAULTS = { mode = "auto", classColors = true, darkFill = true, healthText = "deficit", rangeFade = true,
-                   debuffIcons = true, dispelBorder = true, dispelOnly = true, roleIcons = "all", roles = {}, powerBar = true, wAdj = 0, hAdj = 0 }
-
--- Darker fill (on by default, same as the party frames): the class color pulled toward black, so white names and
--- the red missing-health number read easily even on pale colors (Priest white, Rogue yellow, Warrior tan)
-local DARK = 0.6
+-- barStyle, showHots, showBig and showAggro count for the party frames too
+local DEFAULTS = { mode = "auto", groups = "rows", barStyle = "class", healthText = "deficit", rangeFade = true,
+                   debuffIcons = true, dispelBorder = true, dispelOnly = true, roleIcons = "tankheal", roles = {}, powerBar = true,
+                   showHots = true, showBig = true, showAggro = true, wAdj = 0, hAdj = 0 }
 
 local function DB()
     CysUIDB = CysUIDB or {}
     CysUIDB.raidframes = CysUIDB.raidframes or {}
     local db = CysUIDB.raidframes
+    if not db.look then -- the first run of the new look: damage role icons go (the old default showed all)
+        db.look = 1
+        if db.roleIcons == "all" then db.roleIcons = nil end
+    end
     for k, v in pairs(DEFAULTS) do
         if db[k] == nil then db[k] = type(v) == "table" and {} or v end
     end
     return db
 end
+CUI.GroupDB = DB
 
 local anchor
 local hidden = CreateFrame("Frame")
 hidden:Hide()
 
 --------------------------------------------------------------------------------
--- Colors, text, auras
+-- One look for every party and raid frame (party frames live in UnitFrames.lua and use this too)
+--
+--   name on its own line; under it the role (tank / healer), one icon (what you can dispel, else a big cooldown,
+--   else a resurrection on the way) and the missing health; your own heals small in the corner.
+--   Outline + color wash = you can dispel something, gold outline = your target, red strip on top = has aggro,
+--   dark red behind the health = nearly dead.
+--
+-- WoW Forever locks other players' health and auras for addons. Nothing here reads them: the game's own curves,
+-- number formatting and aura containers turn them into colors, text and icons.
 --------------------------------------------------------------------------------
-local function UnitColor(unit)
-    if UnitIsDeadOrGhost(unit) then return 0.45, 0.45, 0.45 end
-    if UnitIsConnected and not UnitIsConnected(unit) then return 0.3, 0.3, 0.3 end
+local GL = {
+    EMPTY = { 0.086, 0.098, 0.118 }, LOW = { 0.29, 0.09, 0.078 }, GONE = { 0.11, 0.118, 0.133 },
+    RIM = { 0.235, 0.259, 0.298, 0.55 }, AGGRO = { 1, 0.23, 0.18 }, GREY = { 0.66, 0.67, 0.70 },
+    WHITE = { 0.95, 0.95, 0.95 }, MISSING = { 1, 0.88, 0.855 }, MISSING_LOW = { 1, 0.71, 0.66 },
+    HEAL = { 0.36, 0.88, 0.55, 0.62 }, MANA = { 0.184, 0.482, 1 }, TARGET = { 0.91, 0.71, 0.29 },
+    lowAt = 0.35,
+}
+CUI.GroupLook = GL
+
+-- ring of four lines around a frame: `out` px outside its edge, `thick` px wide
+function GL.Ring(parent, owner, out, thick, color, layer, sub)
+    local e = {}
+    for i = 1, 4 do
+        e[i] = parent:CreateTexture(nil, layer or "BORDER", nil, sub or 0)
+        e[i]:SetColorTexture(color[1], color[2], color[3], color[4] or 1)
+    end
+    e[1]:SetPoint("TOPLEFT", owner, "TOPLEFT", -out, out); e[1]:SetPoint("TOPRIGHT", owner, "TOPRIGHT", out, out); e[1]:SetHeight(thick)
+    e[2]:SetPoint("BOTTOMLEFT", owner, "BOTTOMLEFT", -out, -out); e[2]:SetPoint("BOTTOMRIGHT", owner, "BOTTOMRIGHT", out, -out); e[2]:SetHeight(thick)
+    e[3]:SetPoint("TOPLEFT", owner, "TOPLEFT", -out, out); e[3]:SetPoint("BOTTOMLEFT", owner, "BOTTOMLEFT", -out, -out); e[3]:SetWidth(thick)
+    e[4]:SetPoint("TOPRIGHT", owner, "TOPRIGHT", out, out); e[4]:SetPoint("BOTTOMRIGHT", owner, "BOTTOMRIGHT", out, -out); e[4]:SetWidth(thick)
+    return e
+end
+local function ShowAll(list, on) for i = 1, #list do list[i]:SetShown(on) end end
+
+-- curves the game reads for us (they take a health percent between 0 and 1)
+local function Curve(color, points)
+    local ok, c = pcall(function()
+        local c = color and C_CurveUtil.CreateColorCurve() or C_CurveUtil.CreateCurve()
+        c:SetType(Enum.LuaCurveType.Step)
+        for _, p in ipairs(points) do c:AddPoint(p[1], color and CreateColor(p[2][1], p[2][2], p[2][3], 1) or p[2]) end
+        return c
+    end)
+    return ok and c or nil
+end
+function GL.Curves()
+    if GL.curves then return GL.curves end
+    GL.curves = {
+        hurt = Curve(false, { { 0, 1 }, { 1, 0 } }), -- text only while something is missing
+        empty = Curve(true, { { 0, GL.LOW }, { GL.lowAt, GL.EMPTY } }),
+        missing = Curve(true, { { 0, GL.MISSING_LOW }, { GL.lowAt, GL.MISSING } }),
+    }
+    return GL.curves
+end
+
+-- what is drawn on every frame. b needs b.health and b.overlay (text layer); kind = "raid" or "party"
+function GL.Dress(b, kind)
+    b.cysCell = kind
+    local party = kind == "party"
+    GL.Ring(b, b, 1, 1, GL.RIM, "BACKGROUND", -7)
+    b.inner = GL.Ring(b, b, 0, 1, { 0, 0, 0 }, "BORDER", 2)
+    b.emptyBg = b.health:CreateTexture(nil, "BACKGROUND", nil, 2)
+    b.emptyBg:SetTexture(FLAT)
+    b.emptyBg:SetAllPoints()
+    b.emptyBg:SetVertexColor(GL.EMPTY[1], GL.EMPTY[2], GL.EMPTY[3], 1)
+
+    -- state lines sit between the bars and the text
+    local state = CreateFrame("Frame", nil, b)
+    state:SetAllPoints(b)
+    state:SetFrameLevel(b:GetFrameLevel() + 3)
+    b.targetRim = GL.Ring(state, b, 2, 1, { 0, 0, 0 }, "OVERLAY", 1)
+    b.targetRing = GL.Ring(state, b, 1, 2, GL.TARGET, "OVERLAY", 2)
+    ShowAll(b.targetRim, false); ShowAll(b.targetRing, false)
+    b.aggro = state:CreateTexture(nil, "ARTWORK")
+    b.aggro:SetColorTexture(GL.AGGRO[1], GL.AGGRO[2], GL.AGGRO[3], 1)
+    b.aggro:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
+    b.aggro:SetPoint("TOPRIGHT", b, "TOPRIGHT", -1, -1)
+    b.aggro:SetHeight(3)
+    b.aggro:Hide()
+
+    local o = b.overlay
+    if not b.name then b.name = o:CreateFontString(nil, "OVERLAY") end
+    b.name:SetJustifyH("LEFT")
+    b.name:SetWordWrap(false)
+    b.missBox = CreateFrame("Frame", nil, o) -- its own frame: the game fades it at full health
+    b.missBox:SetAllPoints(b)
+    b.missText = b.missBox:CreateFontString(nil, "OVERLAY")
+    b.status = o:CreateFontString(nil, "OVERLAY") -- Dead / Offline
+    b.status:SetTextColor(GL.GREY[1], GL.GREY[2], GL.GREY[3])
+    if party then b.pctText = o:CreateFontString(nil, "OVERLAY") end
+    for _, k in ipairs({ "name", "missText", "status", "pctText" }) do
+        local fs = b[k]
+        if fs then
+            fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "OUTLINE")
+            fs:SetShadowColor(0, 0, 0, 0.9)
+            fs:SetShadowOffset(1, -1)
+        end
+    end
+    b.role = o:CreateTexture(nil, "OVERLAY", nil, 2)
+    b.role:Hide()
+    -- a resurrection on the way; the dispel and cooldown icons share the spot and cover it
+    b.res = CreateFrame("Frame", nil, o)
+    b.res.edges = W.Border(b.res, 1, { 0.56, 0.88, 0.67 }, "OVERLAY")
+    local bg = W.Texture(b.res, "BACKGROUND", { 0.09, 0.22, 0.14 })
+    bg:SetAllPoints()
+    b.res.icon = b.res:CreateTexture(nil, "ARTWORK")
+    b.res.icon:SetTexture("Interface\\RaidFrame\\Raid-Icon-Rez")
+    b.res.icon:SetPoint("TOPLEFT", 1, -1); b.res.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+    b.res:Hide()
+end
+
+-- sizes and spots. opt = { font, icon, role, hot }
+function GL.Layout(b, opt)
+    b.cysOpt = opt or b.cysOpt
+    opt = b.cysOpt
+    local party = b.cysCell == "party"
+    local F, S = CysUICompat.Font(), CysUICompat.FontSize
+    for _, k in ipairs({ "missText", "status", "pctText" }) do
+        if b[k] then b[k]:SetFont(F, S(opt.font), "OUTLINE"); b[k]:ClearAllPoints() end
+    end
+    b.role:SetSize(opt.role, opt.role)
+    b.role:ClearAllPoints()
+    b.res:SetSize(opt.icon, opt.icon)
+    b.res:ClearAllPoints()
+    if party then
+        b.role:SetPoint("TOPLEFT", b, "TOPLEFT", 6, -6)
+        b.pctText:SetPoint("TOPRIGHT", b.health, "TOPRIGHT", -4, -3)
+        local x = b.role:IsShown() and 22 or 5
+        b.missText:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", x, 2)
+        b.status:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", x, 2)
+        b.res:SetPoint("CENTER", b.health, "CENTER", 0, 0)
+    else
+        b.role:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", 3, 2)
+        b.missText:SetPoint("BOTTOMRIGHT", b.health, "BOTTOMRIGHT", -3, 1)
+        b.status:SetPoint("BOTTOMRIGHT", b.health, "BOTTOMRIGHT", -3, 1)
+        b.res:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", 17, 1)
+    end
+    GL.PlaceName(b)
+end
+function GL.PlaceName(b)
+    local y = b.aggro:IsShown() and -4 or -2
+    b.name:ClearAllPoints()
+    if b.cysCell == "party" then
+        b.name:SetPoint("TOPLEFT", b.health, "TOPLEFT", b.role:IsShown() and 22 or 5, y - 1)
+        b.name:SetPoint("RIGHT", b.pctText, "LEFT", -4, 0)
+    else
+        b.name:SetPoint("TOPLEFT", b.health, "TOPLEFT", 4, y)
+        b.name:SetPoint("RIGHT", b.health, "RIGHT", -3, 0)
+    end
+    GL.FitName(b)
+end
+-- a long name gets a smaller font before it gets cut
+function GL.FitName(b)
+    local opt = b.cysOpt
+    if not opt then return end
+    local F, S = CysUICompat.Font(), CysUICompat.FontSize
+    local w = b:GetWidth()
+    local known = w and not Secret(w) and w > 20
+    local room = 0
+    if known then room = b.cysCell == "party" and w - 24 - 46 or w - 9 end
+    for size = opt.font, 9, -1 do
+        b.name:SetFont(F, S(size), "OUTLINE")
+        if not known then return end
+        local tw = b.name.GetUnboundedStringWidth and b.name:GetUnboundedStringWidth() or b.name:GetStringWidth()
+        if Secret(tw) or not tw or tw <= room then return end
+    end
+end
+
+-- colors -----------------------------------------------------------------------
+-- bar style: "class" = class colored bars, white names; "dark" = dark grey bars, names in the class color
+function GL.Paint(b, r, g, bl, gone)
+    local style = DB().barStyle
+    local key = style .. (gone and "x" or "") .. format("%.2f%.2f%.2f", r, g, bl)
+    if b.cysPaintKey == key then return end
+    b.cysPaintKey = key
+    local top, bot
+    if style == "dark" then
+        top, bot = { 0.231, 0.251, 0.282 }, { 0.165, 0.18, 0.204 }
+    else
+        local k = 0.8
+        local lum = (0.299 * r + 0.587 * g + 0.114 * bl) * k
+        if lum > 0.62 then k = k * 0.62 / lum end -- white and yellow: the white name has to read
+        top, bot = { r * k, g * k, bl * k }, { r * k * 0.63, g * k * 0.63, bl * k * 0.63 }
+    end
+    b.health:SetStatusBarColor(top[1], top[2], top[3])
+    local tex = b.health:GetStatusBarTexture()
+    if tex and tex.SetGradient and CreateColor then
+        pcall(tex.SetGradient, tex, "VERTICAL", CreateColor(bot[1], bot[2], bot[3], 1), CreateColor(top[1], top[2], top[3], 1))
+    end
+    if gone then b.name:SetTextColor(GL.GREY[1], GL.GREY[2], GL.GREY[3])
+    elseif style == "dark" then
+        local lift = max(0, 0.55 - (0.299 * r + 0.587 * g + 0.114 * bl)) -- Shaman blue on dark grey needs some light
+        b.name:SetTextColor(min(1, r + lift), min(1, g + lift), min(1, bl + lift))
+    else b.name:SetTextColor(GL.WHITE[1], GL.WHITE[2], GL.WHITE[3]) end
+end
+function GL.Color(b, unit)
     local _, class = UnitClass(unit)
+    class = CysUICompat.Plain(class)
     local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
-    if c then return c.r, c.g, c.b end
-    return 0.6, 0.6, 0.6
+    GL.Paint(b, c and c.r or 0.6, c and c.g or 0.6, c and c.b or 0.6, b.cysGone)
 end
 
-local function Short(n)
-    if n >= 10000 then return format("%.0fk", n / 1000) end
-    if n >= 1000 then return format("%.1fk", n / 1000) end
-    return tostring(n)
-end
-
-local function GetAura(unit, index, filter)
-    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
-        local a = CysUICompat.AuraData(unit, index, filter)
-        if a then return a.name, a.icon, a.applications, a.dispelName end
+-- health -----------------------------------------------------------------------
+function GL.Health(b, unit, textMode)
+    unit = unit or b.unit
+    if not unit or not UnitExists(unit) then return end
+    local off = CysUICompat.Plain(UnitIsConnected(unit)) == false
+    local dead = not off and CysUICompat.Flag(UnitIsDeadOrGhost(unit)) and not (UnitIsFeignDeath and CysUICompat.Flag(UnitIsFeignDeath(unit)))
+    local gone = off and "Offline" or dead and "Dead" or false
+    if b.cysGone ~= gone then
+        b.cysGone = gone
+        GL.Color(b, unit)
+        b.status:SetText(gone or "")
+    end
+    if gone then
+        b.health:SetMinMaxValues(0, 1); b.health:SetValue(0)
+        if b.cysForeverHeal then b.cysForeverHeal:Hide(); b.cysForeverStrip:Hide() end
+        b.emptyBg:SetVertexColor(GL.GONE[1], GL.GONE[2], GL.GONE[3], 1)
+        b.missText:SetText("")
+        if b.pctText then b.pctText:SetText("") end
         return
     end
-    local name, icon, count, debuffType = UnitAura(unit, index, filter)
-    return name, icon, count, debuffType
-end
-
--- which debuff types you can remove lives in Compat (shared with party frames)
-local canDispel = CysUICompat.dispelTypes
-local function RebuildDispels() CysUICompat.RebuildDispels() end
-RF.RebuildDispels = RebuildDispels
-
-local function CanDispel(debuffType)
-    if not DB().dispelOnly then return true end
-    return canDispel[debuffType] and true or false
-end
-
-local function TypeColor(debuffType) return CysUICompat.DebuffColor(debuffType) end
-
---------------------------------------------------------------------------------
--- Updating one button
---------------------------------------------------------------------------------
-local function UpdateHealth(b)
-    local unit = b.unit
-    if not unit or not UnitExists(unit) then return end
-    local db = DB()
-    local cur, mx = UnitHealth(unit), UnitHealthMax(unit)
-    if Secret(cur) or Secret(mx) then
-        -- WoW Forever: this unit's health is locked. The bar can still show it; the math and text can't run.
-        pcall(b.health.SetMinMaxValues, b.health, 0, mx)
-        pcall(b.health.SetValue, b.health, cur)
-        b.healBar:Hide()
-        CysUICompat.ForeverHealBar(b, b.health, unit)
-        b.healthText:SetText("")
-        return
+    pcall(b.health.SetMinMaxValues, b.health, 0, UnitHealthMax(unit))
+    pcall(b.health.SetValue, b.health, UnitHealth(unit))
+    CysUICompat.ForeverHealBar(b, b.health, unit, GL.HEAL, true)
+    local cv = GL.Curves()
+    if not (cv.empty and pcall(function() b.emptyBg:SetVertexColor(UnitHealthPercent(unit, true, cv.empty):GetRGB()) end)) then
+        b.emptyBg:SetVertexColor(GL.EMPTY[1], GL.EMPTY[2], GL.EMPTY[3], 1)
     end
-    b.health:SetMinMaxValues(0, max(mx, 1))
-    b.health:SetValue(cur)
-
-    -- WoW Forever: the incoming-heal amount is locked; drawn as its own bar instead (see Compat)
-    CysUICompat.ForeverHealBar(b, b.health, unit)
-    b.healBar:Hide()
-
-    local text = ""
-    if UnitIsDeadOrGhost(unit) then
-        text = "|cFFAAAAAADead|r"
-    elseif UnitIsConnected and not UnitIsConnected(unit) then
-        text = "|cFFAAAAAAOff|r"
-    elseif db.healthText == "deficit" then
-        if mx > 0 and cur < mx then text = "|cFFFF6060-" .. Short(mx - cur) .. "|r" end
-    elseif db.healthText == "percent" then
-        text = mx > 0 and format("%d%%", floor(cur / mx * 100 + 0.5)) or ""
-    end
-    b.healthText:SetText(text)
-end
-
-local function UpdatePower(b)
-    if not b.power or not b.power:IsShown() then return end
-    local unit = b.unit
-    if not unit or not UnitExists(unit) then return end
-    local mx, cur = UnitPowerMax(unit), UnitPower(unit)
-    if Secret(mx) or Secret(cur) then
-        -- WoW Forever: locked power still fills the bar; no math on it
-        pcall(b.power.SetMinMaxValues, b.power, 0, mx)
-        pcall(b.power.SetValue, b.power, cur)
+    textMode = textMode or "deficit"
+    if textMode == "none" then
+        b.missText:SetText("")
+    elseif textMode == "percent" then
+        b.missText:SetTextColor(GL.WHITE[1], GL.WHITE[2], GL.WHITE[3])
+        b.missBox:SetAlpha(1)
+        CysUICompat.LockedUnitText(b.missText, unit, "health", "percent")
     else
-        b.power:SetMinMaxValues(0, max(mx, 1))
-        b.power:SetValue(cur)
+        -- missing health: only shown while there is some (if the game can't tell us that, no number at all)
+        local ok = cv.hurt and pcall(function()
+            b.missBox:SetAlpha(UnitHealthPercent(unit, true, cv.hurt))
+            b.missText:SetFormattedText("-%s", AbbreviateNumbers(UnitHealthMissing(unit)))
+        end)
+        if not ok then b.missText:SetText("") end
+        if not (cv.missing and pcall(function() b.missText:SetTextColor(UnitHealthPercent(unit, true, cv.missing):GetRGB()) end)) then
+            b.missText:SetTextColor(GL.MISSING[1], GL.MISSING[2], GL.MISSING[3])
+        end
     end
-    local t = UnitPowerType(unit)
-    local c = PowerBarColor and PowerBarColor[t]
-    if c and c.r then b.power:SetStatusBarColor(c.r, c.g, c.b) else b.power:SetStatusBarColor(0.3, 0.5, 1) end
+    if b.pctText then CysUICompat.LockedUnitText(b.pctText, unit, "health", "percent") end
 end
 
-local function UpdateBorder(b)
-    local unit = b.unit
-    if not unit then return end
+-- role, target, aggro, resurrection ------------------------------------------------
+local ROLE_ART = { TANK = "roleicon-tiny-tank", HEALER = "roleicon-tiny-healer", DAMAGER = "roleicon-tiny-dps" }
+local ROLE_COORDS = { TANK = { 0, 19 / 64, 22 / 64, 41 / 64 }, HEALER = { 20 / 64, 39 / 64, 1 / 64, 20 / 64 }, DAMAGER = { 20 / 64, 39 / 64, 22 / 64, 41 / 64 } }
+function GL.SetRole(b, role)
+    local mode = DB().roleIcons
+    b.cysRole = role
+    local show = role and mode ~= "off" and (mode == "all" or role ~= "DAMAGER") and true or false
+    if show then
+        if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(ROLE_ART[role]) then
+            b.role:SetAtlas(ROLE_ART[role])
+        else
+            b.role:SetTexture("Interface\\LFGFrame\\UI-LFG-ICON-PORTRAITROLES")
+            b.role:SetTexCoord(unpack(ROLE_COORDS[role]))
+        end
+    end
+    b.role:SetShown(show)
+    if b.cysOpt then GL.Layout(b) end
+end
+function GL.ShowAggro(b, on)
+    on = on and true or false
+    if b.aggro:IsShown() == on then return end
+    b.aggro:SetShown(on)
+    GL.PlaceName(b)
+end
+function GL.Aggro(b, unit)
+    local on = false
+    if DB().showAggro and not b.cysGone and b.cysRole ~= "TANK"
+        and not (UnitIsUnit(unit, "player") and CUI.Nameplates and CUI.Nameplates.autoRole == "tank") then
+        local ok, s = pcall(UnitThreatSituation, unit)
+        on = ok and not Secret(s) and s ~= nil and s >= 2
+    end
+    GL.ShowAggro(b, on)
+end
+function GL.Target(b, unit)
+    local ok, is = pcall(UnitIsUnit, unit, "target")
+    local on = ok and CysUICompat.Flag(is)
+    ShowAll(b.targetRim, on); ShowAll(b.targetRing, on)
+end
+function GL.Res(b, unit)
+    local ok, on = pcall(function() return UnitHasIncomingResurrection and CysUICompat.Flag(UnitHasIncomingResurrection(unit)) end)
+    b.res:SetShown(ok and on and true or false)
+end
+
+-- auras ------------------------------------------------------------------------
+local function Set(...) local t = {} for i = 1, select("#", ...) do t[select(i, ...)] = true end return t end
+-- big cooldowns worth knowing about before you spend a heal (every rank)
+GL.BIG = Set(871, 12976, 1022, 5599, 10278, 642, 1020, 498, 5573, 11958, 27619, 45438, 22812, 22842, 22895, 22896, 5277, 26669,
+    6940, 20729, 27147, 27148, 19263, 19752, 19753, 33206, 47788, 61336, 402004, 408024)
+-- long-lasting heals of yours that the "short buffs" rule would miss (Earth Shield)
+GL.LONG = Set(974, 32593, 32594, 49283, 49284, 379, 383648, 408514)
+-- short buffs you put on people that are no heals of yours to keep up: Inspiration, Ancestral Fortitude
+GL.NOISE = Set(14893, 15357, 15359, 16177, 16236, 16237, 16175)
+
+-- the debuff types to call out: the ones you can remove, or all four
+local ALL_TYPES = { Magic = true, Curse = true, Disease = true, Poison = true }
+local function Types(onlyMine)
+    local t, key = {}, ""
+    for _, k in ipairs({ "Magic", "Curse", "Disease", "Poison" }) do
+        if not onlyMine or CysUICompat.dispelTypes[k] then t[k] = true; key = key .. k end
+    end
+    return t, key
+end
+
+-- want = { outline, icon, onlyMine, side (party: how many other debuffs beside the frame) }
+function GL.Auras(b, unit, want)
+    local C = CysUICompat
     local db = DB()
-    local r, g, bl
-    if db.dispelBorder and b.debuffType then r, g, bl = TypeColor(b.debuffType) end
-    if not r and UnitIsUnit(unit, "target") then r, g, bl = T.accent[1], T.accent[2], T.accent[3] end
-    if r then
-        W.SetBorder(b.hl, { r, g, bl })
-        for i = 1, 4 do b.hl[i]:Show() end
-    else
-        for i = 1, 4 do b.hl[i]:Hide() end
-    end
-end
-
--- WoW Forever: addons can't read raid members' debuffs in combat, so the game draws them into our icons and
--- tints our outline itself (aura container). Built once per button; settings flip groups on and off.
-local function ForeverAuras(b, unit, db, mode)
+    local party = b.cysCell == "party"
+    local types, key = Types(want.onlyMine)
     if b.cysAuraBox == nil then
-        local size = max(10, min(16, floor((b:GetHeight() or 30) * 0.42)))
-        local box = CysUICompat.AuraContainer(b, unit, {
-            point = { "BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 2 },
-            anchor = "BOTTOMRIGHT", growH = "LEFT", growV = "UP", size = size, gap = 1, noClicks = true,
-            groups = { { key = "debuffs", filter = "HARMFUL", max = 3 } },
+        local L = b:GetFrameLevel()
+        local opt = b.cysOpt
+        local hot = opt.hot
+        local box = C.AuraContainer(b, unit, {
+            point = party and { "BOTTOMRIGHT", b.health, "BOTTOMRIGHT", -4, 2 } or { "TOPRIGHT", b.health, "TOPRIGHT", -2, -2 },
+            anchor = party and "BOTTOMRIGHT" or "TOPRIGHT", growH = "LEFT", growV = "DOWN", size = hot, gap = 1,
+            noMouse = true, noNumbers = true,
+            groups = {
+                { key = "hots", filter = "HELPFUL|PLAYER", max = 3, cand = { maxDuration = 31, excludeSpellIDs = GL.NOISE } },
+                { key = "long", filter = "HELPFUL|PLAYER", max = 1, cand = { includeSpellIDs = GL.LONG }, sameLine = true },
+            },
         })
         b.cysAuraBox = box or false
         if box then
-            b.cysDispel = CysUICompat.AuraDispelEdges(box, "dispel", "HARMFUL|RAID_PLAYER_DISPELLABLE", b, 2) or false
-            b.cysDispelFilter = "HARMFUL|RAID_PLAYER_DISPELLABLE"
+            pcall(box.SetFrameLevel, box, L + 6)
+            b.cysTypes = key
+            local cand = { includeDispelTypes = key ~= "" and types or ALL_TYPES }
+            local function Place(f, up)
+                if party then f:SetPoint("CENTER", b.health, "CENTER", 0, 0) else f:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", 17, 1) end
+                f:SetSize(opt.icon, opt.icon)
+                f:SetFrameLevel(L + up)
+            end
+            local look = { size = opt.icon, noMouse = true, noNumbers = not party, timerText = party and "bottom" or nil, cornerCount = true }
+            C.AuraDispelLook(box, "look", "HARMFUL", cand, b, b.health, L + 4)
+            C.AuraSpot(box, "big", "HELPFUL", { includeSpellIDs = GL.BIG },
+                setmetatable({ edgeColor = { 0.91, 0.93, 0.95 } }, { __index = look }), function(f) Place(f, 8) end)
+            C.AuraSpot(box, "cure", "HARMFUL", cand, look, function(f) Place(f, 14) end)
+            b.cysOn = {}
+        end
+        if party then
+            b.cysSideBox = C.AuraContainer(b, unit, {
+                point = { "TOPLEFT", b, "TOPRIGHT", 4, 0 }, anchor = "TOPLEFT", size = 25, gap = 3, noClicks = true,
+                timerText = "bottom", cornerCount = true,
+                groups = { { key = "debuffs", filter = "HARMFUL", max = 4, cand = { excludeDispelTypes = types } } },
+            }) or false
         end
     end
-    local box = b.cysAuraBox
-    if not box then return false end
-    CysUICompat.AuraContainerUnit(box, unit)
-    local want = (db.debuffIcons and mode and mode.icons) or 0
-    if b.cysAuraCap ~= want then
-        b.cysAuraCap = want
-        CysUICompat.AuraContainerCap(box, "debuffs", want)
+    local box, side = b.cysAuraBox, b.cysSideBox
+    if not box then return end
+    if b.cysAuraUnit ~= unit then
+        b.cysAuraUnit = unit
+        C.AuraContainerUnit(box, unit)
+        if side then C.AuraContainerUnit(side, unit) end
     end
-    if b.cysDispel then
-        local filter = db.dispelOnly and "HARMFUL|RAID_PLAYER_DISPELLABLE" or "HARMFUL"
-        if b.cysDispelFilter ~= filter then
-            b.cysDispelFilter = filter
-            pcall(box.SetAuraSlotFilterString, box, "dispel", filter)
+    if b.cysTypes ~= key then -- learned a cure, changed the setting, Felhunter in or out
+        b.cysTypes = key
+        if key ~= "" then
+            for _, s in ipairs({ "look", "cure" }) do pcall(box.SetAuraSlotCandidateFilters, box, s, { includeDispelTypes = types }) end
         end
-        local on = db.dispelBorder and true or false
-        if b.cysDispelOn ~= on then
-            b.cysDispelOn = on
-            pcall(box.SetAuraSlotEnabled, box, "dispel", on)
-        end
+        if side then pcall(side.SetAuraGroupCandidateFilters, side, "debuffs", { excludeDispelTypes = types }) end
     end
-    return true
+    local function On(name, on, fn, ...)
+        on = on and true or false
+        if b.cysOn[name] ~= on then b.cysOn[name] = on; pcall(fn, box, name, on, ...) end
+    end
+    On("look", want.outline and key ~= "", box.SetAuraSlotEnabled)
+    On("cure", want.icon and key ~= "", box.SetAuraSlotEnabled)
+    On("big", db.showBig, box.SetAuraSlotEnabled)
+    On("hots", db.showHots, box.SetAuraGroupEnabled)
+    On("long", db.showHots, box.SetAuraGroupEnabled)
+    if side and b.cysSide ~= want.side then
+        b.cysSide = want.side
+        C.AuraContainerCap(side, "debuffs", want.side or 0)
+    end
+end
+-- the group changed: the game's icons look again at who is in the slot now
+function GL.Resync(b)
+    if b.cysAuraBox then CysUICompat.AuraContainerUnit(b.cysAuraBox, b.unit) end
+    if b.cysSideBox then CysUICompat.AuraContainerUnit(b.cysSideBox, b.unit) end
 end
 
-local function UpdateAuras(b)
-    local unit = b.unit
-    if not unit or not UnitExists(unit) then return end
+-- made-up members for the previews ------------------------------------------------
+-- d = { name, class, pct, heal, role, dispel, aggro, target, hots, big, res, gone, far, mana, side, hp }
+local FAKE_ICON = { Magic = "Interface\\Icons\\Spell_Shadow_ShadowWordPain", Curse = "Interface\\Icons\\Spell_Shadow_CurseOfTounges",
+    Poison = "Interface\\Icons\\Ability_Creature_Poison_02", Disease = "Interface\\Icons\\Spell_Nature_NullifyDisease",
+    big = "Interface\\Icons\\Ability_Warrior_ShieldWall", bleed = "Interface\\Icons\\Ability_GhoulFrenzy" }
+local FAKE_HOTS = { "Interface\\Icons\\Spell_Holy_Renew", "Interface\\Icons\\Spell_Holy_PowerWordShield" }
+local function FakeIcon(parent, size, level)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetSize(size, size)
+    f:SetFrameLevel(level)
+    W.Texture(f, "BACKGROUND", { 0, 0, 0 }):SetAllPoints()
+    f.icon = f:CreateTexture(nil, "ARTWORK")
+    f.icon:SetPoint("TOPLEFT", 1, -1); f.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+    f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    f.edges = W.Border(f, 1, { 0, 0, 0 }, "OVERLAY")
+    f.time = f:CreateFontString(nil, "OVERLAY")
+    f.time:SetFont(CysUICompat.Font(), CysUICompat.FontSize(max(8, floor(size * 0.4))), "OUTLINE")
+    f.time:SetPoint("BOTTOM", 0, 2)
+    return f
+end
+function GL.Fake(b, d, want)
     local db = DB()
-    local mode = MODES[RF.mode or "10"]
-    b.debuffType = nil
-    if ForeverAuras(b, unit, db, mode) then
-        for i = 1, #b.icons do b.icons[i]:Hide() end
-        UpdateBorder(b) -- the target highlight; the debuff outline is the game's
-        return
+    local party = b.cysCell == "party"
+    local L = b:GetFrameLevel()
+    local p = b.cysFake
+    if not p then
+        p = { hots = {}, side = {}, wash = {} }
+        b.cysFake = p
+        p.frame = CreateFrame("Frame", nil, b)
+        p.frame:SetAllPoints(b); p.frame:SetFrameLevel(L + 4)
+        p.rim = GL.Ring(p.frame, b, 2, 1, { 0, 0, 0 }, "OVERLAY", 5)
+        p.ring = GL.Ring(p.frame, b, 1, 2, { 1, 1, 1 }, "OVERLAY", 6)
+        local clip = CreateFrame("Frame", nil, p.frame)
+        clip:SetAllPoints(b.health); clip:SetClipsChildren(true)
+        for i, s in ipairs(CysUICompat.WashSteps()) do
+            local t = clip:CreateTexture(nil, "ARTWORK")
+            t:SetPoint("BOTTOMLEFT", 0, s[1]); t:SetPoint("BOTTOMRIGHT", 0, s[1]); t:SetHeight(s[2])
+            p.wash[i] = { t, s[3] }
+        end
+        p.heal = b.health:CreateTexture(nil, "ARTWORK", nil, 1)
+        p.heal:SetColorTexture(GL.HEAL[1], GL.HEAL[2], GL.HEAL[3], GL.HEAL[4])
+        p.heal:SetPoint("TOPLEFT", b.health:GetStatusBarTexture(), "TOPRIGHT")
+        p.heal:SetPoint("BOTTOMLEFT", b.health:GetStatusBarTexture(), "BOTTOMRIGHT")
+        p.icon = FakeIcon(b, b.cysOpt.icon, L + 8)
+        p.icon:SetPoint(party and "CENTER" or "BOTTOMLEFT", b.health, party and "CENTER" or "BOTTOMLEFT", party and 0 or 17, party and 0 or 1)
     end
-    local shown = 0
-    local want = (db.debuffIcons and mode and mode.icons) or 0
-    for i = 1, 40 do
-        local name, icon, count, debuffType = GetAura(unit, i, "HARMFUL")
-        if not name then break end
-        if debuffType and not b.debuffType and CanDispel(debuffType) then b.debuffType = debuffType end
-        if shown < want then
-            shown = shown + 1
-            local a = b.icons[shown]
-            if not a then
-                a = b:CreateTexture(nil, "OVERLAY", nil, 2)
-                b.icons[shown] = a
+    local c = RAID_CLASS_COLORS[d.class] or { r = 0.6, g = 0.6, b = 0.6 }
+    b.cysGone, b.cysPaintKey = d.gone or false, nil
+    GL.Paint(b, c.r, c.g, c.b, d.gone)
+    b.name:SetText(d.name)
+    GL.SetRole(b, d.role or "DAMAGER")
+    b.health:SetMinMaxValues(0, 1); b.health:SetValue(d.gone and 0 or d.pct)
+    if b.cysForeverHeal then b.cysForeverHeal:Hide(); b.cysForeverStrip:Hide() end
+    local low = not d.gone and d.pct < GL.lowAt
+    local e = d.gone and GL.GONE or low and GL.LOW or GL.EMPTY
+    b.emptyBg:SetVertexColor(e[1], e[2], e[3], 1)
+    p.heal:SetShown(d.heal and not d.gone and true or false)
+    p.heal:SetWidth(max(1, (d.heal or 0) * b.health:GetWidth()))
+    b.status:SetText(d.gone or "")
+    b.missBox:SetAlpha(1)
+    local lost = floor((1 - d.pct) * (d.hp or 4200))
+    local mode = party and "deficit" or db.healthText
+    local m = low and GL.MISSING_LOW or GL.MISSING
+    b.missText:SetTextColor(m[1], m[2], m[3])
+    b.missText:SetText((d.gone or mode == "none") and "" or mode == "percent" and floor(d.pct * 100) .. "%"
+        or lost > 0 and "-" .. (lost >= 1000 and format("%.1fK", lost / 1000) or lost) or "")
+    if b.pctText then b.pctText:SetText(d.gone and "" or floor(d.pct * 100 + 0.5) .. "%") end
+    ShowAll(b.targetRim, d.target or false); ShowAll(b.targetRing, d.target or false)
+    GL.ShowAggro(b, d.aggro and db.showAggro)
+    b.res:SetShown(d.res or false)
+    -- what you could dispel; the preview shows every type, so a class without a cure sees the look too
+    local col = d.dispel and CysUICompat.DISPEL_COLORS[d.dispel]
+    p.frame:SetShown(col and want.outline and true or false)
+    if col then
+        for i = 1, 4 do p.ring[i]:SetColorTexture(col[1], col[2], col[3], 1) end
+        for _, w in ipairs(p.wash) do w[1]:SetColorTexture(col[1], col[2], col[3], w[2]) end
+    end
+    local icon = (col and want.icon and d.dispel) or (d.big and db.showBig and "big") or nil
+    p.icon:SetShown(icon and true or false)
+    if icon then
+        p.icon.icon:SetTexture(FAKE_ICON[icon])
+        W.SetBorder(p.icon.edges, col or { 0.91, 0.93, 0.95 })
+        p.icon.time:SetText(party and "9" or "")
+    end
+    local hot = b.cysOpt.hot
+    for i = 1, 2 do
+        local h = p.hots[i]
+        if not h then
+            h = FakeIcon(b, hot, L + 7)
+            if party then h:SetPoint("BOTTOMRIGHT", b.health, "BOTTOMRIGHT", -4 - (i - 1) * (hot + 1), 2)
+            else h:SetPoint("TOPRIGHT", b.health, "TOPRIGHT", -2 - (i - 1) * (hot + 1), -2) end
+            h.icon:SetTexture(FAKE_HOTS[i])
+            p.hots[i] = h
+        end
+        h:SetShown(db.showHots and not d.gone and i <= (d.hots or 0) and true or false)
+    end
+    if party then
+        for i = 1, 2 do
+            local s = p.side[i]
+            if not s then
+                s = FakeIcon(b, 25, L + 7)
+                s:SetPoint("TOPLEFT", b, "TOPRIGHT", 4 + (i - 1) * 28, 0)
+                s.icon:SetTexture(FAKE_ICON.bleed)
+                W.SetBorder(s.edges, { 0.8, 0.2, 0.2 })
+                s.time:SetText(i == 1 and "4" or "12")
+                p.side[i] = s
             end
-            local size = max(10, min(16, floor(b:GetHeight() * 0.42)))
-            a:SetSize(size, size)
-            a:ClearAllPoints()
-            a:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2 - (shown - 1) * (size + 1), 2)
-            a:SetTexture(icon)
-            a:SetTexCoord(0.1, 0.9, 0.1, 0.9)
-            a:Show()
+            s:SetShown((want.side or 0) > 0 and i <= (d.side or 0))
         end
     end
-    for i = shown + 1, #b.icons do b.icons[i]:Hide() end
-    UpdateBorder(b)
+    b:SetAlpha(d.gone == "Offline" and 0.5 or d.far and 0.4 or 1)
+end
+function GL.FakeOff(b)
+    local p = b.cysFake
+    if not p then return end
+    p.frame:Hide(); p.heal:Hide(); p.icon:Hide()
+    for _, l in ipairs({ p.hots, p.side }) do for _, f in ipairs(l) do f:Hide() end end
+    b.cysPaintKey, b.cysGone = nil, nil
+    b.status:SetText("")
+    GL.ShowAggro(b, false)
+    ShowAll(b.targetRim, false); ShowAll(b.targetRing, false)
+    b.res:Hide()
+    b:SetAlpha(1)
+end
+
+--------------------------------------------------------------------------------
+-- Updating one raid button
+--------------------------------------------------------------------------------
+local function RebuildDispels() CysUICompat.RebuildDispels() end
+RF.RebuildDispels = RebuildDispels
+
+local function UpdateHealth(b)
+    GL.Health(b, b.unit, DB().healthText)
+end
+
+local function PowerOn() return MODES[RF.mode or "10"].power and DB().powerBar end
+local function UpdatePower(b)
+    local unit = b.unit
+    if not unit or not UnitExists(unit) then return end
+    -- mana users only: it is what a healer looks for; everyone else keeps the full height for health
+    local on = PowerOn() and not b.cysGone and CysUICompat.Plain(UnitPowerType(unit)) == 0
+    if b.cysPowerOn ~= on then
+        b.cysPowerOn = on
+        b.power:SetHeight(on and 4 or 0.001)
+        b.power:SetShown(on)
+    end
+    if not on then return end
+    pcall(b.power.SetMinMaxValues, b.power, 0, UnitPowerMax(unit))
+    pcall(b.power.SetValue, b.power, UnitPower(unit))
+end
+
+local function UpdateTarget(b) GL.Target(b, b.unit) end
+local function UpdateAggro(b) GL.Aggro(b, b.unit) end
+local function UpdateRes(b) GL.Res(b, b.unit) end
+
+local function Wanted(db)
+    return { outline = db.dispelBorder, icon = db.debuffIcons, onlyMine = db.dispelOnly }
+end
+local function UpdateAuras(b)
+    if b.unit and UnitExists(b.unit) then GL.Auras(b, b.unit, Wanted(DB())) end
 end
 
 -- Roles. Order: your own /cysraid role setting, then a role the game assigned (role check), then Main Tank from the
 -- raid tab, then a guess by class (priests heal, everyone else damage).
-local ROLE_COORDS = {
-    TANK    = { 0, 19 / 64, 22 / 64, 41 / 64 },
-    HEALER  = { 20 / 64, 39 / 64, 1 / 64, 20 / 64 },
-    DAMAGER = { 20 / 64, 39 / 64, 22 / 64, 41 / 64 },
-}
 local function GetRole(unit)
-    local name = UnitName(unit)
+    local name = CysUICompat.Plain((UnitName(unit)))
     local manual = name and DB().roles[name]
     if manual then return manual end
     if UnitGroupRolesAssigned then
-        local r = UnitGroupRolesAssigned(unit)
+        local r = CysUICompat.Plain((UnitGroupRolesAssigned(unit)))
         if r and r ~= "NONE" then return r end
     end
-    if GetPartyAssignment and GetPartyAssignment("MAINTANK", unit) then return "TANK" end
+    if GetPartyAssignment and CysUICompat.Flag(GetPartyAssignment("MAINTANK", unit)) then return "TANK" end
     local _, class = UnitClass(unit)
-    if class == "PRIEST" then return "HEALER" end
+    if CysUICompat.Plain(class) == "PRIEST" then return "HEALER" end
     return "DAMAGER"
 end
-
--- Where the name, health text, role and raid icons sit. 10-man: one line (role, name, health text on the right).
--- 20 and 40 (narrow buttons): the name gets the whole top line, so it is never cut short; the role icon and the
--- health text share the bottom-left (debuff icons keep the bottom-right).
-local function PlaceText(b)
-    local show = b.role:IsShown()
-    b.name:ClearAllPoints()
-    b.healthText:ClearAllPoints()
-    b.role:ClearAllPoints()
-    b.raidIcon:ClearAllPoints()
-    if b.cysCompact then
-        b.role:SetSize(10, 10)
-        b.role:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", 2, 2)
-        b.name:SetPoint("TOPLEFT", b.health, "TOPLEFT", 3, -2)
-        b.name:SetPoint("TOPRIGHT", b.health, "TOPRIGHT", -3, -2)
-        if show then b.healthText:SetPoint("BOTTOMLEFT", b.role, "BOTTOMRIGHT", 2, 0)
-        else b.healthText:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", 3, 2) end
-        b.raidIcon:SetSize(10, 10)
-        b.raidIcon:SetPoint("CENTER", b, "TOP", 0, 2)
-    else
-        b.role:SetSize(12, 12)
-        b.role:SetPoint("LEFT", b.health, "LEFT", 2, 0)
-        b.healthText:SetPoint("RIGHT", b.health, "RIGHT", -3, 0)
-        if show then b.name:SetPoint("LEFT", b.role, "RIGHT", 1, 0) else b.name:SetPoint("LEFT", b.health, "LEFT", 3, 0) end
-        b.name:SetPoint("RIGHT", b.healthText, "LEFT", -2, 0)
-        b.raidIcon:SetSize(12, 12)
-        b.raidIcon:SetPoint("CENTER", b, "TOP", 0, -1)
-    end
-end
-
-local function SetRole(b, role)
-    local mode = DB().roleIcons
-    local show = role and mode ~= "off" and (mode == "all" or role == "TANK" or role == "HEALER")
-    if show then
-        b.role:SetTexCoord(unpack(ROLE_COORDS[role]))
-        b.role:Show()
-    else
-        b.role:Hide()
-    end
-    PlaceText(b)
-end
-
 local function UpdateRole(b)
-    local unit = b.unit
-    if not unit or not UnitExists(unit) then return end
-    SetRole(b, GetRole(unit))
+    if not b.unit or not UnitExists(b.unit) then return end
+    GL.SetRole(b, GetRole(b.unit))
+    GL.Aggro(b, b.unit)
 end
 
 local function UpdateMarks(b)
@@ -331,23 +651,23 @@ end
 local function UpdateName(b)
     local unit = b.unit
     if not unit or not UnitExists(unit) then return end
-    b.name:SetText(UnitName(unit) or "")
+    local name = UnitName(unit)
+    b.name:SetText(name) -- straight in: the game may lock it
+    GL.FitName(b)
 end
 
 local function Refresh(b)
     local unit = b.unit
     if not unit or not UnitExists(unit) then return end
-    local db = DB()
-    local r, g, bl = UnitColor(unit)
-    if not db.classColors then r, g, bl = T.accent[1], T.accent[2], T.accent[3] end
-    if db.darkFill then r, g, bl = r * DARK, g * DARK, bl * DARK end
-    b.health:SetStatusBarColor(r, g, bl)
+    GL.Color(b, unit)
     UpdateName(b)
     UpdateHealth(b)
     UpdatePower(b)
     UpdateAuras(b)
+    UpdateTarget(b)
     UpdateMarks(b)
     UpdateRole(b)
+    UpdateRes(b)
 end
 Refresh = Guard("Raid frames", Refresh) -- WoW Forever: a locked value skips one update instead of erroring
 
@@ -379,25 +699,20 @@ local function RegisterWithClique(f)
     if Clique and Clique.RegisterFrame then pcall(function() Clique:RegisterFrame(f) end) end
 end
 
+local function ModeOpt()
+    local m = MODES[RF.mode or "10"] or MODES["10"]
+    return m
+end
 local function LayoutButton(b)
-    local mode = MODES[RF.mode or "10"] or MODES["10"]
-    local db = DB()
-    local usePower = mode.power and db.powerBar
-    b.power:SetShown(usePower and true or false)
+    b.cysPowerOn = nil
     b.health:ClearAllPoints()
     b.health:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
     b.health:SetPoint("TOPRIGHT", b, "TOPRIGHT", -1, -1)
-    if usePower then
-        b.health:SetPoint("BOTTOMLEFT", b.power, "TOPLEFT", 0, 1)
-        b.health:SetPoint("BOTTOMRIGHT", b.power, "TOPRIGHT", 0, 1)
-    else
-        b.health:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 1, -1 + 2)
-        b.health:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, -1 + 2)
-    end
-    b.name:SetFont(CysUICompat.Font(), CysUICompat.FontSize(mode.font), "OUTLINE")
-    b.healthText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(mode.font - 1), "OUTLINE")
-    b.cysCompact = not mode.power -- 20 and 40: name on its own line
-    if b.role then PlaceText(b) end
+    b.health:SetPoint("BOTTOMLEFT", b.power, "TOPLEFT", 0, 0)
+    b.health:SetPoint("BOTTOMRIGHT", b.power, "TOPRIGHT", 0, 0)
+    b.power:SetHeight(0.001)
+    b.power:Hide()
+    GL.Layout(b, ModeOpt())
 end
 
 local function BuildButton(b, preview)
@@ -407,55 +722,38 @@ local function BuildButton(b, preview)
         b:RegisterForClicks("AnyUp", "AnyDown")
     end
 
-    W.Texture(b, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.9 }):SetAllPoints()
-    b.edges = W.Border(b, 1, T.border, "BORDER")
-    b.hl = W.Border(b, 1, { 1, 1, 1 }, "OVERLAY", 3) -- state border: debuff type / target
-    for i = 1, 4 do b.hl[i]:Hide() end
+    W.Texture(b, "BACKGROUND", { 0.043, 0.051, 0.063, 1 }):SetAllPoints()
 
     b.power = CreateFrame("StatusBar", nil, b)
     b.power:SetStatusBarTexture(FLAT)
+    b.power:SetStatusBarColor(GL.MANA[1], GL.MANA[2], GL.MANA[3])
     b.power:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 1, 1)
     b.power:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
-    b.power:SetHeight(3)
-    W.Texture(b.power, "BACKGROUND", T.field):SetAllPoints()
+    b.power:SetHeight(0.001)
+    b.power:Hide()
+    W.Texture(b.power, "BACKGROUND", { 0.055, 0.082, 0.125 }):SetAllPoints()
 
     b.health = CreateFrame("StatusBar", nil, b)
     b.health:SetStatusBarTexture(FLAT)
-    W.Texture(b.health, "BACKGROUND", T.field):SetAllPoints()
-
-    b.healBar = CreateFrame("StatusBar", nil, b.health)
-    b.healBar:SetAllPoints(b.health)
-    b.healBar:SetStatusBarTexture(FLAT)
-    b.healBar:SetStatusBarColor(0.0, 0.9, 0.5, 0.35)
-    b.healBar:SetFrameLevel(b.health:GetFrameLevel() + 1)
-    b.healBar:Hide()
+    local hl = b.health:CreateTexture(nil, "ARTWORK", nil, 3) -- a faint light edge along the top
+    hl:SetColorTexture(1, 1, 1, 0.14)
+    hl:SetPoint("TOPLEFT"); hl:SetPoint("TOPRIGHT"); hl:SetHeight(1)
 
     local overlay = CreateFrame("Frame", nil, b)
     overlay:SetAllPoints(b)
     overlay:SetFrameLevel(b:GetFrameLevel() + 5)
-    b.healthText = overlay:CreateFontString(nil, "OVERLAY")
-    b.healthText:SetPoint("RIGHT", b.health, "RIGHT", -3, 0)
-    b.name = overlay:CreateFontString(nil, "OVERLAY")
-    b.name:SetJustifyH("LEFT")
-    b.name:SetWordWrap(false)
-    b.name:SetTextColor(1, 1, 1)
-    b.name:SetPoint("LEFT", b.health, "LEFT", 3, 0)
-    b.name:SetPoint("RIGHT", b.healthText, "LEFT", -2, 0)
-    b.role = overlay:CreateTexture(nil, "OVERLAY")
-    b.role:SetTexture("Interface\\LFGFrame\\UI-LFG-ICON-PORTRAITROLES")
-    b.role:SetSize(12, 12)
-    b.role:SetPoint("LEFT", b.health, "LEFT", 2, 0)
-    b.role:Hide()
-    b.raidIcon = overlay:CreateTexture(nil, "OVERLAY")
+    b.overlay = overlay
+    GL.Dress(b, "raid")
+
+    b.raidIcon = overlay:CreateTexture(nil, "OVERLAY", nil, 3)
     b.raidIcon:SetSize(12, 12)
-    b.raidIcon:SetPoint("CENTER", b, "TOP", 0, -1)
+    b.raidIcon:SetPoint("CENTER", b, "TOP", 0, 0)
     b.raidIcon:Hide()
-    b.leader = overlay:CreateTexture(nil, "OVERLAY")
+    b.leader = overlay:CreateTexture(nil, "OVERLAY", nil, 3)
     b.leader:SetTexture("Interface\\GroupFrame\\UI-Group-LeaderIcon")
     b.leader:SetSize(10, 10)
-    b.leader:SetPoint("TOPLEFT", b, "TOPLEFT", 1, 3)
+    b.leader:SetPoint("BOTTOMLEFT", b, "TOPLEFT", 2, -4)
     b.leader:Hide()
-    b.icons = {}
 
     if not preview then
         b:SetScript("OnEnter", function(self)
@@ -468,10 +766,7 @@ local function BuildButton(b, preview)
     end
 
     LayoutButton(b)
-    if not preview then
-        RegisterWithClique(b)
-        buttons[#buttons + 1] = b
-    end
+    if not preview then RegisterWithClique(b) end
 end
 
 function CysUI_RaidButton_OnLoad(b) BuildButton(b, false) end
@@ -480,86 +775,72 @@ function CysUI_RaidButton_OnLoad(b) BuildButton(b, false) end
 -- Preview: 40 made-up raiders drawn with the same look, so every layout can be seen while solo
 --------------------------------------------------------------------------------
 local previewFrames = {}
-local FAKE_CLASSES = { "WARRIOR", "PRIEST", "DRUID", "MAGE", "ROGUE", "HUNTER", "WARLOCK", "PALADIN", "SHAMAN" }
-local FAKE_NAMES = { "Tankzilla", "Healbot", "Moonfury", "Frostbolt", "Backstab", "Eaglehawk", "Shadowbane", "Lightbringer", "Earthmender" }
+local FAKE = {
+    { name = "Bulwark", class = "WARRIOR", pct = 0.72, heal = 0.14, role = "TANK", hots = 2, big = true },
+    { name = "Cyserin", class = "WARRIOR", pct = 0.91, role = "TANK", hots = 1 }, { name = "Grimtusk", class = "WARRIOR", pct = 1 },
+    { name = "Tarrok", class = "SHAMAN", pct = 0.64, hots = 1 }, { name = "Dawnhoof", class = "DRUID", pct = 1, role = "HEALER", target = true, mana = 0.64 },
+    { name = "Moonveil", class = "PRIEST", pct = 0.74, role = "HEALER", mana = 0.4 }, { name = "Sylwen", class = "ROGUE", pct = 0.75 },
+    { name = "Emberlyn", class = "MAGE", pct = 0.87, dispel = "Curse", aggro = true, mana = 0.5 },
+    { name = "Wraithe", class = "WARLOCK", pct = 0.28, heal = 0.25, mana = 0.8 }, { name = "Kazrik", class = "HUNTER", pct = 0.78, far = true, mana = 0.7 },
+    { name = "Thornpaw", class = "DRUID", pct = 0.77 }, { name = "Velessa", class = "PRIEST", pct = 0.58, role = "HEALER", mana = 0.6 },
+    { name = "Brakmar", class = "WARRIOR", pct = 0.83, role = "TANK" }, { name = "Ironjaw", class = "WARRIOR", pct = 1 },
+    { name = "Saphira", class = "MAGE", pct = 0.7, dispel = "Magic", mana = 0.9 }, { name = "Duskmane", class = "DRUID", pct = 1 },
+    { name = "Orlanth", class = "ROGUE", pct = 0, gone = "Dead" }, { name = "Fizzwick", class = "MAGE", pct = 0.83, mana = 0.3 },
+    { name = "Zulrah", class = "SHAMAN", pct = 0.65, role = "HEALER", mana = 0.5 }, { name = "Hexara", class = "WARLOCK", pct = 0.56, heal = 0.2, mana = 0.6 },
+    { name = "Stormtotem", class = "SHAMAN", pct = 0.77 }, { name = "Quillin", class = "PRIEST", pct = 1, role = "HEALER" },
+    { name = "Marrow", class = "WARLOCK", pct = 0.91, dispel = "Poison" }, { name = "Ashbringa", class = "WARRIOR", pct = 1 },
+    { name = "Lunara", class = "DRUID", pct = 0, gone = "Offline" }, { name = "Gorefist", class = "WARRIOR", pct = 0.89 },
+    { name = "Pyrelle", class = "MAGE", pct = 0.57 }, { name = "Nightsong", class = "PRIEST", pct = 1, role = "HEALER" },
+    { name = "Rokhan", class = "HUNTER", pct = 1, far = true }, { name = "Vexia", class = "WARLOCK", pct = 1 },
+    { name = "Skarn", class = "ROGUE", pct = 0.55 }, { name = "Willowmere", class = "DRUID", pct = 0.31, heal = 0.11 },
+    { name = "Dreadhoof", class = "SHAMAN", pct = 1 }, { name = "Cindra", class = "MAGE", pct = 0.5, dispel = "Disease" },
+    { name = "Mogash", class = "WARRIOR", pct = 1 }, { name = "Faelan", class = "HUNTER", pct = 0.52 },
+    { name = "Runestone", class = "SHAMAN", pct = 1, role = "HEALER" }, { name = "Shadowlyn", class = "PRIEST", pct = 0.68, role = "HEALER" },
+    { name = "Baldric", class = "PALADIN", pct = 0, gone = "Dead", res = true }, { name = "Torvald", class = "WARRIOR", pct = 0.86 },
+}
 
 local function FillPreview(b, i)
-    local class = FAKE_CLASSES[(i - 1) % #FAKE_CLASSES + 1]
-    local c = RAID_CLASS_COLORS[class] or { r = 0.6, g = 0.6, b = 0.6 }
-    local db = DB()
-    local mode = MODES[RF.mode or "10"]
-    local dead, off = i == 7, i == 12
-    local pct = (i * 37) % 100 / 100
-    if pct < 0.35 then pct = 1 - pct end
-    if i % 4 == 1 then pct = 1 end
-    b.health:SetMinMaxValues(0, 100)
-    b.health:SetValue(dead and 0 or pct * 100)
-    local r, g, bl = c.r, c.g, c.b
-    if dead then r, g, bl = 0.45, 0.45, 0.45 elseif off then r, g, bl = 0.3, 0.3, 0.3 end
-    if not db.classColors then r, g, bl = T.accent[1], T.accent[2], T.accent[3] end
-    if db.darkFill then r, g, bl = r * DARK, g * DARK, bl * DARK end
-    b.health:SetStatusBarColor(r, g, bl)
-    b.name:SetText(FAKE_NAMES[(i - 1) % #FAKE_NAMES + 1] .. (i > #FAKE_NAMES and tostring(floor(i / #FAKE_NAMES) + 1) or ""))
-    local text = ""
-    if dead then text = "|cFFAAAAAADead|r"
-    elseif off then text = "|cFFAAAAAAOff|r"
-    elseif db.healthText == "deficit" and pct < 1 then text = "|cFFFF6060-" .. Short(floor((1 - pct) * 4200)) .. "|r"
-    elseif db.healthText == "percent" then text = floor(pct * 100) .. "%" end
-    b.healthText:SetText(text)
-    b.healBar:SetMinMaxValues(0, 100)
-    if pct < 0.8 and i % 3 == 0 then b.healBar:SetValue(min(100, pct * 100 + 15)); b.healBar:Show() else b.healBar:Hide() end
-    if b.power:IsShown() then
-        b.power:SetMinMaxValues(0, 100)
-        b.power:SetValue(40 + (i * 13) % 60)
-        b.power:SetStatusBarColor(0.2, 0.4, 1)
-    end
-    local dt = (i % 6 == 2 and "Magic") or (i % 9 == 4 and "Curse") or (i % 11 == 5 and "Poison") or nil
-    if dt and not CanDispel(dt) then dt = nil end
-    for k = 1, 4 do b.hl[k]:Hide() end
-    if dt and db.dispelBorder then
-        local tr, tg, tb = TypeColor(dt)
-        if tr then W.SetBorder(b.hl, { tr, tg, tb }); for k = 1, 4 do b.hl[k]:Show() end end
-    end
-    for _, a in ipairs(b.icons) do a:Hide() end
-    if dt and db.debuffIcons and mode.icons > 0 then
-        local a = b.icons[1] or b:CreateTexture(nil, "OVERLAY", nil, 2)
-        b.icons[1] = a
-        local size = max(10, min(16, floor(b:GetHeight() * 0.42)))
-        a:SetSize(size, size)
-        a:ClearAllPoints()
-        a:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 2)
-        a:SetTexture("Interface\\Icons\\Spell_Shadow_CurseOfTounges")
-        a:SetTexCoord(0.1, 0.9, 0.1, 0.9)
-        a:Show()
-    end
-    b:SetAlpha(i == 15 and 0.4 or (off and 0.5 or 1))
+    local d = FAKE[i]
+    GL.Fake(b, d, Wanted(DB()))
+    local on = PowerOn() and d.mana and not d.gone and true or false
+    b.power:SetHeight(on and 4 or 0.001)
+    b.power:SetShown(on)
+    b.power:SetMinMaxValues(0, 1)
+    b.power:SetValue(d.mana or 0)
     b.leader:SetShown(i == 1)
-    local role = (class == "WARRIOR" and i <= 10 and "TANK") or (class == "SHAMAN" and i % 2 == 0 and "TANK") or (class == "PRIEST" and "HEALER")
-        or (class == "DRUID" and i % 2 == 1 and "HEALER") or (class == "PALADIN" and "HEALER") or "DAMAGER"
-    SetRole(b, role)
     b.raidIcon:Hide()
+end
+
+-- where group g (and its member i) sits: rows = each group a row of five, columns = each group a column of five
+local function Place(m, w, h, g, i)
+    local gap = m.gap
+    if DB().groups ~= "columns" then return (i - 1) * (w + gap), -((g - 1) * (h + gap)) end
+    local cols = m.cols or m.groups
+    local blockH = 5 * (h + gap) + gap
+    return ((g - 1) % cols) * (w + gap), -(floor((g - 1) / cols) * blockH + (i - 1) * (h + gap))
+end
+local function Size(m)
+    local db = DB()
+    return max(60, m.w + (db.wAdj or 0)), max(26, m.h + (db.hAdj or 0))
 end
 
 function RF:LayoutPreview()
     if not self.previewing or not anchor then return end
     local m = MODES[self.mode or "10"]
-    local db = DB()
-    local w, h = max(40, m.w + (db.wAdj or 0)), max(16, m.h + (db.hAdj or 0))
-    local colW = w + m.gap * 2
-    local cols = m.cols or m.groups
-    local blockH = 5 * (h + m.gap) + m.gap * 2
+    local w, h = Size(m)
     for i = 1, 40 do
-        local g, row = floor((i - 1) / 5) + 1, (i - 1) % 5
+        local g, n = floor((i - 1) / 5) + 1, (i - 1) % 5 + 1
         local b = previewFrames[i]
         if not b then
             b = CreateFrame("Button", nil, anchor)
+            b:SetSize(w, h)
             BuildButton(b, true)
             previewFrames[i] = b
         end
         if g <= m.groups then
             b:SetSize(w, h)
             b:ClearAllPoints()
-            b:SetPoint("TOPLEFT", anchor, "TOPLEFT", ((g - 1) % cols) * colW, -(floor((g - 1) / cols) * blockH + row * (h + m.gap)))
+            b:SetPoint("TOPLEFT", anchor, "TOPLEFT", Place(m, w, h, g, n))
             LayoutButton(b)
             FillPreview(b, i)
             b:Show()
@@ -612,29 +893,41 @@ function RF:ApplyMode()
     local db = DB()
     local m = MODES[key]
     self.mode = key
-    local w, h = max(40, m.w + (db.wAdj or 0)), max(16, m.h + (db.hAdj or 0))
+    local w, h = Size(m)
     local gap = m.gap
-    local colW = w + gap * 2
-    local cols = m.cols or m.groups
-    local rowsOfGroups = math.ceil(m.groups / cols)
-    local blockH = 5 * (h + gap) + gap * 2
-    anchor:SetSize(cols * colW - gap * 2, rowsOfGroups * blockH - gap * 2 - gap)
+    local rows = db.groups ~= "columns"
+    if rows then
+        anchor:SetSize(5 * (w + gap) - gap, m.groups * (h + gap) - gap)
+    else
+        local cols = m.cols or m.groups
+        local blocks = math.ceil(m.groups / cols)
+        anchor:SetSize(cols * (w + gap) - gap, blocks * (5 * (h + gap) + gap) - 2 * gap)
+    end
     for g = 1, 8 do
         local hd = self.headers[g]
         if hd then
             local on = g <= m.groups
-            hd:SetAttribute("showRaid", on)
-            hd:SetAttribute("yOffset", -gap)
-            hd:ClearAllPoints()
-            hd:SetPoint("TOPLEFT", anchor, "TOPLEFT", ((g - 1) % cols) * colW, -floor((g - 1) / cols) * blockH)
-            for i = 1, 5 do
-                local child = hd:GetAttribute("child" .. i)
-                if child then
-                    child:SetSize(w, h)
-                    LayoutButton(child)
-                    if child.unit then Refresh(child) end
+            local function Kids(fn)
+                for i = 1, 5 do
+                    local child = hd:GetAttribute("child" .. i)
+                    if child then fn(child) end
                 end
             end
+            Kids(function(child) child:SetSize(w, h) end) -- before the header places them
+            hd:SetAttribute("showRaid", on)
+            hd:SetAttribute("point", rows and "LEFT" or "TOP")
+            hd:SetAttribute("columnAnchorPoint", rows and "TOP" or "LEFT")
+            hd:SetAttribute("xOffset", rows and gap or 0)
+            hd:SetAttribute("yOffset", rows and 0 or -gap)
+            hd:ClearAllPoints()
+            hd:SetPoint("TOPLEFT", anchor, "TOPLEFT", Place(m, w, h, g, 1))
+            -- the header only adds points, so switching between rows and columns needs a clean start
+            Kids(function(child) child:ClearAllPoints() end)
+            hd:SetAttribute("startingIndex", 1)
+            Kids(function(child)
+                LayoutButton(child)
+                if child.unit then Refresh(child) end
+            end)
         end
     end
     if CUI.ApplyLayout then pcall(CUI.ApplyLayout, CUI, "raid") end
@@ -670,12 +963,12 @@ local function Build()
         hd:SetAttribute("showSolo", false)
         hd:SetAttribute("groupFilter", tostring(g))
         hd:SetAttribute("sortMethod", "INDEX")
-        hd:SetAttribute("point", "TOP")
-        hd:SetAttribute("xOffset", 0)
-        hd:SetAttribute("yOffset", -3)
+        hd:SetAttribute("point", "LEFT")
+        hd:SetAttribute("xOffset", 3)
+        hd:SetAttribute("yOffset", 0)
         hd:SetAttribute("unitsPerColumn", 5)
         hd:SetAttribute("maxColumns", 1)
-        hd:SetAttribute("columnAnchorPoint", "LEFT")
+        hd:SetAttribute("columnAnchorPoint", "TOP")
         RF.headers[g] = hd
     end
     RF.mode = ChosenMode()
@@ -705,10 +998,11 @@ end
 -- Events
 --------------------------------------------------------------------------------
 local ev = CreateFrame("Frame")
-local EVENTS = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_AURA", "UNIT_NAME_UPDATE", "UNIT_CONNECTION", "UNIT_HEAL_PREDICTION",
+local EVENTS = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_NAME_UPDATE", "UNIT_CONNECTION", "UNIT_HEAL_PREDICTION",
                  "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER", "UNIT_MANA", "UNIT_RAGE", "UNIT_ENERGY",
                  "GROUP_ROSTER_UPDATE", "PLAYER_TARGET_CHANGED", "RAID_TARGET_UPDATE", "PLAYER_REGEN_ENABLED",
-                 "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "UNIT_PET", "PLAYER_LEVEL_UP", "PLAYER_ROLES_ASSIGNED", "PARTY_LEADER_CHANGED" }
+                 "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "UNIT_PET", "PLAYER_LEVEL_UP", "PLAYER_ROLES_ASSIGNED", "PARTY_LEADER_CHANGED",
+                 "UNIT_THREAT_SITUATION_UPDATE", "INCOMING_RESURRECT_CHANGED", "UNIT_FLAGS" }
 
 local POWER = { UNIT_POWER_UPDATE = true, UNIT_MAXPOWER = true, UNIT_DISPLAYPOWER = true, UNIT_MANA = true,
                 UNIT_RAGE = true, UNIT_ENERGY = true }
@@ -719,13 +1013,24 @@ local function EachActive(fn)
     end
 end
 
+function RF.RefreshAll()
+    EachActive(Refresh)
+    if RF.previewing then RF:LayoutPreview() end
+end
+
 local function OnEvent(_, event, unit)
     if event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" or event == "UNIT_HEAL_PREDICTION" then
         local b = byUnit[unit]
         if b then UpdateHealth(b) end
-    elseif event == "UNIT_AURA" then
+    elseif event == "UNIT_THREAT_SITUATION_UPDATE" then
         local b = byUnit[unit]
-        if b then UpdateAuras(b) end
+        if b then UpdateAggro(b) end
+    elseif event == "INCOMING_RESURRECT_CHANGED" then
+        local b = byUnit[unit]
+        if b then UpdateRes(b) end
+    elseif event == "UNIT_FLAGS" then -- died or released
+        local b = byUnit[unit]
+        if b then UpdateHealth(b); UpdateAggro(b) end
     elseif POWER[event] then
         local b = byUnit[unit]
         if b then UpdatePower(b) end
@@ -733,7 +1038,7 @@ local function OnEvent(_, event, unit)
         local b = byUnit[unit]
         if b then Refresh(b) end
     elseif event == "PLAYER_TARGET_CHANGED" then
-        EachActive(UpdateBorder)
+        EachActive(UpdateTarget)
     elseif event == "RAID_TARGET_UPDATE" or event == "PARTY_LEADER_CHANGED" then
         EachActive(UpdateMarks)
     elseif event == "PLAYER_ROLES_ASSIGNED" then
@@ -741,6 +1046,7 @@ local function OnEvent(_, event, unit)
     elseif event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_ENTERING_WORLD" then
         if DB().mode == "auto" then RF:ApplyMode() end
         EachActive(Refresh)
+        EachActive(GL.Resync) -- someone else may sit in the slot now
     elseif event == "SPELLS_CHANGED" or event == "PLAYER_LEVEL_UP" or (event == "UNIT_PET" and unit == "player") then
         RebuildDispels()
         EachActive(UpdateAuras)
@@ -824,7 +1130,7 @@ CUI:RegisterModule({
     key = "raidframes",
     name = "Raid Frames",
     addon = "CysUI",
-    desc = "Flat raid frames for 10, 20 and 40 player raids: class colors, missing health, incoming heals, debuff borders, range fade. Party frames are in Unit Frames.",
+    desc = "Raid frames for 10, 20 and 40 players: what you can dispel, missing health, incoming heals, your own heals, big cooldowns, aggro. Party frames are in Unit Frames.",
     onEnable = RF.Enable,
     open = function() CUI:OpenConfig("Raid Frames") end,
 })
@@ -835,76 +1141,53 @@ CUI:RegisterModule({
 CUI:RegisterPage("Raid Frames", function(page)
     local db = DB()
     local width = 480
-    W.Header(page, "Layout", width):SetPoint("TOPLEFT", 0, -4)
-
-    local modeButtons = {}
-    local function PaintMode()
-        for key, b in pairs(modeButtons) do b:SetPrimary(db.mode == key) end
+    local y = -4
+    local function All()
+        EachActive(Refresh)
+        if RF.previewing then RF:LayoutPreview() end
+        local UF = CUI.UnitFrames
+        if UF and UF.RefreshParty then UF.RefreshParty() end
     end
-    local function SetMode(key)
-        db.mode = key
-        PaintMode()
-        if InCombatLockdown() then CUI:Print("The layout changes when combat ends.") end
-        RF:ApplyMode()
+    local function Head(text) W.Header(page, text, width):SetPoint("TOPLEFT", 0, y); y = y - 32 end
+    local function Pick(label, opts, get, set)
+        local l = W.Text(page, 12, T.accent)
+        l:SetPoint("TOPLEFT", 4, y - 5)
+        l:SetText(label)
+        W.Dropdown(page, 230, opts, get, set):SetPoint("TOPLEFT", 170, y)
+        y = y - 30
     end
-    local x = 4
-    for _, def in ipairs({ { "auto", "Auto" }, { "10", "10-man" }, { "20", "20-man" }, { "40", "40-man" } }) do
-        local b = W.Button(page, 110, 24, def[2])
-        b:SetPoint("TOPLEFT", x, -34)
-        b:SetScript("OnClick", function() SetMode(def[1]) end)
-        modeButtons[def[1]] = b
-        x = x + 118
-    end
-    PaintMode()
-
-    local note = W.Text(page, 11, T.desc)
-    note:SetPoint("TOPLEFT", 4, -66)
-    note:SetWidth(width)
-    note:SetJustifyV("TOP")
-    note:SetSpacing(3)
-    note:SetText("Auto picks 10 / 20 / 40-man from the highest raid group in use: groups 1-2, 1-4 or all 8 side by side.")
-
-    W.Header(page, "Look", width):SetPoint("TOPLEFT", 0, -102)
-    local function All() EachActive(Refresh); if RF.previewing then RF:LayoutPreview() end end
-    local rows = {
-        { "Class colored health bars", "classColors" },
-        { "Darker fill (easier to read names and numbers)", "darkFill" },
-        { "Fade members who are out of range", "rangeFade" },
-        { "Show debuff icons (10 and 20-man)", "debuffIcons" },
-        { "Border colored by debuff type (Magic / Curse / Disease / Poison)", "dispelBorder" },
-        { "Only borders for debuffs I can dispel right now", "dispelOnly" },
-        { "Mana bar on 10-man frames", "powerBar" },
-    }
-    local y = -132
-    for _, row in ipairs(rows) do
-        local cb = W.Checkbox(page, row[1], function() return db[row[2]] end, function(on)
-            db[row[2]] = on
-            if row[2] == "powerBar" then RF:ApplyMode() end
+    local function Tick(label, key, after)
+        W.Checkbox(page, label, function() return db[key] end, function(on)
+            db[key] = on
+            if after then after() end
             All()
-        end)
-        cb:SetPoint("TOPLEFT", 4, y)
+        end):SetPoint("TOPLEFT", 4, y)
         y = y - 26
     end
 
-    local textBtn = W.Dropdown(page, 230, { { "deficit", "missing health" }, { "percent", "percent" }, { "none", "none" } },
-        function() return db.healthText end,
-        function(v) db.healthText = v; All() end, "Health text: ")
-    textBtn:SetPoint("TOPLEFT", 4, y - 4)
-    local roleBtn = W.Dropdown(page, 230, { { "all", "all" }, { "tankheal", "tank and healer only" }, { "off", "off" } },
-        function() return db.roleIcons or "all" end,
-        function(v) db.roleIcons = v; All(); EachActive(UpdateRole) end, "Role icons: ")
-    roleBtn:SetPoint("TOPLEFT", 242, y - 4)
-    y = y - 34
-
+    Head("Layout")
+    Pick("Raid size", { { "auto", "Auto" }, { "10", "10-man" }, { "20", "20-man" }, { "40", "40-man" } },
+        function() return db.mode end,
+        function(v)
+            db.mode = v
+            if InCombatLockdown() then CUI:Print("The layout changes when combat ends.") end
+            RF:ApplyMode()
+        end)
+    Pick("Groups", { { "rows", "each group is a row" }, { "columns", "each group is a column" } },
+        function() return db.groups end,
+        function(v)
+            db.groups = v
+            if InCombatLockdown() then CUI:Print("The layout changes when combat ends.") end
+            RF:ApplyMode()
+        end)
     local wstep = W.Stepper(page, "Width adjust", function() return db.wAdj end,
         function(v) db.wAdj = v; RF:ApplyMode() end, -30, 60, 2, " px")
     wstep:SetPoint("TOPLEFT", 4, y)
     local hstep = W.Stepper(page, "Height adjust", function() return db.hAdj end,
         function(v) db.hAdj = v; RF:ApplyMode() end, -10, 30, 2, " px")
     hstep:SetPoint("TOPLEFT", 4, y - 30)
-    y = y - 64
-
-    local test = W.Button(page, 240, 22, "Preview a full raid (on / off)")
+    y = y - 62
+    local test = W.Button(page, 230, 22, "Preview a full raid (on / off)")
     test:SetPoint("TOPLEFT", 4, y)
     test:SetScript("OnClick", function() RF:Test() end)
     local ptest = W.Button(page, 200, 22, "Preview a party (on / off)")
@@ -913,10 +1196,35 @@ CUI:RegisterPage("Raid Frames", function(page)
         local UF = CUI.UnitFrames
         if UF and UF.PartyTest then UF.PartyTest() else CUI:Print("Party frames are part of the Unit Frames module.") end
     end)
+    y = y - 38
 
-    local foot = W.Notes(page, 4, y - 38, width, "", {
+    Head("Raid and party frames")
+    Pick("Bars", { { "class", "class color" }, { "dark", "dark, names in class color" } },
+        function() return db.barStyle end, function(v) db.barStyle = v; All() end)
+    Pick("Role icons", { { "tankheal", "tank and healer" }, { "all", "everyone" }, { "off", "off" } },
+        function() return db.roleIcons end, function(v) db.roleIcons = v; All() end)
+    Tick("Your own heals on them, small in the corner", "showHots")
+    Tick("Big cooldowns (Shield Wall, Last Stand, Blessing of Protection)", "showBig")
+    Tick("Red strip on top: has aggro and is not a tank", "showAggro")
+    y = y - 8
+
+    Head("Raid frames")
+    Pick("Health number", { { "deficit", "missing health" }, { "percent", "percent" }, { "none", "none" } },
+        function() return db.healthText end, function(v) db.healthText = v; All() end)
+    Tick("Outline and color the frame when there is something to dispel", "dispelBorder")
+    Tick("Show the icon of that debuff", "debuffIcons")
+    Tick("Only debuffs I can remove right now", "dispelOnly")
+    Tick("Fade members who are out of range", "rangeFade")
+    Tick("Mana bar for mana users on 10-man frames", "powerBar", function() RF:ApplyMode() end)
+
+    W.Notes(page, 4, y - 12, width, "", {
+            "Auto picks 10, 20 or 40-man from the highest raid group in use.",
+            "Colors of the dispel outline: blue Magic, purple Curse, brown Disease, green Poison.",
+            "Only debuffs I can remove goes by the cures you have learned (warlocks: Felhunter out).",
+            "The space behind the health turns dark red below 35%.",
             "Layout changes wait until combat ends.",
             "Needs a /reload when switching the module on or off - Blizzard's raid frames come straight back when it is off.",
             "Click-casting addons like Clique work on these frames.",
         })
+    page.contentHeight = -y + 190
 end)

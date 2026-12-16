@@ -16,6 +16,14 @@ local T = W.T
 local SPOTLIGHT = {
     version = "0.58.59",
     items = {
+        { title = "Raid and party frames", page = "Raid Frames", module = "raidframes",
+          icon = "Interface\\Icons\\Spell_Holy_PrayerOfHealing02",
+          text = "See at a glance what you can dispel, who is hurt and by how much, who has aggro, who is nearly dead and who has a big cooldown up. Your own heals sit small in the corner. Class colored or dark bars.",
+          where = "Frames & Combat: Raid Frames. Try Preview a full raid."},
+        { title = "Inspect window with stats", page = "Skins", module = "skins",
+          icon = "Interface\\Icons\\INV_Misc_Spyglass_03",
+          text = "Inspect now matches your character sheet and has a stats side: their item level next to yours, talents, missing enchants, set pieces and the stats from their gear. The small arrow folds it away.",
+          where = "Skins: Inspect window."},
         { title = "Fight Report", page = "Damage Meter", module = "meter",
           icon = "Interface\\Icons\\INV_Misc_Book_09",
           text = "Everything about a fight in one window: every player, spells, targets, side by side compare, a timeline, deaths, and your boss tries saved with personal bests. Right-click a player in the meter after a fight, or type /cysmeter.",

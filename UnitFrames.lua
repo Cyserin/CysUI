@@ -332,6 +332,7 @@ end
 --------------------------------------------------------------------------------
 local function UpdateHealth(f)
     local unit = f.unit
+    if f.cysCell then return CUI.GroupLook.Health(f, unit) end -- party frames: same look as the raid frames
     if not UnitExists(unit) then return end
     local cur, mx = UnitHealth(unit), UnitHealthMax(unit)
     if Secret(cur) or Secret(mx) then
@@ -413,6 +414,10 @@ local function UpdatePower(f)
     local mx = UnitPowerMax(unit)
     local r, g, b = PowerColor(unit)
     r, g, b = r * 0.8, g * 0.8, b * 0.8 -- a touch calmer than health, so health stays the focus
+    if f.cysCell and CysUICompat.Plain(UnitPowerType(unit)) == 0 then
+        local m = CUI.GroupLook.MANA
+        r, g, b = m[1], m[2], m[3]
+    end
     UF.Paint(f.power, f.powerBg, r, g, b, UF.HealthStyle() == "gradient" and "gradient" or "bright")
     local pcur = UnitPower(unit)
     if Secret(mx) or Secret(pcur) then
@@ -586,108 +591,53 @@ local function ApplyColor(f)
 end
 
 --------------------------------------------------------------------------------
--- Party: what a healer needs to see. Up to 4 debuff icons beside each member and the frame's outline colored by
--- debuff type (magic, curse, disease, poison) - by default only for types you can remove right now.
--- WoW Forever: the game draws both itself (aura container), so they keep working in combat.
+-- Party frames: the same look as the raid frames (CUI.GroupLook in RaidFrames.lua), with room for a percent and for
+-- the debuffs you can't remove, which sit beside the frame.
 --------------------------------------------------------------------------------
-local PARTY_ICON, PARTY_MAX = 22, 4
-local DISPELLABLE = "HARMFUL|RAID_PLAYER_DISPELLABLE"
-
-local function UpdatePartyAuras(f)
+local PARTY_MAX = 4
+local function PartyWanted()
     local db = DB()
-    local unit = f.unit
-    if not (unit and UnitExists(unit)) then return end
-    local showIcons = db.partyDebuffs ~= false
-    local showOutline = db.partyDispel ~= false
-    local onlyMine = db.partyDispelOnly ~= false
-
-    do
-        if f.cysAuraBox == nil then
-            local box = CysUICompat.AuraContainer(f, unit, {
-                point = { "TOPLEFT", f, "TOPRIGHT", 4, 0 },
-                anchor = "TOPLEFT", size = PARTY_ICON, gap = 2, noClicks = true,
-                groups = { { key = "debuffs", filter = "HARMFUL", max = PARTY_MAX } },
-            })
-            f.cysAuraBox = box or false
-            if box then
-                f.cysDispel = CysUICompat.AuraDispelEdges(box, "dispel", DISPELLABLE, f, 3) or false
-                f.cysDispelFilter = DISPELLABLE
-            end
-        end
-        local box = f.cysAuraBox
-        if box then
-            local want = showIcons and PARTY_MAX or 0
-            if f.cysAuraCap ~= want then
-                f.cysAuraCap = want
-                CysUICompat.AuraContainerCap(box, "debuffs", want)
-            end
-            if f.cysDispel then
-                local filter = onlyMine and DISPELLABLE or "HARMFUL"
-                if f.cysDispelFilter ~= filter then
-                    f.cysDispelFilter = filter
-                    pcall(box.SetAuraSlotFilterString, box, "dispel", filter)
-                end
-                if f.cysDispelOn ~= showOutline then
-                    f.cysDispelOn = showOutline
-                    pcall(box.SetAuraSlotEnabled, box, "dispel", showOutline)
-                end
-            end
-            return
-        end
-    end
-
-    -- the game's containers are missing: read the debuffs ourselves
-    f.partyIcons = f.partyIcons or {}
-    if not f.dispelEdges then
-        f.dispelEdges = W.Border(f.overlay or f, 3, { 1, 1, 1 }, "OVERLAY", 4) -- above the health bar
-    end
-    local outlineType
-    local shown = 0
-    for i = 1, 40 do
-        local name, icon, count, debuffType, duration, expiration = GetAura(unit, i, "HARMFUL")
-        if not name then break end
-        if debuffType and not outlineType and (not onlyMine or CysUICompat.CanDispel(debuffType)) then
-            outlineType = debuffType
-        end
-        if showIcons and shown < PARTY_MAX then
-            shown = shown + 1
-            local a = f.partyIcons[shown]
-            if not a then a = MakeAura(f); f.partyIcons[shown] = a end
-            a:SetSize(PARTY_ICON, PARTY_ICON)
-            a.unit, a.index, a.filter, a.auraInstanceID = unit, i, "HARMFUL", nil
-            a.icon:SetTexture(icon)
-            a.count:SetText((count and count > 1) and count or "")
-            if duration and duration > 0 and expiration then
-                a.cd:SetCooldown(expiration - duration, duration)
-                a.cd:Show()
-            else
-                a.cd:Hide()
-            end
-            local r, g, b = CysUICompat.DebuffColor(debuffType)
-            W.SetBorder(a.edges, r and { r, g, b } or { 0.8, 0.2, 0.2 })
-            a:ClearAllPoints()
-            a:SetPoint("TOPLEFT", f, "TOPRIGHT", 4 + (shown - 1) * (PARTY_ICON + 2), 0)
-            a:Show()
-        end
-    end
-    for i = shown + 1, #f.partyIcons do f.partyIcons[i]:Hide() end
-    local r, g, b
-    if showOutline and outlineType then r, g, b = CysUICompat.DebuffColor(outlineType) end
-    if r then
-        W.SetBorder(f.dispelEdges, { r, g, b })
-        for i = 1, 4 do f.dispelEdges[i]:Show() end
-    else
-        for i = 1, 4 do f.dispelEdges[i]:Hide() end
-    end
+    return { outline = db.partyDispel ~= false, icon = db.partyDispel ~= false, onlyMine = db.partyDispelOnly ~= false,
+             side = db.partyDebuffs ~= false and PARTY_MAX or 0 }
+end
+local function UpdateCell(f)
+    local GL, unit = CUI.GroupLook, f.unit
+    Step("party color", function() GL.Color(f, unit) end)
+    Step("party name", function() f.name:SetText((UnitName(unit))); GL.FitName(f) end)
+    Step("party health", UpdateHealth, f)
+    Step("party power", UpdatePower, f)
+    Step("party target", function() GL.Target(f, unit) end)
+    Step("party aggro", function() GL.Aggro(f, unit) end)
+    Step("party res", function() GL.Res(f, unit) end)
+    Step("party auras", function() GL.Auras(f, unit, PartyWanted()) end)
+end
+local PARTY_EVENT = {
+    UNIT_HEALTH = UpdateHealth, UNIT_MAXHEALTH = UpdateHealth, UNIT_HEAL_PREDICTION = UpdateHealth,
+    UNIT_POWER_UPDATE = UpdatePower, UNIT_MAXPOWER = UpdatePower, UNIT_DISPLAYPOWER = UpdatePower,
+    PLAYER_TARGET_CHANGED = function(f) CUI.GroupLook.Target(f, f.unit) end,
+    UNIT_THREAT_SITUATION_UPDATE = function(f) CUI.GroupLook.Aggro(f, f.unit) end,
+    INCOMING_RESURRECT_CHANGED = function(f) CUI.GroupLook.Res(f, f.unit) end,
+    UNIT_FLAGS = function(f) UpdateHealth(f); CUI.GroupLook.Aggro(f, f.unit) end,
+}
+local function PartyOnEvent(f, event)
+    if UF.partyPreview or not UnitExists(f.unit) then return end
+    local fn = PARTY_EVENT[event]
+    if fn then return Step("party " .. event, fn, f) end
+    if event == "GROUP_ROSTER_UPDATE" then CUI.GroupLook.Resync(f) end -- someone else may be in this spot now
+    UF:Update(f)
 end
 
 function UF:Update(f)
     local unit = f.unit
     if not UnitExists(unit) then return end
-    Step("color", ApplyColor, f)
-    Step("name", UpdateName, f)
-    Step("health", UpdateHealth, f)
-    Step("power", UpdatePower, f)
+    if f.cysCell then
+        UpdateCell(f)
+    else
+        Step("color", ApplyColor, f)
+        Step("name", UpdateName, f)
+        Step("health", UpdateHealth, f)
+        Step("power", UpdatePower, f)
+    end
     if f.raidIcon then
         local index = GetRaidTargetIndex and GetRaidTargetIndex(unit)
         if index and SetRaidTargetIconTexture then
@@ -699,7 +649,6 @@ function UF:Update(f)
         end
     end
     Step("auras", UpdateAuras, f)
-    if f.isParty then Step("party auras", UpdatePartyAuras, f) end
     Step("combo", UpdateCombo, f)
 end
 UF.Update = Guard("Unit frames", UF.Update) -- WoW Forever: a locked value skips one update instead of erroring
@@ -822,7 +771,7 @@ local function CreateUnitFrame(def)
     f.healthText = overlay:CreateFontString(nil, "OVERLAY")
     f.healthText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(def.fontSize or 11), "OUTLINE")
     f.cysHPSize = def.fontSize or 11
-    f.healthText:SetPoint("RIGHT", f.health, "RIGHT", def.party and -19 or -5, 0) -- party: clear of the role icon
+    f.healthText:SetPoint("RIGHT", f.health, "RIGHT", -5, 0)
     if def.powerH and f.power then
         f.powerText = overlay:CreateFontString(nil, "OVERLAY")
         f.powerText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(9), "OUTLINE")
@@ -880,7 +829,7 @@ local function CreateUnitFrame(def)
 
     -- events
     for _, ev in ipairs(UNIT_EVENTS) do
-        if not (ev == "UNIT_AURA" and not def.auras and not def.party) and not (ev == "UNIT_TARGET" and def.unit ~= "targettarget") then
+        if not (ev == "UNIT_AURA" and not def.auras) and not (ev == "UNIT_TARGET" and def.unit ~= "targettarget") then
             local unit = (ev == "UNIT_TARGET") and "target" or def.unit
             pcall(f.RegisterUnitEvent, f, ev, unit)
         end
@@ -1002,86 +951,84 @@ local function Build(key)
     UF:Update(f)
 end
 
-local PARTY_ROLE_COORDS = {
-    TANK = { 0, 0.296875, 0.34375, 0.640625 },
-    HEALER = { 0.3125, 0.609375, 0.015625, 0.3125 },
-}
 function UF.SetPartyRole(f, role)
-    if not (f and f.cysHealer) then return end
-    local c = role and PARTY_ROLE_COORDS[role]
-    if c then f.cysHealer:SetTexCoord(c[1], c[2], c[3], c[4]) end
-    f.cysHealer:SetShown(c and true or false)
+    if f and f.cysCell then CUI.GroupLook.SetRole(f, role or "DAMAGER") end
+end
+
+local PARTY_W, PARTY_H, PARTY_GAP = 204, 46, 6
+local PARTY_LOOK = { font = 13, icon = 24, role = 14, hot = 14 }
+
+-- shown for a party, hidden in a raid; spot 5 is yourself (off unless switched on)
+local function PartyVisibility(f, i, preview)
+    pcall(UnregisterStateDriver, f, "visibility")
+    pcall(UnregisterUnitWatch, f)
+    if i == 5 and not DB().partySelf then f:Hide() return end
+    if preview then f:Show() return end
+    local rule = i == 5 and "[group:raid] hide; [group:party] show; hide" or format("[group:raid] hide; [@party%d,exists] show; hide", i)
+    -- if the state driver is refused (a known WoW Forever beta bug), show it whenever that member exists
+    if not pcall(RegisterStateDriver, f, "visibility", rule) then RegisterUnitWatch(f) end
 end
 
 local function BuildParty()
+    local GL = CUI.GroupLook
     local anchor = CreateFrame("Frame", "CysUIPartyAnchor", UIParent)
-    anchor:SetSize(180, 4 * 44 - 6)
+    anchor:SetSize(PARTY_W, 4 * (PARTY_H + PARTY_GAP) - PARTY_GAP)
     UF.party = {}
     CUI:RegisterMovable(anchor, "party", "Party Frames", { point = "LEFT", x = 40, y = 120,
         resizable = true, minW = 100, maxW = 400, minH = 100, maxH = 320,
-        -- width = frame width; height = all four frames together
+        -- width = frame width; height = the four party members together
         onResize = function(a, w, h)
             if InCombatLockdown() then return end
-            local mh = math.max(16, math.floor((h + 6) / 4) - 6)
+            local mh = math.max(16, math.floor((h + PARTY_GAP) / 4) - PARTY_GAP)
             UF.partyH = mh
-            for _, pf in ipairs(UF.party) do pf:SetSize(w, mh) end
+            for _, pf in ipairs(UF.party) do pf:SetSize(w, mh); GL.FitName(pf) end
             if UF.LayoutParty then UF.LayoutParty() end
         end })
-    for i = 1, 4 do
-        local f = CreateUnitFrame({ unit = "party" .. i, name = "CysUIPartyFrame" .. i, w = 180, h = 38, power = true,
-            fontSize = 10, party = true })
-        f:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, -(i - 1) * 44)
-        -- a party, not a raid: shown while that party member exists. If the state driver is refused (a known
-        -- WoW Forever beta bug), fall back to showing it whenever that party member exists.
-        if not pcall(RegisterStateDriver, f, "visibility", format("[group:raid] hide; [@party%d,exists] show; hide", i)) then
-            RegisterUnitWatch(f)
-        end
+    for i = 1, 5 do
+        local unit = i == 5 and "player" or "party" .. i
+        local f = CreateUnitFrame({ unit = unit, name = i == 5 and "CysUIPartyFrameSelf" or "CysUIPartyFrame" .. i,
+            w = anchor:GetWidth(), h = UF.partyH or PARTY_H, power = true, fontSize = 13, party = true })
+        f:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, -(i - 1) * ((UF.partyH or PARTY_H) + PARTY_GAP))
+        for _, list in ipairs({ f.edges, f.shadow }) do for _, t in ipairs(list) do t:Hide() end end
+        f.healthText:Hide()
+        f.cysPowerH = 4
+        f.power:SetHeight(4)
+        f.health:SetPoint("BOTTOMLEFT", f.power, "TOPLEFT", 0, 0)
+        f.health:SetPoint("BOTTOMRIGHT", f.power, "TOPRIGHT", 0, 0)
+        GL.Dress(f, "party")
+        GL.Layout(f, PARTY_LOOK)
+        for _, e in ipairs({ "UNIT_THREAT_SITUATION_UPDATE", "INCOMING_RESURRECT_CHANGED", "UNIT_FLAGS" }) do pcall(f.RegisterUnitEvent, f, e, unit) end
+        pcall(f.RegisterEvent, f, "PLAYER_TARGET_CHANGED")
+        f:SetScript("OnEvent", PartyOnEvent)
+        PartyVisibility(f, i)
         UF.party[i] = f
-        UF.frames["party" .. i] = f
-        -- role marker: a small tank shield or healer cross in the top-right corner. It sits on the text layer;
-        -- on the frame itself the health bar covered it (it only showed through when the frame faded out of range).
-        local role = (f.overlay or f):CreateTexture(nil, "OVERLAY", nil, 7)
-        role:SetSize(14, 14)
-        role:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, -2)
-        role:SetTexture("Interface\\LFGFrame\\UI-LFG-ICON-PORTRAITROLES")
-        role:SetTexCoord(0.3125, 0.609375, 0.015625, 0.3125) -- the healer cross
-        role:Hide()
-        f.cysHealer = role
+        UF.frames[i == 5 and "partyself" or unit] = f
     end
-    -- who heals: a role set by hand on the Raid Frames page, the game's assigned role, or a Priest by default
-    local function IsHealer(unit)
-        local okN, name = pcall(UnitName, unit)
-        local roles = CysUIDB and CysUIDB.raidframes and CysUIDB.raidframes.roles
-        if okN and type(name) == "string" and roles and roles[name] then return roles[name] == "HEALER" end
-        if UnitGroupRolesAssigned then
-            local okR, r = pcall(UnitGroupRolesAssigned, unit)
-            if okR and r and r ~= "NONE" then return r == "HEALER" end
-        end
-        local okC, _, class = pcall(UnitClass, unit)
-        return okC and class == "PRIEST"
-    end
-    -- party order: tank, then healer, then damage (by role), so the tank and healer sit in the top two spots.
+    -- roles: one set by hand on the Raid Frames page, the game's assigned role, or a Priest by default.
+    -- party order: tank, then healer, then damage, so the tank and healer sit in the top two spots.
     -- The frames are secure, so they are only moved out of combat; a change mid-fight is applied after it.
     local function Rank(unit)
         if not UnitExists(unit) then return 9 end -- empty slots go to the bottom
-        local okN, name = pcall(UnitName, unit)
+        local name = CysUICompat.Plain((UnitName(unit)))
         local roles = CysUIDB and CysUIDB.raidframes and CysUIDB.raidframes.roles
-        local r = okN and type(name) == "string" and roles and roles[name]
+        local r = name and roles and roles[name]
         if not r and UnitGroupRolesAssigned then
-            local okR, g = pcall(UnitGroupRolesAssigned, unit)
-            if okR and type(g) == "string" then r = g end
+            r = CysUICompat.Plain((UnitGroupRolesAssigned(unit)))
         end
         if r == "TANK" then return 1 end
-        if r == "HEALER" or (r ~= "DAMAGER" and IsHealer(unit)) then return 2 end
+        if r == "HEALER" then return 2 end
+        if r ~= "DAMAGER" then
+            local _, class = UnitClass(unit)
+            if CysUICompat.Plain(class) == "PRIEST" then return 2 end
+        end
         return 3
     end
     local function UpdateHealers()
-        for i = 1, 4 do
-            local f = UF.party[i]
-            if f and f.cysHealer then
-                local rank = UnitExists("party" .. i) and Rank("party" .. i)
-                UF.SetPartyRole(f, rank == 1 and "TANK" or rank == 2 and "HEALER" or nil)
-            end
+        if UF.partyPreview then return end
+        for _, f in ipairs(UF.party) do
+            local rank = Rank(f.unit)
+            UF.SetPartyRole(f, rank == 1 and "TANK" or rank == 2 and "HEALER" or nil)
+            GL.Aggro(f, f.unit)
         end
     end
     local sortPending = false
@@ -1089,35 +1036,57 @@ local function BuildParty()
         if InCombatLockdown() then sortPending = true; return end
         sortPending = false
         local order = { 1, 2, 3, 4 }
-        if DB().partySort ~= false then
+        if DB().partySelf then order[5] = 5 end
+        if DB().partySort ~= false and not UF.partyPreview then
             local rank = {}
-            for i = 1, 4 do rank[i] = Rank("party" .. i) end
+            for i = 1, 5 do rank[i] = Rank(UF.party[i].unit) end
             table.sort(order, function(x, y)
                 if rank[x] ~= rank[y] then return rank[x] < rank[y] end
                 return x < y
             end)
         end
-        local mh = UF.partyH or 38
+        local mh = UF.partyH or PARTY_H
         for slot, i in ipairs(order) do
             local pf = UF.party[i]
             if pf then
                 pf:ClearAllPoints()
-                pf:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, -(slot - 1) * (mh + 6))
+                pf:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, -(slot - 1) * (mh + PARTY_GAP))
             end
         end
     end
     UF.LayoutParty = LayoutParty
     local ev = CreateFrame("Frame")
-    for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED" }) do pcall(ev.RegisterEvent, ev, e) end
+    for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "SPELLS_CHANGED" }) do pcall(ev.RegisterEvent, ev, e) end
+    pcall(ev.RegisterUnitEvent, ev, "UNIT_PET", "player")
     ev:SetScript("OnEvent", function(_, e)
         if e == "PLAYER_REGEN_ENABLED" then
+            if UF.selfPending then pcall(UF.ApplyPartySelf) end
             if sortPending then pcall(LayoutParty) end
             return
+        end
+        if e == "SPELLS_CHANGED" or e == "UNIT_PET" then -- a cure learned, the Felhunter in or out
+            CysUICompat.RebuildDispels()
+            return UF.RefreshParty()
         end
         pcall(UpdateHealers)
         pcall(LayoutParty)
     end)
     UF.UpdateHealers = UpdateHealers
+    -- a setting changed
+    function UF.RefreshParty()
+        if UF.partyPreview then return UF.RefreshPartyPreview() end
+        for _, f in ipairs(UF.party) do
+            if UnitExists(f.unit) and f:IsShown() then UF:Update(f) end
+        end
+        pcall(UpdateHealers)
+    end
+    function UF.ApplyPartySelf()
+        if InCombatLockdown() then UF.selfPending = true; CUI:Print("Your own party frame changes when combat ends.") return end
+        UF.selfPending = nil
+        PartyVisibility(UF.party[5], 5, UF.partyPreview)
+        LayoutParty()
+        UF.RefreshParty()
+    end
     pcall(UpdateHealers)
     pcall(LayoutParty)
     HideBlizzard("party")
@@ -1128,95 +1097,28 @@ end
 -- The frames' show / hide rules are paused while it is on and put back when it is turned off (out of combat only).
 --------------------------------------------------------------------------------
 local PARTY_FAKE = {
-    { name = "Tankzilla", class = "WARRIOR", level = 60, pct = 0.82, power = 35, ptype = 1, role = "TANK" },
-    { name = "Healbot", class = "PRIEST", level = 60, pct = 1, power = 70, ptype = 0, role = "HEALER", debuff = "Magic" },
-    { name = "Backstab", class = "ROGUE", level = 59, pct = 0.46, power = 90, ptype = 3, debuff = "Poison" },
-    { name = "Frostbolt", class = "MAGE", level = 58, pct = 0.68, power = 55, ptype = 0, debuff = "Curse", faded = true },
+    { name = "Bulwark", class = "WARRIOR", pct = 0.72, hp = 7500, heal = 0.14, role = "TANK", hots = 2, big = true },
+    { name = "Dawnhoof", class = "DRUID", pct = 1, role = "HEALER", target = true, mana = 0.64 },
+    { name = "Emberlyn", class = "MAGE", pct = 0.88, hp = 3600, dispel = "Curse", aggro = true, mana = 0.81 },
+    { name = "Wraithe", class = "WARLOCK", pct = 0.28, hp = 4450, heal = 0.3, hots = 2, side = 2, mana = 0.47 },
+    { name = "Cyserin", class = "WARRIOR", pct = 0.94, hp = 6900 },
 }
-local PREVIEW_ICON = {
-    Magic = "Interface\\Icons\\Spell_Shadow_ShadowWordPain",
-    Poison = "Interface\\Icons\\Ability_Creature_Poison_02",
-    Curse = "Interface\\Icons\\Spell_Shadow_CurseOfTounges",
-}
-
-local function PartyVisibility(f, i, preview)
-    if preview then
-        pcall(UnregisterStateDriver, f, "visibility")
-        pcall(UnregisterUnitWatch, f)
-        f:Show()
-    elseif not pcall(RegisterStateDriver, f, "visibility", format("[group:raid] hide; [@party%d,exists] show; hide", i)) then
-        RegisterUnitWatch(f)
-    end
-end
-
-local function FillPartyPreview(f, d)
-    local db = DB()
-    local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[d.class] or { r = 0.6, g = 0.6, b = 0.6 }
-    local r, g, b = c.r, c.g, c.b
-    if not db.classColors then r, g, b = T.accent[1], T.accent[2], T.accent[3] end
-    f.health:SetMinMaxValues(0, 4200)
-    f.health:SetValue(floor(4200 * d.pct))
-    Paint(f.health, f.healthBg, r, g, b, HealthStyle())
-    if f.cysForeverHeal then f.cysForeverHeal:Hide(); f.cysForeverStrip:Hide() end
-    f.name:SetText(format("|cFFFFD100%d|r %s", d.level, d.name))
-    f.healthText:SetText(f.noHealthText and "" or HealthString(floor(4200 * d.pct), 4200))
-    if f.power and PartyPowerShown(f, d.ptype) then
-        local pc = PowerBarColor and PowerBarColor[d.ptype]
-        local fb = FALLBACK_POWER[d.ptype] or { 0.6, 0.6, 0.6 }
-        f.power:SetMinMaxValues(0, 100)
-        f.power:SetValue(d.power)
-        if pc and pc.r then Paint(f.power, f.powerBg, pc.r * 0.8, pc.g * 0.8, pc.b * 0.8, HealthStyle() == "gradient" and "gradient" or "bright")
-        else Paint(f.power, f.powerBg, fb[1] * 0.8, fb[2] * 0.8, fb[3] * 0.8, HealthStyle() == "gradient" and "gradient" or "bright") end
-        if f.costTex then f.costTex:Hide() end
-    end
-    if f.raidIcon then f.raidIcon:Hide() end
-    UF.SetPartyRole(f, d.role)
-
-    -- debuff icon beside the frame, and the outline colored by its type (same rules as the real thing)
-    f.cysPreviewIcons = f.cysPreviewIcons or {}
-    local a = f.cysPreviewIcons[1]
-    if d.debuff and db.partyDebuffs ~= false then
-        if not a then a = MakeAura(f); f.cysPreviewIcons[1] = a end
-        a:SetSize(PARTY_ICON, PARTY_ICON)
-        a.unit, a.index, a.filter, a.auraInstanceID = nil, nil, nil, nil
-        a.icon:SetTexture(PREVIEW_ICON[d.debuff])
-        a.count:SetText("")
-        a.cd:Hide()
-        local dr, dg, dbl = CysUICompat.DebuffColor(d.debuff)
-        W.SetBorder(a.edges, dr and { dr, dg, dbl } or { 0.8, 0.2, 0.2 })
-        a:ClearAllPoints()
-        a:SetPoint("TOPLEFT", f, "TOPRIGHT", 4, 0)
-        a:Show()
-    elseif a then
-        a:Hide()
-    end
-    if not f.cysPreviewEdges then f.cysPreviewEdges = W.Border(f.overlay or f, 3, { 1, 1, 1 }, "OVERLAY", 4) end
-    local showOutline = d.debuff and db.partyDispel ~= false
-        and (db.partyDispelOnly == false or CysUICompat.CanDispel(d.debuff))
-    local er, eg, eb
-    if showOutline then er, eg, eb = CysUICompat.DebuffColor(d.debuff) end
-    if er then W.SetBorder(f.cysPreviewEdges, { er, eg, eb }) end
-    for k = 1, 4 do f.cysPreviewEdges[k]:SetShown(er and true or false) end
-
-    -- out of range: the range check leaves the frame alone while it sees an empty slot at full alpha
-    local alpha = (d.faded and db.rangeFade ~= false) and 0.45 or 1
-    f.cysRangeAlpha = 1
-    f:SetAlpha(alpha)
-end
-
-local function ClearPartyPreview(f)
-    for _, a in ipairs(f.cysPreviewIcons or {}) do a:Hide() end
-    if f.cysPreviewEdges then for k = 1, 4 do f.cysPreviewEdges[k]:Hide() end end
-    f.cysRangeAlpha = nil
-    f:SetAlpha(1)
-    f.healthText:SetText("")
-    f.name:SetText("")
-end
 
 function UF.RefreshPartyPreview()
     if not (UF.partyPreview and UF.party) then return end
     for i, f in ipairs(UF.party) do
-        if PARTY_FAKE[i] and not UnitExists("party" .. i) then FillPartyPreview(f, PARTY_FAKE[i]) end
+        local d = PARTY_FAKE[i]
+        CUI.GroupLook.Fake(f, d, PartyWanted())
+        local on = d.mana ~= nil
+        f.cysPowerShown = on
+        f.power:SetHeight(on and 4 or 0.001)
+        f.power:SetShown(on)
+        f.power:SetMinMaxValues(0, 1)
+        f.power:SetValue(d.mana or 0)
+        local m = CUI.GroupLook.MANA
+        Paint(f.power, f.powerBg, m[1], m[2], m[3], "bright")
+        if f.costTex then f.costTex:Hide() end
+        if f.raidIcon then f.raidIcon:Hide() end
     end
 end
 
@@ -1228,14 +1130,13 @@ function UF.PartyTest(on)
     UF.partyPreview = on and true or false
     for i, f in ipairs(UF.party) do
         PartyVisibility(f, i, on)
-        if on then
-            FillPartyPreview(f, PARTY_FAKE[i])
-        else
-            ClearPartyPreview(f)
+        if not on then
+            CUI.GroupLook.FakeOff(f)
+            f.cysRangeAlpha, f.cysPowerShown = nil, nil
             UF:Update(f)
         end
     end
-    if not on and UF.UpdateHealers then pcall(UF.UpdateHealers) end
+    if on then UF.RefreshPartyPreview() elseif UF.UpdateHealers then pcall(UF.UpdateHealers) end
     if UF.LayoutParty then pcall(UF.LayoutParty) end
     CUI:Print("Party frame preview " .. (on and "ON - press Preview again to turn it off" or "off"))
 end
@@ -1422,7 +1323,7 @@ end
 function UF.UpdateLeaders()
     local on = DB().leaderIcon ~= false
     local grouped = IsInGroup and IsInGroup()
-    for _, key in ipairs({ "player", "party1", "party2", "party3", "party4" }) do
+    for _, key in ipairs({ "player", "party1", "party2", "party3", "party4", "partyself" }) do
         local f = UF.frames[key]
         if f and f.overlay then
             if not f.leader then
@@ -1437,6 +1338,11 @@ function UF.UpdateLeaders()
                 f.leader:SetSize(18, 18)
                 f.leader:SetPoint("TOPRIGHT", f, "TOPLEFT", -2, 2)
                 f.leaderShadow:SetPoint("TOPLEFT", f.leader, "TOPLEFT", 1, -1)
+                if f.cysCell then -- party frames: smaller, sitting on the top edge
+                    f.leader:SetSize(14, 14); f.leaderShadow:SetSize(14, 14)
+                    f.leader:ClearAllPoints()
+                    f.leader:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 3, -4)
+                end
             end
             local show = false
             if on and grouped and UnitIsGroupLeader then
@@ -1497,7 +1403,7 @@ function UF.ApplyNameStyle()
         f.name:ClearAllPoints()
         f.name:SetShadowColor(0, 0, 0, 1) -- a dark drop shadow keeps the name readable on bright class colors
         f.name:SetShadowOffset(1, -1)
-        local hpRight = f.isParty and -19 or -5
+        local hpRight = -5
         f.healthText:ClearAllPoints()
         if corner then
             -- one clean top row: name on the left, health on the right; the middle stays free for combat text
@@ -1517,12 +1423,11 @@ function UF.ApplyNameStyle()
     local corner = db.nameCorner ~= false
     Style(UF.frames.player, corner, size, 11)
     Style(UF.frames.target, corner, size, 11)
-    -- the small frames follow with a smaller font; party names stop short of the healer icon
+    -- the small frames follow with a smaller font (party frames have their own look)
     local small = db.nameCornerSmall ~= false
     Style(UF.frames.targettarget, small, math.min(size, 9), 10)
     Style(UF.frames.pet, small, math.min(size, 9), 10)
     Style(UF.frames.focus, small, math.min(size, 9), 10)
-    for i = 1, 4 do Style(UF.frames["party" .. i], small, math.min(size, 10), 10, -18) end
 end
 
 -- Combat: crossed swords on the player frame while you are in combat (switch on the Unit Frames page)
@@ -1564,14 +1469,18 @@ function UF.StartRangeCheck()
             if f.IsShown and f:IsShown() then
                 local alpha = 1
                 local locked
-                if db.rangeFade ~= false and unit:find("^party") and UnitExists(unit) and UnitInRange then
+                if UF.partyPreview and f.cysCell then
+                    locked = true -- the preview sets its own
+                elseif f.cysCell and f.cysGone == "Offline" then
+                    alpha = 0.5
+                elseif db.rangeFade ~= false and unit:find("^party") and UnitExists(unit) and UnitInRange then
                     local inRange, checked = UnitInRange(unit)
                     if Secret(inRange) or Secret(checked) then
                         -- WoW Forever: range is a locked true/false; the frame can still apply it as alpha
                         locked = true
-                        if f.SetAlphaFromBoolean then pcall(f.SetAlphaFromBoolean, f, inRange, 1, 0.45) end
+                        if f.SetAlphaFromBoolean then pcall(f.SetAlphaFromBoolean, f, inRange, 1, 0.4) end
                         f.cysRangeAlpha = nil
-                    elseif checked and not inRange then alpha = 0.45 end
+                    elseif checked and not inRange then alpha = 0.4 end
                 end
                 if not locked and f.cysRangeAlpha ~= alpha then f.cysRangeAlpha = alpha; f:SetAlpha(alpha) end
             end
@@ -1826,7 +1735,7 @@ CUI:RegisterPage("Unit Frames", function(page)
     y = y - 30
     local function RefreshAll() for _, f in pairs(UF.frames) do if UnitExists(f.unit) then UF:Update(f) end end end
     for _, row in ipairs({
-        { "nameCornerSmall", "Corner names on target of target, pet and party too", UF.ApplyNameStyle },
+        { "nameCornerSmall", "Corner names on target of target and pet too", UF.ApplyNameStyle },
         { "eliteTag", "Elite / Rare / Boss tag beside the name", RefreshAll },
         { "targetAccent", "Gold accent and soft glow along the top of the target frame", function() UF.ApplyTargetAccent() end },
         { "matchHeights", "Player health bar as tall as the target's (when the player power bar is hidden)", function() UF.FitPlayer() end },
@@ -1901,15 +1810,33 @@ CUI:RegisterPage("Unit Frames", function(page)
         function(on) db.partySort = on and true or false; if UF.LayoutParty then UF.LayoutParty() end end)
     sortCb:SetPoint("TOPLEFT", 4, y)
     y = y - 26
-    local function PartyRefresh() for i = 1, 4 do local pf = UF.frames["party" .. i]; if pf then UF:Update(pf) end end end
+    local function PartyRefresh() if UF.RefreshParty then UF.RefreshParty() end end
+    local selfL = W.Text(page, 12, T.accent)
+    selfL:SetPoint("TOPLEFT", 24, y - 5)
+    selfL:SetText("Yourself in the party frames")
+    W.Dropdown(page, 230, { { false, "not shown" }, { true, "shown" } }, function() return db.partySelf and true or false end,
+        function(v) db.partySelf = v; if UF.ApplyPartySelf then UF.ApplyPartySelf() end end):SetPoint("TOPLEFT", 242, y)
+    y = y - 30
+    if CUI.GroupDB then
+        local barL = W.Text(page, 12, T.accent)
+        barL:SetPoint("TOPLEFT", 24, y - 5)
+        barL:SetText("Bars (party and raid)")
+        W.Dropdown(page, 230, { { "class", "class color" }, { "dark", "dark, names in class color" } },
+            function() return CUI.GroupDB().barStyle end, function(v)
+                CUI.GroupDB().barStyle = v
+                PartyRefresh()
+                if CUI.RaidFrames and CUI.RaidFrames.RefreshAll then CUI.RaidFrames.RefreshAll() end
+            end):SetPoint("TOPLEFT", 242, y)
+        y = y - 30
+    end
     for _, row in ipairs({
         { "partyManaOnly", "Power bars for mana users only (no rage / energy)" },
-        { "partyDebuffs", "Show debuffs beside each party member" },
-        { "partyDispel", "Color the outline by debuff type" },
-        { "partyDispelOnly", "Only outline debuffs I can remove" },
+        { "partyDebuffs", "Debuffs I can't remove, beside each party member" },
+        { "partyDispel", "Outline and color the frame when there is something to dispel" },
+        { "partyDispelOnly", "Only debuffs I can remove right now" },
     }) do
         local cb = W.Checkbox(page, row[2], function() return db[row[1]] ~= false end,
-            function(on) db[row[1]] = on and true or false; PartyRefresh(); UF.RefreshPartyPreview() end)
+            function(on) db[row[1]] = on and true or false; PartyRefresh() end)
         cb:SetPoint("TOPLEFT", 4, y)
         y = y - 26
     end
@@ -1922,7 +1849,7 @@ CUI:RegisterPage("Unit Frames", function(page)
             "Frames can only be moved or resized out of combat.",
             "Clear of the cooldown bars: if a Cys Cooldown bar runs into the player or target frame, the frame (and its layout box) slides outward, same size, until there is a small gap; it goes back when the bar gets narrower.",
             "Debuffs under the target frame: yours are big and keep the same order (Warrior: Sunder Armor, Thunder Clap, Rend, Demoralizing Shout; Sunder, Thunder Clap and Demoralizing Shout count from any Warrior). Other players' sit small under them. The time turns orange for the last 5 seconds.",
-            "Raid frames have their own page (Raid Frames).",
+            "Raid frames have their own page (Raid Frames). Your own heals, big cooldowns, aggro and role icons are set there for both.",
             "Party outline colors: blue Magic, purple Curse, brown Disease, green Poison.",
             "Only debuffs I can remove goes by the cures you have learned (warlocks: Felhunter out).",
             "A frame you untick keeps Blizzard's version.",
