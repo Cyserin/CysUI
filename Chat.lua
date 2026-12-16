@@ -160,28 +160,68 @@ local function Panel(parent, anchorTo, grow, fill, alpha)
     return p
 end
 
--- The tab row is part of the window's panel: a strip along its top. tabLift = where the strip starts above the text
--- (higher while the combat log's button bar is up); the tabs stand on that line.
+-- The tabs stand in a dark strip on top of the window. tabLift = where the strip starts above the text (higher while
+-- the combat log's button bar is up). The strip is drawn by the tab row itself (the game's chat dock, or the tab of a
+-- window on its own), never by the window: on WoW Forever the tab row lies under everything the window draws, in
+-- whatever layer, so a strip drawn by the window hid the tab names.
 local LIFT, STRIP = 5, 23
 local tabLift = LIFT
-local strips = {} -- every skinned window's panel
-local function PlaceStrip(p)
-    p:SetPoint("TOPLEFT", p.owner, "TOPLEFT", -5, tabLift + STRIP)
-    p.head:SetPoint("BOTTOMRIGHT", p.owner, "TOPRIGHT", 4, tabLift)
-end
+local panels = {} -- every skinned window's panel: { owner, bg, copy }
+local strips = {} -- [dock or tab] = the strip it draws
 local function Alpha(p)
-    local a = (tonumber(DB().bgAlpha) or 75) / 100
-    p.bg:SetColorTexture(T.bg[1], T.bg[2], T.bg[3], a)
-    p.head:SetColorTexture(T.header[1], T.header[2], T.header[3], math.min(1, a + 0.1))
+    p.bg:SetColorTexture(T.bg[1], T.bg[2], T.bg[3], (tonumber(DB().bgAlpha) or 75) / 100)
 end
-function Chat:ApplyAlpha() for _, p in ipairs(strips) do Alpha(p) end end
+local function StripAlpha(s)
+    s.bg:SetColorTexture(T.header[1], T.header[2], T.header[3], math.min(1, (tonumber(DB().bgAlpha) or 75) / 100 + 0.12))
+end
+local function PlacePanel(p)
+    p:SetPoint("TOPLEFT", p.owner, "TOPLEFT", -5, tabLift) -- its top edge is the line under the tabs
+    if p.copy then
+        -- more tabs than fit: the game's own arrow sits at the end of the row
+        local more = p.owner.isDocked and _G.GENERAL_CHAT_DOCK and GENERAL_CHAT_DOCK.overflowButton
+        p.copy:SetPoint("RIGHT", p.owner, "TOPRIGHT", more and more:IsShown() and -29 or 1, tabLift + STRIP / 2)
+    end
+end
+local function PlaceStrip(s)
+    s.bg:SetPoint("BOTTOMLEFT", s.cf, "TOPLEFT", -5, tabLift)
+    s.bg:SetPoint("TOPRIGHT", s.cf, "TOPRIGHT", 5, tabLift + STRIP)
+end
+local function ShowStrip(host, cf, on)
+    local s = strips[host]
+    if not s then
+        if not on then return end
+        s = { cf = cf, parts = {} }
+        strips[host] = s
+        s.bg = W.Texture(host, "BACKGROUND", T.header, -8)
+        local function Edge(a, b, wide)
+            local e = W.Texture(host, "BACKGROUND", T.border, -7)
+            e:SetPoint(a, s.bg, a)
+            e:SetPoint(b, s.bg, b)
+            if wide then e:SetHeight(1) else e:SetWidth(1) end
+            s.parts[#s.parts + 1] = e
+        end
+        Edge("TOPLEFT", "TOPRIGHT", true)
+        Edge("TOPLEFT", "BOTTOMLEFT")
+        Edge("TOPRIGHT", "BOTTOMRIGHT")
+        s.parts[#s.parts + 1] = s.bg
+        StripAlpha(s)
+    end
+    s.cf = cf
+    PlaceStrip(s)
+    for _, t in ipairs(s.parts) do t:SetShown(on) end
+end
+function Chat:ApplyAlpha()
+    for _, p in ipairs(panels) do Alpha(p) end
+    for _, s in pairs(strips) do StripAlpha(s) end
+end
 local liftTargets = {}
 local function ReliftTabs()
     for _, t in ipairs(liftTargets) do
         local p, rel, relPoint, x, y = t.f:GetPoint(1)
         if p then t.raise(t.f, p, rel, relPoint, x, y) end
     end
-    for _, p in ipairs(strips) do PlaceStrip(p) end
+    for _, p in ipairs(panels) do PlacePanel(p) end
+    for _, s in pairs(strips) do PlaceStrip(s) end
 end
 
 -- Short channel names: [1. General - Westfall] -> [Gen], [2. Trade - City] -> [T], [Guild] -> [G] ...
@@ -236,18 +276,8 @@ local function SkinWindow(i)
     if db.tabsSolid ~= false then
         local p = cf.cysPanel
         p.owner = cf
-        -- the game's tab row sits in the same layer as the chat text, and lower once you click the chat: the panel
-        -- goes a whole layer down, or it would cover the tab names
-        p:SetFrameStrata("BACKGROUND")
-        if p.SetFixedFrameStrata then p:SetFixedFrameStrata(true) end
-        p.head = W.Texture(p, "BACKGROUND", T.header, 1)
-        p.head:SetPoint("TOPLEFT", p, "TOPLEFT", 1, -1)
-        local rule = W.Texture(p, "BORDER", T.line)
-        rule:SetHeight(1)
-        rule:SetPoint("TOPLEFT", p.head, "BOTTOMLEFT", 0, 0)
-        rule:SetPoint("TOPRIGHT", p.head, "BOTTOMRIGHT", 0, 0)
-        strips[#strips + 1] = p
-        PlaceStrip(p)
+        panels[#panels + 1] = p
+        PlacePanel(p)
         Alpha(p)
     else
         cf.cysPanel.bg:SetColorTexture(T.bg[1], T.bg[2], T.bg[3], (tonumber(db.bgAlpha) or 75) / 100)
@@ -333,15 +363,12 @@ local function SkinWindow(i)
     -- Copy button (right end of the tab strip, or the top-right corner without one; faint until you hover it)
     local copy = CreateFrame("Button", nil, cf)
     copy:SetSize(34, 14)
-    if cf.cysPanel.head then
-        copy:SetPoint("RIGHT", cf.cysPanel.head, "RIGHT", -4, 0)
+    if cf.cysPanel.owner then
+        cf.cysPanel.copy = copy
         copy:SetFrameStrata("MEDIUM")
         copy:SetFrameLevel(40)
-        -- more tabs than fit: the game's own arrow sits at the end of the row
-        copy:SetScript("OnShow", function(s)
-            local more = _G.GENERAL_CHAT_DOCK and GENERAL_CHAT_DOCK.overflowButton
-            s:SetPoint("RIGHT", cf.cysPanel.head, "RIGHT", cf.isDocked and more and more:IsShown() and -34 or -4, 0)
-        end)
+        PlacePanel(cf.cysPanel)
+        copy:SetScript("OnShow", function() PlacePanel(cf.cysPanel) end)
     else
         copy:SetPoint("TOPRIGHT", cf, "TOPRIGHT", 2, 2)
         copy:SetFrameLevel(cf:GetFrameLevel() + 5)
@@ -472,8 +499,11 @@ local function UpdateTabLines()
             local on = cf == selected or not cf.isDocked
             tab.cysLine:SetShown(cf == selected and tab:IsShown())
             PaintTab(tab, on)
+            -- a window on its own: its tab draws the strip. Docked ones share the dock's
+            if cf.cysPanel then ShowStrip(tab, cf, not cf.isDocked) end
         end
     end
+    if _G.GENERAL_CHAT_DOCK and ChatFrame1.cysPanel then ShowStrip(GENERAL_CHAT_DOCK, ChatFrame1, true) end
     -- lift the tab row clear of the combat log's button bar while the Log tab is showing
     local bar = _G.CombatLogQuickButtonFrame_Custom
     local lift = LIFT

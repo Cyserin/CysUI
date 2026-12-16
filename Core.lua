@@ -638,6 +638,8 @@ if CysChangelog then
                   "Layout mode: everything moves and sizes by single pixels now. Click a box and use the arrow keys (Shift for 10), press - and + in the panel, or type the exact number. Width, height and scale used to jump in steps of 10, 2 and 5, and rounded what you typed.",
                   "Layout mode: dragging only snaps when you are close to a line or another box. Hold Shift while dragging to turn snapping off.",
                   "Layout mode: the Micro Menu has no box while it opens from the Menu button, and a left data panel you place yourself stays where you put it.",
+                  "Nameplates: the whole name shows with the level right after it, in dungeons too, where long names used to end in dots. Shorter choices are under Nameplates > Long names.",
+                  "Damage Meter: when a player's full name does not fit beside the numbers, the first name shows instead of a cut-off one.",
                   "Settings: longer notes stay inside their card when you use a wide font.",
               },
               fixed = {

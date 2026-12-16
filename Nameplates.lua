@@ -449,6 +449,27 @@ UpdateCast = Guard("Nameplate cast bar", UpdateCast)
 --------------------------------------------------------------------------------
 -- A plate
 --------------------------------------------------------------------------------
+-- Long names: "full" (default) = the whole name, the level right after it. The game does the placing, so it also works
+-- for the locked names in dungeons and raids, which can't be measured or shortened ("Sandfury S...").
+-- "short" = initials where the name can be read, "cut" = cut off at the level.
+local function NameMode(db) return db.longNames or "full" end
+local function PlaceName(p, full)
+    if p.nameFull == full then return end
+    p.nameFull = full
+    p.name:ClearAllPoints()
+    p.level:ClearAllPoints()
+    p.name:SetPoint("BOTTOMLEFT", p, "TOPLEFT", 0, 3)
+    if full then
+        p.name:SetWidth(0) -- as wide as the name
+        p.level:SetPoint("BOTTOMLEFT", p.name, "BOTTOMRIGHT", 5, 0)
+    else
+        p.level:SetPoint("BOTTOMRIGHT", p, "TOPRIGHT", 0, 3)
+        p.name:SetPoint("BOTTOMRIGHT", p.level, "BOTTOMLEFT", -4, 0)
+    end
+    p.name:SetJustifyH("LEFT")
+    p.level:Show()
+end
+
 function NP:ApplySize(p)
     local db = DB()
     p:SetSize(db.width, db.height)
@@ -478,11 +499,8 @@ function NP:ApplySize(p)
         p.name:SetJustifyH("CENTER")
         p.level:Hide()
     else
-        -- the name runs right up to the level text (however wide it is), so it only cuts off when it truly has to
-        p.name:SetPoint("BOTTOMLEFT", p, "TOPLEFT", 0, 3)
-        p.name:SetPoint("BOTTOMRIGHT", p.level, "BOTTOMLEFT", -4, 0)
-        p.name:SetJustifyH("LEFT")
-        p.level:Show()
+        p.nameFull = nil
+        PlaceName(p, NameMode(db) == "full")
     end
     -- the gold side marks stand a little off the bar, as tall as the bar plus a bit
     for _, m in ipairs(p.marks) do m:SetHeight(db.height + 6) end
@@ -861,7 +879,9 @@ function NP:Update(p)
         end
         p.level:SetText(lt)
     end
-    if name and name ~= "" and db.longNames ~= "cut" then
+    local mode = NameMode(db)
+    if split then PlaceName(p, mode == "full" or (mode == "short" and not name)) end
+    if name and name ~= "" and (mode == "short" or (mode == "full" and not split)) then
         local avail = split and (db.width - 4 - (TextWidth(p.level) or 30)) or 156
         name = FitName(p.name, name, avail)
     end
@@ -1413,7 +1433,7 @@ CUI:RegisterPage("Nameplates", function(page)
     Drop("Mob names", { { "white", "White" }, { "reaction", "Red, yellow or green" } }, "nameColor", "white")
     CheckOn("Soft shading on the bars, like the unit frames", "shade")
     Drop("Name and level above the bar", { { "split", "Name left, level right" }, { "center", "Centered" } }, "nameStyle", "split")
-    Drop("Long names", { { "short", "Shorten to initials" }, { "cut", "Cut off" } }, "longNames", "short")
+    Drop("Long names", { { "full", "Full name" }, { "short", "Shorten to initials" }, { "cut", "Cut off" } }, "longNames", "full")
     Step("Plate width", function() return db.width end, function(v) db.width = v; NP:ApplyAll() end, 60, 220, 4)
     Step("Plate height", function() return db.height end, function(v) db.height = v; NP:ApplyAll() end, 4, 24, 1)
 

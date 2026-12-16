@@ -1497,6 +1497,29 @@ local function NameRow(r, src, index)
     if not okN then r.name:SetText(tostring(index)) end
 end
 
+-- a player's name that doesn't fit beside the numbers shows as the first name ("Cys" instead of "Cys Val..."); point at
+-- the row for the whole name. Runs after the numbers are in. Locked names can't be measured or cut, only your own is known.
+local function FitPlayer(r, src, index)
+    local class, creature = src.classFilename, src.sourceCreatureID
+    if type(class) ~= "string" or Secret(class) or not (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]) then return end
+    if Plain(creature) and creature > 0 then return end
+    local name = PlainText(src.name) or (IsTrue(src.isLocalPlayer) and PlainText(UnitName("player"))) or nil
+    local first = name and name:match("^([^%s%-]+)[%s%-]")
+    if not first then return end
+    local function Read(fs, method)
+        local ok, v = pcall(fs[method], fs)
+        return ok and Plain(v) and v or nil
+    end
+    local room = Read(r.name, "GetWidth")
+    if room then r.nameRoom = room else room = r.nameRoom end -- locked numbers: the room it had last time
+    local function Put(text)
+        if db.rank then r.name:SetFormattedText("|cFFD8D8D8%d.|r %s", index, text) else r.name:SetText(text) end
+    end
+    Put(name)
+    local need = Read(r.name, "GetUnboundedStringWidth")
+    if room and need and need > room + 0.5 then Put(first) end
+end
+
 -- fight length as m:ss (h:mm:ss past an hour); nil when the game doesn't hand out a plain number
 local function Length(secs)
     if type(secs) ~= "number" or Secret(secs) or secs <= 0 then return nil end
@@ -1579,6 +1602,7 @@ function Paint(win)
                 end
             end
             if not okV then r.value:SetText("") end
+            FitPlayer(r, src, index)
             r.mark:SetShown(src.isLocalPlayer == true)
             r:Show()
         else
@@ -1761,6 +1785,7 @@ function PaintAio(win)
                     end
                 end
             end
+            FitPlayer(r, any, index)
             r.mark:SetShown(any.isLocalPlayer == true)
             r:Show()
         else
