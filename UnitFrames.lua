@@ -67,6 +67,7 @@ local function UnitColor(unit)
     if reaction <= 4 then return 1, 0.82, 0 end
     return 0.3, 0.85, 0.4
 end
+UF.UnitColor = UnitColor
 
 local function Short(n)
     if n >= 1000000 then return format("%.1fm", n / 1000000) end
@@ -146,6 +147,11 @@ local MY_DEBUFFS = {
         { ids = { 5570, 24974, 24975, 24976, 24977 } },                  -- Insect Swarm
     },
 }
+
+function UF.MyDebuffs() -- the list of your class (boss frames show the same ones)
+    local _, class = UnitClass("player")
+    return MY_DEBUFFS[class] or {}
+end
 
 function UF.DebuffsUnder()
     return DB().targetDebuffs ~= "above" and UF.frames.target ~= nil and CysUICompat.HasAuraContainers()
@@ -332,6 +338,7 @@ end
 --------------------------------------------------------------------------------
 local function UpdateHealth(f)
     local unit = f.unit
+    if f.cysBig then return CUI.BigLook.Health(f) end -- the clean look (FrameLook.lua)
     if f.cysCell then return CUI.GroupLook.Health(f, unit) end -- party frames: same look as the raid frames
     if not UnitExists(unit) then return end
     local cur, mx = UnitHealth(unit), UnitHealthMax(unit)
@@ -414,7 +421,7 @@ local function UpdatePower(f)
     local mx = UnitPowerMax(unit)
     local r, g, b = PowerColor(unit)
     r, g, b = r * 0.8, g * 0.8, b * 0.8 -- a touch calmer than health, so health stays the focus
-    if f.cysCell and CysUICompat.Plain(UnitPowerType(unit)) == 0 then
+    if (f.cysCell or f.cysBig) and CysUICompat.Plain(UnitPowerType(unit)) == 0 then
         local m = CUI.GroupLook.MANA
         r, g, b = m[1], m[2], m[3]
     end
@@ -533,6 +540,8 @@ UpdateName = function(f)
     end
     f.name:SetText(prefix .. (unitName or ""))
 end
+UF.UpdateName = function(f) return UpdateName(f) end
+UF.UpdatePower = UpdatePower
 
 -- WoW Forever: run each part on its own so one locked value can't blank the whole frame
 local stepErrors = {}
@@ -548,6 +557,7 @@ local function Step(label, fn, f)
         end
     end
 end
+UF.Step = Step
 -- Health bar look (Unit Frames > Health bar look):
 --   gradient (default) - the full class / reaction color, a touch brighter at the top and deeper at the bottom
 --   dark   - the older look: the color pulled toward black (flat)
@@ -629,8 +639,10 @@ end
 
 function UF:Update(f)
     local unit = f.unit
-    if not UnitExists(unit) then return end
-    if f.cysCell then
+    if f.cysFake or not UnitExists(unit) then return end
+    if f.cysBig then
+        CUI.BigLook.Update(f)
+    elseif f.cysCell then
         UpdateCell(f)
     else
         Step("color", ApplyColor, f)
@@ -647,6 +659,7 @@ function UF:Update(f)
         else
             f.raidIcon:Hide()
         end
+        if f.cysBig == "boss" or f.cysBig == "focus" then Step("mark", CUI.BigLook.PlaceName, f) end -- the mark sits before the name
     end
     Step("auras", UpdateAuras, f)
     Step("combo", UpdateCombo, f)
@@ -862,6 +875,8 @@ local function CreateUnitFrame(def)
 
     return f
 end
+UF.CreateUnitFrame = CreateUnitFrame
+UF.UNIT_EVENTS = UNIT_EVENTS
 
 local DEFS = {
     player       = { unit = "player", name = "CysUIPlayerFrame", w = 230, h = 48, power = true, powerH = 11,
@@ -877,12 +892,19 @@ local DEFS = {
                      noHealthText = true, label = "Focus Frame", point = "CENTER", x = -420, y = -60 },
 }
 
+-- sizes of the clean look (a size saved in layout mode always wins)
+local CLEAN = {
+    player = { w = 268, x = -219 }, target = { w = 268, x = 219 }, targettarget = { w = 130, h = 30 },
+    focus = { w = 206, h = 40 },
+}
+
 local BLIZZARD = {
     player = { "PlayerFrame" },
     target = { "TargetFrame", "ComboFrame" },
     targettarget = { "TargetFrameToT" },
     pet = { "PetFrame" },
     focus = { "FocusFrame" },
+    boss = { "BossTargetFrameContainer", "Boss1TargetFrame", "Boss2TargetFrame", "Boss3TargetFrame", "Boss4TargetFrame", "Boss5TargetFrame" },
     party = { "PartyMemberFrame1", "PartyMemberFrame2", "PartyMemberFrame3", "PartyMemberFrame4", "PartyFrame" },
 }
 
@@ -894,6 +916,7 @@ local function BlizzardBars(fr)
     local function add(b) if b and b.UnregisterAllEvents then bars[#bars + 1] = b end end
     add(fr.healthbar); add(fr.healthBar); add(fr.HealthBar)
     add(fr.manabar); add(fr.manaBar); add(fr.ManaBar)
+    add(fr.spellbar)
     local hbc = fr.HealthBarsContainer
     if hbc then add(hbc.healthBar); add(hbc.HealthBar) end
     return bars
@@ -922,6 +945,8 @@ local function HideBlizzard(key)
     end
 end
 
+UF.HideBlizzard = HideBlizzard
+
 -- Target of target: alone without a pet, an enemy's target is always you, so the frame stays hidden then
 -- (totSolo = true shows it anyway). The game runs the rule itself, so it works in combat.
 local AfterCombat
@@ -940,7 +965,10 @@ end
 
 local function Build(key)
     local def = DEFS[key]
+    local clean = CUI.BigLook and CUI.BigLook.On()
+    if clean and CLEAN[key] then for k, v in pairs(CLEAN[key]) do def[k] = v end end
     local f = CreateUnitFrame(def)
+    if clean then CUI.BigLook.Dress(f, key) end
     UF.frames[key] = f
     f:ClearAllPoints()
     f:SetPoint(def.point, UIParent, def.point, def.x, def.y)
@@ -1169,6 +1197,7 @@ function UF.Enable()
         if not ok then CUI:Print("|cFFFF9F43Unit Frames: party skipped (" .. tostring(err) .. ")|r") end
     end
     UF.StartRangeCheck()
+    if CUI.BigLook then CUI.BigLook.Start() end
     UF.SetupCombatIcon()
     UF.ApplyNameStyle()
     UF.ApplyTargetAccent()
@@ -1225,6 +1254,7 @@ function UF.ApplyPlayerPower()
         f.health:SetPoint("BOTTOMRIGHT", f.power, "TOPRIGHT", 0, 1)
         if was then UF:Update(f) end
     end
+    if f.cysBig then CUI.BigLook.Layout(f) end
     UF.FitPlayer()
 end
 
@@ -1271,7 +1301,7 @@ local function PlaceDebuffs()
     local cb = CUI.CastBar and CUI.CastBar.bars and CUI.CastBar.bars.target
     if cb then
         pcall(function()
-            if CysUIDB.castbar and CysUIDB.castbar.joinTarget then gap = gap + cb:GetHeight() - 1 return end
+            if CUI.CastBar.Spot("target") == "under" then gap = gap + CUI.CastBar.Drop(cb) return end
             local s = t:GetEffectiveScale()
             local tl, tb, tw = t:GetRect()
             local cs = cb:GetEffectiveScale()
@@ -1299,8 +1329,8 @@ function UF.DockToT()
     if InCombatLockdown() then AfterCombat(UF.DockToT) return end
     if DB().dockToT ~= false and t then
         local gap = 3
-        local cdb, cb = CysUIDB.castbar, CUI.CastBar and CUI.CastBar.bars and CUI.CastBar.bars.target
-        if cdb and cdb.joinTarget and cb then gap = gap + cb:GetHeight() - 1 end
+        local cb = CUI.CastBar and CUI.CastBar.bars and CUI.CastBar.bars.target
+        if cb and CUI.CastBar.Spot("target") == "under" then gap = gap + CUI.CastBar.Drop(cb) end
         f:ClearAllPoints()
         if UF.DebuffsUnder() then
             f:SetPoint("TOPLEFT", t, "TOPRIGHT", 6, 0)
@@ -1316,6 +1346,7 @@ function UF.DockToT()
         f:SetPoint("CENTER", m.mover, "CENTER", 0, 0)
         CUI:ApplyLayout("targettarget")
     end
+    if CUI.BossFrames and CUI.BossFrames.Dock then CUI.BossFrames.Dock() end -- the co-tank sits under it
 end
 
 -- Group leader: a small crown just left of the top-left corner of the leader's frame - on the party frames, and
@@ -1338,10 +1369,10 @@ function UF.UpdateLeaders()
                 f.leader:SetSize(18, 18)
                 f.leader:SetPoint("TOPRIGHT", f, "TOPLEFT", -2, 2)
                 f.leaderShadow:SetPoint("TOPLEFT", f.leader, "TOPLEFT", 1, -1)
-                if f.cysCell then -- party frames: smaller, sitting on the top edge
+                if f.cysCell or f.cysBig then -- smaller, sitting on the top edge
                     f.leader:SetSize(14, 14); f.leaderShadow:SetSize(14, 14)
                     f.leader:ClearAllPoints()
-                    f.leader:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 3, -4)
+                    f.leader:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 3, f.cysBig and -1 or -4)
                 end
             end
             local show = false
@@ -1365,7 +1396,7 @@ end
 -- a glance. A flat line of our own, no glow.
 function UF.ApplyTargetAccent()
     local f = UF.frames.target
-    if not f or not f.overlay then return end
+    if not f or not f.overlay or f.cysBig then return end
     if not f.accentLine then
         -- a crisp 1 px line in the theme color (follows the Border color setting) with a soft glow fading down
         local t = W.Texture(f.overlay, "ARTWORK", T.glow)
@@ -1399,7 +1430,7 @@ function UF.ApplyNameStyle()
     local db = DB()
     local size = db.nameSize or 10
     local function Style(f, corner, cornerSize, plainSize, right)
-        if not (f and f.name and f.health) then return end
+        if not (f and f.name and f.health) or f.cysBig then return end
         f.name:ClearAllPoints()
         f.name:SetShadowColor(0, 0, 0, 1) -- a dark drop shadow keeps the name readable on bright class colors
         f.name:SetShadowOffset(1, -1)
@@ -1434,6 +1465,7 @@ end
 function UF.SetupCombatIcon()
     local f = UF.frames.player
     if not f or f.cysCombat then return end
+    if f.cysBig then UF.ApplyCombatIcon = function() CUI.BigLook.State(f) end return end -- right after your name
     local holder = CreateFrame("Frame", nil, f)
     holder:SetSize(20, 20)
     holder:SetPoint("CENTER", f, "TOPRIGHT", -4, -2)
@@ -1468,13 +1500,16 @@ function UF.StartRangeCheck()
         for unit, f in pairs(UF.frames) do
             if f.IsShown and f:IsShown() then
                 local alpha = 1
+                local unit = f.unit or unit
+                local friend = unit:find("^party") or f.cysBig == "cotank"
+                    or (f.cysBig == "focus" and (Flag(UnitInParty(unit)) or Flag(UnitInRaid(unit)))) -- an enemy's range is not known
                 local locked
                 if f.cysCell and not UF.partyPreview and CUI.GroupLook.Changed(f, f.unit) then UF:Update(f) end -- resurrected, released...
-                if UF.partyPreview and f.cysCell then
+                if (UF.partyPreview and f.cysCell) or f.cysFake then
                     locked = true -- the preview sets its own
                 elseif f.cysCell and f.cysGone == "Offline" then
                     alpha = 0.5
-                elseif db.rangeFade ~= false and unit:find("^party") and UnitExists(unit) and UnitInRange then
+                elseif db.rangeFade ~= false and friend and UnitExists(unit) and UnitInRange then
                     local inRange, checked = UnitInRange(unit)
                     if Secret(inRange) or Secret(checked) then
                         -- WoW Forever: range is a locked true/false; the frame can still apply it as alpha
@@ -1493,6 +1528,11 @@ function UF.StartRangeCheck()
                 tf.rangeText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(9), "OUTLINE")
                 tf.rangeText:SetPoint("BOTTOMRIGHT", tf, "BOTTOMRIGHT", -5, 3)
                 tf.rangeText:SetTextColor(0.75, 0.75, 0.75)
+                if tf.cysBig then
+                    tf.rangeText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "OUTLINE")
+                    tf.rangeText:ClearAllPoints()
+                    tf.rangeText:SetPoint("BOTTOMRIGHT", tf.health, "BOTTOMRIGHT", -6, 2)
+                end
             end
             local txt = ""
             if db.targetRange ~= false and UnitExists("target") and UnitIsPlayer("target") and not UnitIsUnit("target", "player")
@@ -1703,6 +1743,12 @@ CUI:RegisterPage("Unit Frames", function(page)
         end, "Mana number (player): ")
     manaBtn:SetPoint("TOPLEFT", 4, -98)
 
+    local clean = CUI.BigLook.On()
+    W.Dropdown(page, 340, { { "clean", "clean, like the party and raid frames" }, { "old", "the older look" } },
+        function() return db.frameLook == "old" and "old" or "clean" end,
+        function(v) db.frameLook = v; CUI:Print("Frame look changed. Type /reload to see it.") end,
+        "Frame look (reload): "):SetPoint("TOPLEFT", 4, -126)
+
     local rfade = W.Checkbox(page, "Fade party members who are out of range", function() return db.rangeFade ~= false end,
         function(on) db.rangeFade = on end)
     rfade:SetPoint("TOPLEFT", 4, -156)
@@ -1726,23 +1772,38 @@ CUI:RegisterPage("Unit Frames", function(page)
         function(on) db.combatIcon = on and true or false; if UF.ApplyCombatIcon then UF.ApplyCombatIcon() end end)
     combat:SetPoint("TOPLEFT", 4, y - 4)
     y = y - 30
-    local corner = W.Checkbox(page, "Name and health on one top row (player and target)", function() return db.nameCorner ~= false end,
-        function(on) db.nameCorner = on and true or false; UF.ApplyNameStyle() end)
-    corner:SetPoint("TOPLEFT", 4, y - 4)
-    y = y - 28
-    local nameSize = W.Stepper(page, "Corner name size", function() return db.nameSize or 10 end,
-        function(v) db.nameSize = v; UF.ApplyNameStyle() end, 7, 14, 1)
-    nameSize:SetPoint("TOPLEFT", 24, y - 4)
-    y = y - 30
     local function RefreshAll() for _, f in pairs(UF.frames) do if UnitExists(f.unit) then UF:Update(f) end end end
-    for _, row in ipairs({
-        { "nameCornerSmall", "Corner names on target of target and pet too", UF.ApplyNameStyle },
-        { "eliteTag", "Elite / Rare / Boss tag beside the name", RefreshAll },
-        { "targetAccent", "Gold accent and soft glow along the top of the target frame", function() UF.ApplyTargetAccent() end },
+    local rows
+    if clean then
+        W.Stepper(page, "Text size", function() return db.frameText or 14 end,
+            function(v) db.frameText = v; CUI.BigLook.LayoutAll() end, 10, 18, 1):SetPoint("TOPLEFT", 4, y - 4)
+        y = y - 30
+        rows = {
+            { "missing", "Missing health on your frame and on friends", RefreshAll },
+            { "executeMark", "Execute mark at 20% on the target (Warrior, Paladin)", RefreshAll },
+            { "eliteTag", "Elite / Rare / Boss tag beside the name", RefreshAll },
+        }
+    else
+        local corner = W.Checkbox(page, "Name and health on one top row (player and target)", function() return db.nameCorner ~= false end,
+            function(on) db.nameCorner = on and true or false; UF.ApplyNameStyle() end)
+        corner:SetPoint("TOPLEFT", 4, y - 4)
+        y = y - 28
+        local nameSize = W.Stepper(page, "Corner name size", function() return db.nameSize or 10 end,
+            function(v) db.nameSize = v; UF.ApplyNameStyle() end, 7, 14, 1)
+        nameSize:SetPoint("TOPLEFT", 24, y - 4)
+        y = y - 30
+        rows = {
+            { "nameCornerSmall", "Corner names on target of target and pet too", UF.ApplyNameStyle },
+            { "eliteTag", "Elite / Rare / Boss tag beside the name", RefreshAll },
+            { "targetAccent", "Gold accent and soft glow along the top of the target frame", function() UF.ApplyTargetAccent() end },
+        }
+    end
+    for _, r in ipairs({
         { "matchHeights", "Player health bar as tall as the target's (when the player power bar is hidden)", function() UF.FitPlayer() end },
         { "dockToT", "Dock target of target to the target frame (off: place it yourself)", function() UF.DockToT() end },
         { "leaderIcon", "Crown beside the group leader (player and party frames)", function() UF.UpdateLeaders() end },
-    }) do
+    }) do rows[#rows + 1] = r end
+    for _, row in ipairs(rows) do
         local cb = W.Checkbox(page, row[2], function() return db[row[1]] ~= false end,
             function(on) db[row[1]] = on and true or false; row[3]() end)
         cb:SetPoint("TOPLEFT", 4, y - 4)
@@ -1752,12 +1813,13 @@ CUI:RegisterPage("Unit Frames", function(page)
         for _, f in pairs(UF.frames) do
             if f.health then f.health.cysPaint = nil end
             if f.power then f.power.cysPaint = nil end
+            f.cysBigKey = nil
         end
         RefreshAll(); UF.RefreshPartyPreview()
     end
-    local styleBtn = W.Dropdown(page, 340, {
+    local styleBtn = W.Dropdown(page, 340, clean and { { "gradient", "class and reaction color" }, { "dark", "dark, names in color" } } or {
             { "gradient", "Gradient (modern, default)" }, { "dark", "Dark (flat, deep colors)" }, { "bright", "Bright (flat class colors)" } },
-        function() return HealthStyle() end,
+        function() local v = HealthStyle(); return (clean and v ~= "dark") and "gradient" or v end,
         function(v) db.healthStyle = v; Repaint() end, "Health bar look: ")
     styleBtn:SetPoint("TOPLEFT", 4, y - 6)
     y = y - 34
@@ -1848,6 +1910,7 @@ CUI:RegisterPage("Unit Frames", function(page)
 
     local note = W.Notes(page, 4, y - 52, width, "", {
             "Frames can only be moved or resized out of combat.",
+            "The line on top of target of target: green = the mob is on you, yellow = you are losing it, blue = on your co-tank, orange = loose. It follows Threat coloring on the Nameplates page.",
             "Clear of the cooldown bars: if a Cys Cooldown bar runs into the player or target frame, the frame (and its layout box) slides outward, same size, until there is a small gap; it goes back when the bar gets narrower.",
             "Debuffs under the target frame: yours are big and keep the same order (Warrior: Sunder Armor, Thunder Clap, Rend, Demoralizing Shout; Sunder, Thunder Clap and Demoralizing Shout count from any Warrior). Other players' sit small under them. The time turns orange for the last 5 seconds.",
             "Raid frames have their own page (Raid Frames). Your own heals, big cooldowns, aggro and role icons are set there for both.",

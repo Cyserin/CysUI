@@ -5,6 +5,7 @@
 --   * grey while your interrupt is still on cooldown
 --   * a white tick at the point in the cast where it comes off cooldown
 --   * green from the moment it is ready
+--   * dark red when the cast can't be interrupted at all
 -- Used by the target cast bar and the nameplate cast bars. Works for every class that has an interrupt (for a
 -- Warrior it follows the stance: Pummel in Berserker, Shield Bash otherwise).
 --
@@ -130,6 +131,11 @@ local function Overlay(bar)
     o.tick = o.clip:CreateTexture(nil, "OVERLAY")
     o.tick:SetColorTexture(1, 1, 1, 0.95)
     o.tick:SetWidth(2)
+    -- a cast nobody can stop: dark red over the fill
+    o.no = bar:CreateTexture(nil, "ARTWORK", nil, 1)
+    o.no:SetColorTexture(0.56, 0.22, 0.19, 1)
+    o.no:SetAllPoints(bar:GetStatusBarTexture())
+    o.no:Hide()
     overlays[bar] = o
     return o
 end
@@ -232,6 +238,28 @@ end
 -- bar: the StatusBar showing the cast.  unit: whose cast.  info: { dur = timer object, channel = bool } on
 -- WoW Forever's locked casts, or { startT =, endT =, channel = } with plain times.
 -- Returns true when the bar is now colored by your interrupt (the caller's own color is replaced).
+-- "can't be interrupted" for the cast of a unit. The answer can be locked; it then goes straight into the game's own
+-- show / hide by true or false.
+local function Uninterruptible(unit)
+    local ok, name, _, _, _, _, _, _, no = pcall(UnitCastingInfo, unit)
+    if ok and (Secret(name) or name) then return no end
+    ok, name, _, _, _, _, _, no = pcall(UnitChannelInfo, unit)
+    if ok and (Secret(name) or name) then return no end
+end
+local function MarkNo(o, unit)
+    local no = Uninterruptible(unit)
+    if Secret(no) then
+        o.no:Show()
+        if not (pcall(o.no.SetAlphaFromBoolean, o.no, no, 1, 0) and pcall(o.clip.SetAlphaFromBoolean, o.clip, no, 0, 1)) then
+            o.no:Hide(); o.clip:SetAlpha(1)
+        end
+        return
+    end
+    o.no:SetAlpha(1)
+    o.no:SetShown(no and true or false)
+    o.clip:SetAlpha(no and 0 or 1) -- no line to wait for
+end
+
 function K.Apply(bar, unit, info)
     if not (bar and unit and info) or not K.Spell() then K.Clear(bar) return false end
     local okA, attack = pcall(UnitCanAttack, "player", unit)
@@ -240,6 +268,7 @@ function K.Apply(bar, unit, info)
     active[bar] = info
     Place(bar, o, info)
     Paint(bar, o)
+    MarkNo(o, unit)
     K.driver:Show()
     return true
 end
@@ -248,7 +277,7 @@ function K.Clear(bar)
     if not bar then return end
     active[bar] = nil
     local o = overlays[bar]
-    if o then o.clip:Hide() end
+    if o then o.clip:Hide(); o.no:Hide() end
 end
 
 local function Resample()

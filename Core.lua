@@ -520,9 +520,26 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.59",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.60",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.60", date = "2026-12-16",
+              added = {
+                  "Boss frames (new, Frames & Combat > Unit Frames, Boss & Co-tank tab): a frame for every boss of the fight with its raid mark, percent, who it is hitting, your own debuffs beside it and its cast under it. The bar takes your nameplate threat colors. Blizzard's boss frames are hidden while these are on.",
+                  "Co-tank frame (new, same page): when you are a tank and the group has another one, his health, what he is missing, a blue line while something is on him, and his debuffs big beside him with stacks and time. Click it to target him. It can also show for every role, or never.",
+                  "Focus frame: a cast bar under it, colored by your interrupt.",
+                  "Your cast bar: the whole cast time beside the time left, your lag in red at the end, time lost when you are hit, a mark for every tick of a channel, and a short green blink when the spell goes off. Each has its own switch.",
+                  "Cast Bar page: choose where your cast bar sits - under your frame, as a thin line along the bottom of your health bar, or in its own spot. The target's can sit under the target frame or in its own spot.",
+                  "Enemy casts you can't interrupt are dark red (target, focus, bosses and nameplates), when the game says so.",
+              },
+              improved = {
+                  "Player, target, target of target, pet and focus frames: a clean new look that matches the party and raid frames. Name top left, percent top right, missing health on you and on friends, dark red behind the health under 35%. Your sizes and spots stay. The older look is one dropdown away (Unit Frames > Frame look).",
+                  "Target frame: your threat sits inside the frame in words, Tagged shows when someone else has the mob, and a short mark shows Execute range.",
+                  "Target of target: a line on top shows who has the mob - green you, yellow you are losing it, blue your co-tank, orange loose. Its percent now keeps up during the fight.",
+                  "Player frame: crossed swords in combat or a moon while resting, right beside your name.",
+                  "Cast bars sit under your frame and the target frame unless you placed them yourself.",
+                  "Nameplates: the co-tank color asks the other tanks' own threat, so it also works where the game hides who a mob is looking at.",
+              } },
             { version = "0.58.59", date = "2026-12-16",
               added = {
                   "Inspect window: rebuilt to match the character sheet, and wider, so item levels and enchants no longer cover the character. Word tabs under the window, colored enchant names, and tidy PvP and Guild tabs.",

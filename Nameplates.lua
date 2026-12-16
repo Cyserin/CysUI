@@ -154,8 +154,35 @@ local function HasAggro(unit)
     return Ask(UnitIsUnit, unit .. "target", "player") and true or false
 end
 
--- Is the mob on another tank of your group? (their group role is Tank, or the raid made them a main tank)
+-- the other tanks of your group (their group role is Tank, or the raid made them a main tank), looked up again when
+-- the group changes
+local tanks
+local function Tanks()
+    if tanks then return tanks end
+    tanks = {}
+    if not IsInGroup() then return tanks end
+    local raid = IsInRaid()
+    for i = 1, raid and 40 or 4 do
+        local u = (raid and "raid" or "party") .. i
+        if Ask(UnitExists, u) and not Ask(UnitIsUnit, u, "player")
+            and (Ask(UnitGroupRolesAssigned, u) == "TANK" or Ask(GetPartyAssignment, "MAINTANK", u)) then tanks[#tanks + 1] = u end
+    end
+    return tanks
+end
+NP.Tanks = Tanks
+do
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED", "PLAYER_ENTERING_WORLD", "UNIT_NAME_UPDATE" }) do pcall(ev.RegisterEvent, ev, e) end
+    ev:SetScript("OnEvent", function() tanks = nil end)
+end
+
+-- Is the mob on another tank of your group?
 local function OnOtherTank(unit)
+    -- ask each tank's own threat first: in raids the game hides who the mob is looking at
+    for _, u in ipairs(Tanks()) do
+        local s = Ask(UnitThreatSituation, u, unit)
+        if type(s) == "number" and s >= 2 then return true end
+    end
     local t = unit .. "target"
     if not Ask(UnitExists, t) or Ask(UnitIsUnit, t, "player") then return false end
     if not (Ask(UnitInParty, t) or Ask(UnitInRaid, t)) then return false end
@@ -322,6 +349,8 @@ local function ThreatColor(unit)
     if db.coTank ~= false and OnOtherTank(unit) then return 0.25, 0.55, 1 end -- another tank has it
     return 1, 0.5, 0 -- loose
 end
+NP.ThreatColor = ThreatColor
+NP.HasExecute = function() return hasExecute end
 
 --------------------------------------------------------------------------------
 -- Auras (your own debuffs)

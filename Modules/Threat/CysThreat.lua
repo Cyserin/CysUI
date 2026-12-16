@@ -273,7 +273,7 @@ local function BuildList()
     local line = W.Texture(list, "BORDER", T.line)
     line:SetPoint("TOPLEFT", 1, -16); line:SetPoint("TOPRIGHT", -1, -16); line:SetHeight(1)
     list:Hide()
-    CUI:RegisterMovable(list, "threatlist", "Group Threat", { point = "CENTER", x = 420, y = -120, resizable = true, minW = 140 })
+    CUI:RegisterMovable(list, "threatlist", "Group Threat", { point = "CENTER", x = 440, y = -92, resizable = true, minW = 140 })
 end
 
 local function FillRow(r, name, nr, ng, nb, value, secret, tank, mine)
@@ -348,6 +348,17 @@ local function BuildTargetPct()
     tpText = tpFrame:CreateFontString(nil, "OVERLAY")
     tpText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(13), "OUTLINE")
     tpText:SetPoint("LEFT")
+    if tf.cysBig then -- the clean look has a spot for it inside the frame
+        tpFrame:ClearAllPoints()
+        tpFrame:SetPoint("BOTTOMRIGHT", tf.health, "BOTTOMRIGHT", -6, 2)
+        tpFrame:SetFrameLevel(tf.overlay:GetFrameLevel() + 1)
+        tpFrame.words = "Threat "
+        tpText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "OUTLINE")
+        tpText:SetShadowColor(0, 0, 0, 0.9)
+        tpText:SetShadowOffset(1, -1)
+        tpText:ClearAllPoints()
+        tpText:SetPoint("BOTTOMRIGHT")
+    end
     tpFrame:Hide()
     return true
 end
@@ -361,15 +372,15 @@ local function UpdateTargetPct(pct, status, tanking)
         tpFrame:Hide() return
     end
     if pct then
-        tpText:SetFormattedText("%d%%", floor(max(0, min(100, pct)) + 0.5))
+        tpText:SetFormattedText("%s%d%%", tpFrame.words or "", floor(max(0, min(100, pct)) + 0.5))
     else
         -- bosses: the number is locked, but the game can still print it
         local _, _, raw = UnitDetailedThreatSituation("player", "target")
-        if Secret(raw) then tpText:SetFormattedText("%.0f%%", raw) else tpFrame:Hide() return end
+        if Secret(raw) then tpText:SetFormattedText("%s%.0f%%", tpFrame.words or "", raw) else tpFrame:Hide() return end
     end
     local r, g, b = 1, 1, 1
     if IsTank() then
-        if tanking then r, g, b = 0.3, 0.85, 0.35 else r, g, b = 1, 0.35, 0.25 end
+        if tanking then r, g, b = 0.48, 0.89, 0.6 else r, g, b = 1, 0.6, 0.3 end
     elseif GetThreatStatusColor then
         local ok, cr, cg, cb = pcall(GetThreatStatusColor, status)
         if ok and cr then r, g, b = cr, cg, cb end

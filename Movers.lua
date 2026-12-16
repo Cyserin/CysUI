@@ -256,7 +256,7 @@ local function CategoryOf(m)
     if key:find("^bar_") or label:find("action bar") or label:find("stance") or label:find("micro menu")
         or key == "micromenu" or key == "cys_xp_bar" then return "bars" end
     if key == "raiddebuffs" then return "party" end -- boss debuffs matter in any group, not only raids
-    if key:find("^raid") or label:find("raid") then return "raid" end
+    if key:find("^raid") or label:find("raid") or key == "boss" or key == "cotank" then return "raid" end
     if key == "party" or key == "rolls" or key:find("^grouploot") or key == "lootwindow" or key == "groupcheck"
         or label:find("party") then return "party" end
     if key == "player" or key == "target" or key == "targettarget" or key == "pet" or key == "focus"
