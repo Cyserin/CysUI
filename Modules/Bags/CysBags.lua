@@ -555,17 +555,48 @@ end
 --------------------------------------------------------------------------------
 -- Equipment Manager sets & Dynamic Set Sub-Categories
 --------------------------------------------------------------------------------
-local setItemMap = {}        -- itemID -> setKey ("SET_Tank")
 local dynamicSetTitles = {}  -- setKey -> Title ("Set: Tank")
 ONE.sets = {}                -- itemID -> { every set it is in }, in the Equipment Manager's order
 ONE.order = {}               -- setKey -> 1, 2, 3... (its color, and its place in One bag)
+-- A set is one exact copy per slot, and the game says where that copy is. A second copy you loot is just an item.
+ONE.spots = {}               -- bag * 1000 + slot -> { [setKey] = true }: the set's own copy sits here
+ONE.any = {}                 -- itemID -> { [setKey] = true }: the game can't find that set's copy, so every copy counts
+ONE.memo = {}                -- bag * 1000 + slot -> the list ONE.Of made for it
+
+-- the bag and slot of an Equipment Manager location; nil, true = it is somewhere else (worn, in the bank); nil = not found
+function ONE.Where(loc)
+    if type(loc) ~= "number" or loc <= 1 or not EquipmentManager_GetLocationData then return nil end
+    local ok, d = pcall(EquipmentManager_GetLocationData, loc)
+    if not ok or not d then return nil end
+    if d.isBags and not d.isBank and d.bag and d.slot then return d.bag * 1000 + d.slot end
+    return nil, (d.isPlayer or d.isBank) and true or nil
+end
+-- the sets this copy belongs to, in order, or nil
+function ONE.Of(e)
+    local all = e and ONE.sets[e.itemID]
+    if not all then return nil end
+    if e.spare ~= nil then return not e.spare and all or nil end -- the sorter decides for itself (see Snapshot)
+    local at = e.bag * 1000 + e.slot
+    local l = ONE.memo[at]
+    if l == nil then
+        l = {}
+        local here, any = ONE.spots[at], ONE.any[e.itemID]
+        for _, k in ipairs(all) do
+            if (here and here[k]) or (any and any[k]) then l[#l + 1] = k end
+        end
+        ONE.memo[at] = l
+    end
+    return l[1] and l or nil
+end
 
 local function BuildSetLookup()
     wipe(setLookup)
-    wipe(setItemMap)
     wipe(dynamicSetTitles)
     wipe(ONE.sets)
     wipe(ONE.order)
+    wipe(ONE.spots)
+    wipe(ONE.any)
+    wipe(ONE.memo)
     local at = 0
 
     -- Blizzard's own Equipment Manager
@@ -581,10 +612,18 @@ local function BuildSetLookup()
                 ONE.order[setKey] = at
                 VALID_CATEGORY[setKey] = true
                 CATEGORY_TITLE[setKey] = "Set: " .. setName
-                for _, id in pairs(items) do
+                local okL, locs = pcall(C_EquipmentSet.GetItemLocations, setID)
+                for inv, id in pairs(items) do
                     if type(id) == "number" and id > 0 then
+                        local spot, elsewhere = ONE.Where(okL and type(locs) == "table" and locs[inv] or nil)
+                        if spot then
+                            ONE.spots[spot] = ONE.spots[spot] or {}
+                            ONE.spots[spot][setKey] = true
+                        elseif not elsewhere then
+                            ONE.any[id] = ONE.any[id] or {}
+                            ONE.any[id][setKey] = true
+                        end
                         setLookup[id] = true
-                        setItemMap[id] = setItemMap[id] or setKey
                         local l = ONE.sets[id]
                         if not l then l = {}; ONE.sets[id] = l end
                         if l[#l] ~= setKey then l[#l + 1] = setKey end -- two of the same ring count once
@@ -602,11 +641,12 @@ local function ResolveCategory(e)
     local manual = overrides and overrides[e.itemID]
     if manual and VALID_CATEGORY[manual] then return manual end
     
-    -- Check if item belongs to a specific named set
-    if setItemMap[e.itemID] then 
-        return setItemMap[e.itemID] 
+    -- Check if this copy belongs to a specific named set
+    local sets = ONE.Of(e)
+    if sets then
+        return sets[1]
     end
-    if e.highlight or setLookup[e.itemID] then 
+    if e.highlight then 
         return "SETS" 
     end
     
@@ -721,7 +761,7 @@ local function ItemAlpha(e)
     local lit = ONE.lit
     if lit and CysBags.one then
         local hit = false
-        for _, k in ipairs(e and ONE.sets[e.itemID] or {}) do if k == lit then hit = true end end
+        for _, k in ipairs(ONE.Of(e) or {}) do if k == lit then hit = true end end
         if not hit then return 0.25 end
     end
     if not e then return (CysBags.search or "") == "" and 1 or 0.25 end
@@ -749,7 +789,7 @@ function ONE.Marks(btn, e)
     btn.cysIcon:SetAlpha(junk and 0.45 or 1)
     if junk then btn.cysIcon:SetDesaturated(true) end
     if not on then return end
-    local sets = ONE.sets[e.itemID]
+    local sets = ONE.Of(e)
     local n = sets and min(#sets, 3) or 0
     if n == 0 and not e.isRecent then return end
     if not m then
@@ -1362,7 +1402,7 @@ function CysBags:LayoutOne()
     local pinned, inSet, have = {}, {}, {}
     local function Lift(e) -- pinned items and (unless marked in place) set items leave the plain grid
         if e.category == "PINNED" then pinned[#pinned + 1] = { e.bag, e.slot, e } return true end
-        if not marks and (setItemMap[e.itemID] or e.category == "SETS") then inSet[#inSet + 1] = { e.bag, e.slot, e } return true end
+        if not marks and (ONE.Of(e) or e.category == "SETS") then inSet[#inSet + 1] = { e.bag, e.slot, e } return true end
     end
     local grid = not split and Group() or nil
     local free, freeBag, freeSlot = 0, nil, nil
@@ -1391,7 +1431,7 @@ function CysBags:LayoutOne()
         for i, c in ipairs(pinned) do tinsert(grid, i, c) end
     end
     if #inSet > 0 then
-        local function At(c) return ONE.order[setItemMap[c[3].itemID] or ""] or 999 end
+        local function At(c) return ONE.order[(ONE.Of(c[3]) or {})[1] or ""] or 999 end
         sort(inSet, function(a, b)
             local x, z = At(a), At(b)
             if x ~= z then return x < z end
@@ -1400,7 +1440,7 @@ function CysBags:LayoutOne()
         groups[#groups + 1] = inSet
     end
     for _, list in pairs(slotEntries) do
-        for _, e in pairs(list) do for _, k in ipairs(ONE.sets[e.itemID] or {}) do have[k] = true end end
+        for _, e in pairs(list) do for _, k in ipairs(ONE.Of(e) or {}) do have[k] = true end end
     end
     local names = {}
     for k in pairs(have) do names[#names + 1] = k end
@@ -2143,6 +2183,14 @@ do
         self.moves, self.same, self.lastSig, self.age, self.waited, self.plan = 0, 0, nil, 1, 0, nil
         self.noReagent, self.noMerge, self.tried = {}, {}, nil
         self.info, self.rank = {}, {} -- what each item is, worked out once per sort
+        self.setCopies = {} -- how many copies of an item are a set's own; the sort moves them, so only the number is kept
+        for spot in pairs(ONE.spots) do
+            local _, _, _, _, link, _, bound = GetSlotItem(floor(spot / 1000), spot % 1000)
+            if link then
+                local id = link .. (bound and "b" or "")
+                self.setCopies[id] = (self.setCopies[id] or 0) + 1
+            end
+        end
         -- category order = the order of your sidebar; each equipment set stays together
         local cat = {}
         for i, s in ipairs(SECTIONS) do cat[s.key] = i end
@@ -2166,6 +2214,7 @@ do
     -- pos[i] = { bag, slot }; cur[i] = what is in it (nil = empty). Returns nil while a slot is still locked.
     local function Snapshot(reagent)
         local pos, cur, n = {}, {}, 0
+        local twins -- copies of set items that are not all the set's own
         for bag = reagent and REAGENT_BAG or FIRST_BAG, reagent and REAGENT_BAG or LAST_NORMAL_BAG do
             if reagent or GetBagFamily(bag) == 0 then
                 for slot = 1, (GetNumSlots(bag) or 0) do
@@ -2187,14 +2236,38 @@ do
                                 e.isQuest = IsQuestSlot(bag, slot)
                                 e.isBoE = not bound and BindsOnEquip(itemID)
                                 known.quest = e.isQuest
+                                e.spare = false
                                 known.rank = sorter.cat[ResolveCategory(e)] or 99
+                                if ONE.sets[itemID] and not ONE.any[itemID] then
+                                    e.spare = true
+                                    known.spare = sorter.cat[ResolveCategory(e)] or 99
+                                end
+                                e.spare = nil
                             end
                             sorter.rank[link .. (bound and "b" or "") .. (reagent and "r" or "")] = known
                         end
                         e.rank, e.isQuest = known.rank, known.quest
                         e.key = e.rank .. ":" .. itemID .. ":" .. e.count .. ":" .. e.name -- equal keys = same stack to us
                         cur[n] = e
+                        if known.spare and known.spare ~= known.rank then
+                            twins = twins or {}
+                            local id = link .. (bound and "b" or "")
+                            twins[id] = twins[id] or { known = known }
+                            tinsert(twins[id], e)
+                        end
                     end
+                end
+            end
+        end
+        -- Copies with the same link can't be told apart, so which one counts as the set's goes by place: the first ones
+        -- when sets sort before that kind of item, else the last ones. That way a finished sort stays finished.
+        for id, list in pairs(twins or {}) do
+            local own, known = sorter.setCopies[id] or 0, list.known
+            for i, e in ipairs(list) do
+                local isSet = known.rank < known.spare and i <= own or known.rank > known.spare and i > #list - own
+                if not isSet then
+                    e.rank = known.spare
+                    e.key = e.rank .. ":" .. e.itemID .. ":" .. e.count .. ":" .. e.name
                 end
             end
         end

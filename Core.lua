@@ -583,6 +583,7 @@ if CysChangelog then
                   "Raid and party frames: the dispel outline goes by the cures you know yourself. Before, it could light up for debuffs only someone else in the raid can remove.",
                   "Combo points: the marks above the target frame now change as soon as your points do, also in combat.",
                   "Damage Meter: DPS and fight length are right again when the game's own fight clock has been running for hours. Mid-fight the DPS part is left out until the fight ends; before, it showed a long number like 0.31003967043027.",
+                  "Bags: a second copy of an item from one of your equipment sets is no longer shown as part of the set. Only the copy the set uses is; the spare sits with your other gear.",
                   "Bags: the close button on Cys's Bags works in combat.",
                   "Bags: recipes for Bind on Equip items are listed with your trade goods instead of under Bind on Equip.",
                   "Bags: the Disenchant button and DE mode now cast when you click.",
