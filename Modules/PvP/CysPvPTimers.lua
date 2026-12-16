@@ -4,7 +4,8 @@
 -- Small bars that count down what matters in PvP:
 --   * your PvP flag (the 5 minutes before it drops after you leave a PvP area or stop fighting)
 --   * battleground queue: time waited, and the time left to enter once it pops
---   * battleground start, from the game's own start timer (the chat line until that one runs)
+--   * battleground start, from the game's own start timer (the chat line until that one runs). The game's red
+--     countdown bar gets the Cys look and its own spot in Layout mode; a group's pull countdown uses the same bar
 --   * bases, towers and graveyards being taken, read from the map (Arathi Basin, Alterac Valley, Darkspear
 --     Islands): any language, and a /reload keeps the time
 --   * who wins, when and with what score, and how many bases you need (Arathi Basin, Darkspear Islands)
@@ -26,7 +27,7 @@ local floor, max, min, huge = math.floor, math.max, math.min, math.huge
 
 CysUIDB.pvptimers = CysUIDB.pvptimers or {}
 local db = CysUIDB.pvptimers
-for k, v in pairs({ flag = true, queue = true, pop = true, start = true, nodes = true, score = true, need = true,
+for k, v in pairs({ flag = true, queue = true, pop = true, nodes = true, score = true, need = true,
                     flags = true, boss = true, rez = true, width = 260 }) do
     if db[k] == nil then db[k] = v end
 end
@@ -35,6 +36,9 @@ if not db.look2 then -- 0.58.61: icons and longer lines need more room than the 
     db.look2 = true
     if db.width == 220 then db.width = 260 end
 end
+
+if not db.startWhere then db.startWhere = "bar" end -- the start countdown: bar (its own), list (with the others), off (numbers only)
+db.start = nil
 
 local MAXBARS = 9
 local BAR_H, GAP = 24, 4
@@ -109,34 +113,39 @@ f:SetPoint("TOP", UIParent, "TOP", 330, -150)
 f:SetFrameStrata("MEDIUM")
 CUI:RegisterMovable(f, MOVER, "PvP Timers", { point = "TOP", x = 330, y = -150 })
 
+-- the same card as the Warnings: black edge, soft line outside, a thin line along the bottom
+local function Card(b)
+    local out = W.Texture(b, "BACKGROUND", EDGE, -3)
+    out:SetPoint("TOPLEFT", -1, 1); out:SetPoint("BOTTOMRIGHT", 1, -1)
+    W.Texture(b, "BACKGROUND", { 0, 0, 0, 1 }, -2):SetAllPoints()
+    local ink = W.Texture(b, "BACKGROUND", INK, -1)
+    ink:SetPoint("TOPLEFT", 1, -1); ink:SetPoint("BOTTOMRIGHT", -1, 1)
+    local track = W.Texture(b, "ARTWORK", TRACK, 1)
+    track:SetPoint("BOTTOMLEFT", 1, 1); track:SetPoint("BOTTOMRIGHT", -1, 1); track:SetHeight(2)
+end
+local function CardText(fs) fs:SetShadowColor(0, 0, 0, 0.9); fs:SetShadowOffset(1, -1) end
+
 local bars = {}
 local function Bar(i)
     if bars[i] then return bars[i] end
     local b = CreateFrame("Frame", nil, f)
     b:SetSize(db.width, BAR_H)
     b:SetPoint("TOPLEFT", 0, -(i - 1) * (BAR_H + GAP))
-    -- the same card as the Warnings: black edge, soft line outside, a thin line that runs down
-    local out = W.Texture(b, "BACKGROUND", EDGE, -3)
-    out:SetPoint("TOPLEFT", -1, 1); out:SetPoint("BOTTOMRIGHT", 1, -1)
-    W.Texture(b, "BACKGROUND", { 0, 0, 0, 1 }, -2):SetAllPoints()
-    local ink = W.Texture(b, "BACKGROUND", INK, -1)
-    ink:SetPoint("TOPLEFT", 1, -1); ink:SetPoint("BOTTOMRIGHT", -1, 1)
+    Card(b)
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetSize(19, 19)
     b.icon:SetPoint("TOPLEFT", 2, -2)
     b.fill = W.Texture(b, "ARTWORK", COLORS.neutral, -1)
     b.fill:SetPoint("TOPLEFT", 23, -1); b.fill:SetPoint("BOTTOM", 0, 1)
-    local track = W.Texture(b, "ARTWORK", TRACK, 1)
-    track:SetPoint("BOTTOMLEFT", 1, 1); track:SetPoint("BOTTOMRIGHT", -1, 1); track:SetHeight(2)
     b.line = W.Texture(b, "ARTWORK", COLORS.neutral, 2)
     b.line:SetPoint("BOTTOMLEFT", 1, 1); b.line:SetHeight(2)
     b.name = W.Text(b, 13, { 0.95, 0.95, 0.95 }, "LEFT")
-    b.name:SetShadowColor(0, 0, 0, 0.9); b.name:SetShadowOffset(1, -1)
+    CardText(b.name)
     b.name:SetPoint("LEFT", 28, 1)
     b.name:SetPoint("RIGHT", -50, 1)
     b.name:SetWordWrap(false)
     b.time = W.Text(b, 13, { 0.95, 0.95, 0.95 }, "RIGHT")
-    b.time:SetShadowColor(0, 0, 0, 0.9); b.time:SetShadowOffset(1, -1)
+    CardText(b.time)
     b.time:SetPoint("RIGHT", -7, 1)
     bars[i] = b
     return b
@@ -145,6 +154,79 @@ end
 local function SetWidth(w)
     f:SetWidth(w)
     for _, b in ipairs(bars) do b:SetWidth(w) end
+end
+
+--------------------------------------------------------------------------------
+-- The game's own countdown bar (battle start, and the group's pull countdown): same bar, our look, our spot.
+-- Only looks and place are touched, after the game has set it up; it still runs itself, big numbers included.
+--------------------------------------------------------------------------------
+local START_W = 260
+local spot = CreateFrame("Frame", "CysStartTimerFrame", UIParent)
+spot:SetSize(START_W, BAR_H)
+spot:SetPoint("TOP", UIParent, "TOP", 0, -98)
+CUI:RegisterMovable(spot, "starttimer", "Battle and pull countdown", { point = "TOP", x = 0, y = -98 })
+
+local dressed = {} -- the game's frame -> our pieces
+local function Dress(t)
+    local bar = t.bar
+    local d = {}
+    dressed[t] = d
+    for _, r in ipairs({ bar:GetRegions() }) do
+        if r ~= bar.timeText then r:SetAlpha(0) end -- the metal border and the old backdrop
+    end
+    bar:SetSize(START_W, BAR_H)
+    bar:ClearAllPoints(); bar:SetPoint("CENTER", t, "CENTER")
+    bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+    local fill = bar:GetStatusBarTexture()
+    fill:SetAlpha(1)
+    local c = COLORS.neutral
+    bar:SetStatusBarColor(c[1], c[2], c[3], 0.18)
+    Card(bar)
+    fill:SetDrawLayer("ARTWORK", 0)
+    d.line = W.Texture(bar, "ARTWORK", c, 2)
+    d.line:SetPoint("BOTTOMLEFT", 1, 1); d.line:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 0, 1); d.line:SetHeight(2)
+    d.name = W.Text(bar, 13, { 0.95, 0.95, 0.95 }, "LEFT"); CardText(d.name)
+    d.name:SetPoint("LEFT", 10, 1)
+    local time = bar.timeText
+    time:SetFont(CysUICompat.Font(), CysUICompat.FontSize(14), "")
+    time:SetTextColor(0.95, 0.95, 0.95); CardText(time)
+    time:SetDrawLayer("OVERLAY", 3)
+    time:ClearAllPoints(); time:SetPoint("RIGHT", -9, 1)
+    time:SetHeight(0)
+end
+local function PlaceStart()
+    local n = 0
+    for _, t in ipairs(TimerTracker and TimerTracker.timerList or {}) do
+        if t.bar and not t.isFree then
+            if not dressed[t] then Dress(t) end
+            local battle = t.type == 0
+            dressed[t].name:SetText(battle and "Battle begins" or t.type == 2 and "Pull" or "Starts in")
+            t:ClearAllPoints()
+            t:SetPoint("CENTER", spot, "CENTER", 0, -n * (BAR_H + GAP))
+            t.bar:SetShown(not battle or db.startWhere == "bar")
+            n = n + 1
+        end
+    end
+end
+if TimerTracker and TimerTracker_StartTimerOfType then
+    hooksecurefunc("TimerTracker_StartTimerOfType", PlaceStart)
+    PlaceStart() -- one that was already running (after a /reload)
+end
+local sampleStart
+local function SampleStart(on)
+    if on and not sampleStart then
+        sampleStart = CreateFrame("Frame", nil, spot)
+        sampleStart:SetAllPoints()
+        Card(sampleStart)
+        local c = COLORS.neutral
+        local fill = W.Texture(sampleStart, "ARTWORK", { c[1], c[2], c[3], 0.18 }, 0)
+        fill:SetPoint("TOPLEFT", 1, -1); fill:SetPoint("BOTTOMLEFT", 1, 1); fill:SetWidth(START_W * 0.7)
+        local line = W.Texture(sampleStart, "ARTWORK", c, 2)
+        line:SetPoint("BOTTOMLEFT", 1, 1); line:SetSize(START_W * 0.7, 2)
+        local a = W.Text(sampleStart, 13, { 0.95, 0.95, 0.95 }, "LEFT"); CardText(a); a:SetPoint("LEFT", 10, 1); a:SetText("Battle begins")
+        local b = W.Text(sampleStart, 14, { 0.95, 0.95, 0.95 }, "RIGHT"); CardText(b); b:SetPoint("RIGHT", -9, 1); b:SetText("1:24")
+    end
+    if sampleStart then sampleStart:SetShown(on and true or false) end
 end
 
 --------------------------------------------------------------------------------
@@ -367,7 +449,9 @@ end
 local list = {}
 local function Put(t) list[#list + 1] = t end
 local function Wants(key)
-    if key == "start" then return db.start elseif key == "flags" then return db.flags end
+    if key == "start" then -- the game's own bar shows it, unless you want it in this list or only the chat line is known
+        return db.startWhere == "list" or (db.startWhere == "bar" and not (timers.start.exact and TimerTracker))
+    elseif key == "flags" then return db.flags end
     return db.nodes
 end
 
@@ -548,6 +632,7 @@ local SAMPLE = {
 local function Test(on)
     if on == nil then on = not test end
     test = on and SAMPLE or nil
+    SampleStart(on)
     Paint()
 end
 local wasLayout
@@ -580,9 +665,10 @@ end
 CUI:RegisterPage("PvP Timers", function(page)
     local width = 480
     local y = -4
-    local function Part(title, rows)
+    local function Part(title, rows, first)
         W.Header(page, title, width):SetPoint("TOPLEFT", 0, y)
         y = y - 30
+        if first then first() end
         for _, o in ipairs(rows) do
             local key = o[1]
             W.Checkbox(page, o[2], function() return db[key] end, function(on) db[key] = on; Paint() end):SetPoint("TOPLEFT", 4, y)
@@ -591,14 +677,20 @@ CUI:RegisterPage("PvP Timers", function(page)
         y = y - 8
     end
     Part("In a battleground", {
-        { "start", "Battle start countdown" },
         { "nodes", "Bases, towers and graveyards being taken" },
         { "score", "Who wins, when, and the final score" },
         { "need",  "How many bases you need to win" },
         { "flags", "When the flags are back" },
         { "boss",  "The enemy boss's buff (Alterac Valley)" },
         { "rez",   "Spirit Healer's next resurrection (as a ghost)" },
-    })
+    }, function()
+        local l = W.Text(page, 12, T.text)
+        l:SetPoint("TOPLEFT", 4, y - 4)
+        l:SetText("Battle start countdown")
+        W.Dropdown(page, 230, { { "bar", "Its own bar" }, { "list", "With the other timers" }, { "off", "Only the big numbers" } },
+            function() return db.startWhere end, function(v) db.startWhere = v; PlaceStart(); Paint() end):SetPoint("TOPLEFT", 206, y)
+        y = y - 28
+    end)
     Part("Everywhere", {
         { "queue", "Queue: time waited, time left to enter" },
         { "pop",   "Flash the taskbar icon when a queue pops" },
@@ -619,7 +711,7 @@ CUI:RegisterPage("PvP Timers", function(page)
         "Bars are colored by the side taking the base. They go away when it is taken or defended.",
         "Final score: for Arathi Basin and Darkspear Islands. It counts the bases being taken right now as held when their time is up.",
         "A time with < in front: it was already being taken when you joined, so it can be done sooner.",
-        "Move the bars in Layout mode (PvP Timers).",
+        "Move the bars in Layout mode: PvP Timers, and Battle and pull countdown. A group's pull countdown uses that bar too.",
     })
 end)
 

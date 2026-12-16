@@ -246,15 +246,20 @@ local function SkinWindow(i)
     cf.cysSkinned = true
     local db = DB()
 
-    -- short channel names (switch: Chat page). Chat windows are not protected, so wrapping their AddMessage is
-    -- safe (it is how chat addons rename channels); locked Forever lines pass through untouched.
-    local origAdd = cf.AddMessage
-    cf.AddMessage = function(self, text, ...)
-        if DB().shortChannels and not CysUICompat.Secret(text) and type(text) == "string" then
-            local ok, s = pcall(ShortChannels, text)
-            if ok and s then text = s end
-        end
-        return origAdd(self, text, ...)
+    -- short channel names (switch: Chat page): done on the lines on screen, right after the game has written them.
+    -- NEVER replace the window's AddMessage for this. The game calls it itself (battleground join lines, for one),
+    -- everything it does after that call then counts as ours, and it stops on its own locked tables, every frame.
+    if cf.RefreshDisplay then
+        hooksecurefunc(cf, "RefreshDisplay", function(self)
+            if not DB().shortChannels or type(self.visibleLines) ~= "table" then return end
+            for _, line in ipairs(self.visibleLines) do
+                local text = line:IsShown() and line:GetText()
+                if not CysUICompat.Secret(text) and type(text) == "string" and text:find("|Hchannel:", 1, true) then
+                    local ok, s = pcall(ShortChannels, text)
+                    if ok and s and s ~= text then line:SetText(s) end
+                end
+            end
+        end)
     end
 
     -- capture lines for the Copy window (works even if the skin is off)
@@ -697,8 +702,20 @@ local function BGSpamFilter(_, _, msg)
     return false
 end
 
+-- In a battleground the lines reach addons locked, so the filter above never sees them. The game itself collects
+-- them for the first minute and then prints "12 players have joined the battle" every few seconds. Its clock lives
+-- in this frame's OnUpdate: stopped, it keeps collecting (so no line shows) and never prints.
+local function QuietBGJoins()
+    local f = _G.BattlegroundChatFilters
+    if not f then return end
+    f:HookScript("OnEvent", function(self, event)
+        if event == "PLAYER_ENTERING_BATTLEGROUND" and DB().hideBGJoins ~= false then self:SetScript("OnUpdate", nil) end
+    end)
+end
+
 function Chat.Enable()
     local db = DB()
+    Guarded("battleground joins", QuietBGJoins)
     for i = 1, NUM_WINDOWS do Guarded("window " .. i, SkinWindow, i) end
     for i = 2, NUM_WINDOWS do Guarded("unclamp " .. i, Unclamp, _G["ChatFrame" .. i]) end
 

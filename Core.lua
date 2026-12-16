@@ -617,6 +617,7 @@ if CysChangelog then
                   "PvP Timers: who wins the battleground, when, and with what score, worked out from the points, the bases held and the ones being taken right now (Arathi Basin, Darkspear Islands).",
                   "PvP Timers: how many bases you have to hold to win from here.",
                   "PvP Timers: when the flags are back after a capture (Warsong Gulch, Darkspear Islands), and how long the enemy boss keeps his buff in Alterac Valley, with one stack less for every tower you burn.",
+                  "PvP Timers: the game's red countdown bar before a battle has the Cys look and its own spot in Layout mode (Battle and pull countdown). A group's pull countdown uses the same bar. Or show the start with the other timers: PvP Timers > Battle start countdown.",
                   "PvP Timers: the taskbar icon flashes when a queue pops, and you hear it even with sound effects off.",
               },
               improved = {
@@ -658,6 +659,8 @@ if CysChangelog then
                   "Addon conflicts: Cys's UI asks which timers you want when Capping is also on.",
               },
               fixed = {
+                  "Battlegrounds: the chat repeated 'players have joined the battle' without end and errors piled up at the start of a match. The short channel names caused it and work in a different way now.",
+                  "Chat: hiding the join and leave lines of a battleground also hides the game's own count of players joining.",
                   "Unit Frames: switching off Dock target of target, or Sit beside the target frame for the co-tank, could stop with an error.",
                   "Weapon Swap: two sets that share a weapon (sword and sword, sword and shield) were mixed up. The key could put on the set you already had on, and the box marked both sets as worn. Both hands count now.",
                   "Weapon Swap: a press that the game ignored in a fight no longer puts the key out of step. It checks what you are wearing on every press, and it acts the moment the key goes down.",
