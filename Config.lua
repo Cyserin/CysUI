@@ -25,7 +25,7 @@ local GROUPS = {
     { "Frames & Combat",  { "Unit Frames", "Raid Frames", "Boss & Co-tank", "Cast Bar", "PlayerAuras", "Nameplates", "Raid Debuffs", "Action Bars", "Click-Casting",
                             "Damage Meter", "Details Skin",
                             "Warnings", "Swing Timer", "Threat", "Buff Helper", "Mana Tick",
-                            "Marker Wheel", "Weapon Swap", "Trinkets", "Vehicle Exit", "Flight Timer", "Quest Starter",
+                            "Marker Wheel", "Weapon Swap", "Trinkets", "Flight Timer", "Quest Starter",
                             "Combat Text", "Cooldown Manager", "Resource Bar", "Interrupts", "PvP Timers" } },
     { "Items & Leveling", { "Vendor", "Bags", "Consumables", "Loot", "Roll Tracker", "Crate Tracker", "Tracked Recipes", "Upgrade",
                             "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Characters", "Waypoints" } },
@@ -41,10 +41,10 @@ local MERGED = {
     { "Nameplates",     { "Nameplates", "Raid Debuffs" } },
     { "Damage Meter",   { "Damage Meter", "Details Skin" } },
     { "Combat Helpers", { "Swing Timer", "Threat", "Buff Helper", "Mana Tick" } },
-    { "Handy Extras",   { "Marker Wheel", "Weapon Swap", "Trinkets", "Vehicle Exit", "Flight Timer", "Quest Starter" } },
+    { "Handy Extras",   { "Marker Wheel", "Weapon Swap", "Trinkets", "Flight Timer", "Quest Starter" } },
     { "Vendor & Bags",  { "Vendor", "Bags", "Consumables" } },
     { "Loot",           { "Loot", "Roll Tracker", "Crate Tracker" } },
-    { "Leveling",       { "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Characters" } },
+    { "Leveling",       { "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Characters" }, "Quests & Characters" },
 }
 local TAB_NAMES = { PlayerAuras = "Player Auras", ["Cys's UI Users"] = "Cys's UI Users" }
 local TAB_H = 30
@@ -64,6 +64,13 @@ local COMBINED = {
 local function CombinePages()
     if CUI.pagesCombined then return end
     CUI.pagesCombined = true
+    -- leveling tools that don't load on this character (it is level 60) have no page either
+    for key, title in pairs(CUI.LEVELING) do
+        local def = CUI.modules[key]
+        if def and def.resting then
+            for i = #CUI.pages, 1, -1 do if CUI.pages[i].title == title then table.remove(CUI.pages, i) end end
+        end
+    end
     for _, c in ipairs(COMBINED) do
         local parts, at = {}, nil
         for _, title in ipairs(c[2]) do
@@ -110,9 +117,11 @@ local function BuildTabGroups()
         local list = {}
         for _, t in ipairs(m[2]) do if byT[t] then list[#list + 1] = byT[t] end end
         if #list > 1 then
-            local g = { name = m[1], pages = list }
+            local name = m[1]
+            if m[3] and not (byT["XP Bar"] or byT["Kill Tracker"] or byT["Dungeon Runs"]) then name = m[3] end -- level 60
+            local g = { name = name, pages = list }
             for _, i in ipairs(list) do tabGroup[i] = g end
-            LABELS[CUI.pages[list[1]].title] = m[1]
+            LABELS[CUI.pages[list[1]].title] = name
         end
     end
 end
@@ -378,6 +387,9 @@ local STATUS = {
     enable  = "|cFFFFD100Reload to enable|r",
     disable = "|cFFFFD100Reload to disable|r",
     off     = "|cFF777777Off|r",
+    rests   = "|cFF777777Not loaded at 60|r",
+    wake    = "|cFFFFD100Reload to load it|r",
+    rest    = "|cFFFFD100Reload to put it away|r",
 }
 
 local function RefreshModules(page)
@@ -392,6 +404,8 @@ local function RefreshModules(page)
         if blocked then
             local req = CUI.modules[def.requires]
             row.status:SetText("|cFFFF9F43Needs " .. (req and req.name or def.requires) .. "|r")
+        elseif on and def.loadedEnabled and (def.resting or CUI:Rests(key)) then -- a leveling tool on a level 60
+            row.status:SetText(not def.resting and STATUS.rest or CUI:Rests(key) and STATUS.rests or STATUS.wake)
         elseif on and def.loadedEnabled then
             row.status:SetText(STATUS.active)
         elseif on then
@@ -401,17 +415,22 @@ local function RefreshModules(page)
         else
             row.status:SetText(STATUS.off)
         end
-        row.open:SetShown(def.open ~= nil and on and def.loadedEnabled and not blocked)
+        row.open:SetShown(def.open ~= nil and on and def.loadedEnabled and not blocked and not def.resting)
+        if row.keep then
+            row.keep:Refresh()
+            row.keep:SetActive(on)
+        end
     end
     UpdateFooter()
 end
 
 -- Modules page groups, most-used first. Modules not listed land in "Other".
 local MODULE_GROUPS = {
-    { "Frames & Combat",  { "unitframes", "raidframes", "bossframes", "actionbars", "castbar", "nameplates", "raiddebuffs", "playerAuras", "killtracker", "damagemeters", "meter", "swing", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "vehicleexit", "alerts", "missingbuffs", "buffhelper", "manatick", "combattext", "cooldowns", "resource", "interrupt", "pvptimers" } },
-    { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "xpbar", "runs", "characters", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight", "waypoints" } },
-    { "Bags & Loot",      { "bags", "vendor", "consumables", "grouploot", "rolls", "upgrade", "queststart", "crates", "recipes" } },
-    { "Character & Class", { "skills", "totems", "ranks", "talentplan", "healadvisor", "warrior", "classmacros" } },
+    { "Frames & Combat",  { "unitframes", "raidframes", "bossframes", "actionbars", "castbar", "nameplates", "raiddebuffs", "playerAuras", "damagemeters", "meter", "swing", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "alerts", "missingbuffs", "buffhelper", "manatick", "combattext", "cooldowns", "resource", "interrupt", "pvptimers" } },
+    { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "characters", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight", "waypoints" } },
+    { "Bags & Loot",      { "bags", "vendor", "consumables", "grouploot", "rolls", "upgrade", "crates", "recipes" } },
+    { "Character & Class", { "skills", "totems", "healadvisor", "warrior", "classmacros" } },
+    { "Leveling tools",   { "xpbar", "killtracker", "runs", "levelup", "ranks", "talentplan", "queststart" } },
 }
 
 CUI:RegisterPage("Modules", function(page)
@@ -493,6 +512,14 @@ CUI:RegisterPage("Modules", function(page)
         row.desc:SetJustifyV("TOP")
         row.desc:SetText(def.desc or "")
 
+        if CUI.LEVELING[key] then -- they put themselves away on a level 60 character
+            row.keep = W.Checkbox(row, "Keep it at level 60" .. ((CUI.startLevel or 0) >= CUI.LEVEL_CAP and " (reload)" or ""),
+                function() return not CUI:HidesAtMax(key) end,
+                function(on) CUI:SetHidesAtMax(key, not on) end)
+            row.keep:SetPoint("TOPLEFT", row.desc, "BOTTOMLEFT", 0, -6)
+            row.keep.onChange = function() RefreshModules(page) end
+        end
+
         row.status = W.Text(row, 11, T.text, "RIGHT")
         row.status:SetPoint("TOPRIGHT", -10, -10)
 
@@ -545,7 +572,7 @@ CUI:RegisterPage("Modules", function(page)
             else
                 local row = it.row
                 row:Show()
-                local h = math.max(62, 28 + math.ceil(row.desc:GetStringHeight() or 0) + 10)
+                local h = math.max(62, 28 + math.ceil(row.desc:GetStringHeight() or 0) + 10 + (row.keep and 26 or 0))
                 row:SetHeight(h)
                 row:ClearAllPoints()
                 row:SetPoint("TOPLEFT", 0, y)
@@ -1534,6 +1561,9 @@ function CUI:OpenConfig(pageTitle)
     CUI:ShowWindow(window)
     for i, page in ipairs(CUI.pages) do
         if page.title == pageTitle or (page.aliases and page.aliases[pageTitle]) then SelectPage(i) return end
+    end
+    for key, title in pairs(CUI.LEVELING) do -- put away on this level 60 character: the Modules page says so
+        if title == pageTitle and CUI.modules[key] and CUI.modules[key].resting then CUI:OpenConfig("Modules") return end
     end
 end
 

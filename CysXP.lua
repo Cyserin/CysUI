@@ -30,7 +30,6 @@ local function DB()
     local db = CysUIDB.xpbar
     if db.show == nil then db.show = true end
     if db.textMode == nil then db.textMode = 1 end
-    if db.hideAtMax == nil then db.hideAtMax = true end
     if db.questXP == nil then db.questXP = true end
     if db.questBar == nil then db.questBar = true end
     if db.killsText == nil then db.killsText = true end
@@ -55,7 +54,7 @@ local function Refresh()
     if not bar then return end
     local db = DB()
     local level = UnitLevel("player") or 1
-    if not db.show or (db.hideAtMax and level >= LEVEL_CAP) then
+    if not db.show or (CUI:HidesAtMax("xpbar") and level >= LEVEL_CAP) then
         bar:Hide()
         return
     end
@@ -432,8 +431,8 @@ CUI:RegisterPage("XP Bar", function(page)
         function(v) db.textMode = v; db.onBarsText = true; Refresh() end, "Numbers on the bar: ")
     mode:SetPoint("TOPLEFT", 4, -66)
 
-    local cap = W.Checkbox(page, "Hide it at max level", function() return db.hideAtMax end,
-        function(on) db.hideAtMax = on; Refresh() end)
+    local cap = W.Checkbox(page, "Hide it at level 60", function() return CUI:HidesAtMax("xpbar") end,
+        function(on) CUI:SetHidesAtMax("xpbar", on); Refresh() end)
     cap:SetPoint("TOPLEFT", 4, -98)
     local q = W.Checkbox(page, "Include quest log XP in the tooltip", function() return db.questXP end,
         function(on) db.questXP = on end)

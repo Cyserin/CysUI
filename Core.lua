@@ -237,6 +237,37 @@ function CUI:GetModuleSwitches()
     return out
 end
 
+--------------------------------------------------------------------------------
+-- Leveling tools: they don't load on a character that logs in at the level cap (no window, no Layout mode box,
+-- no settings page). Their switches stay as they are, so alts keep using them. CysUIDB.leveling.keep[key] = true
+-- keeps one at 60; the choice is on the Modules page.
+--------------------------------------------------------------------------------
+CUI.LEVEL_CAP = 60
+CUI.LEVELING = { -- module key = its settings page
+    xpbar = "XP Bar", killtracker = "Kill Tracker", runs = "Dungeon Runs", levelup = "Level-Up Spells",
+    ranks = "Spell Ranks", talentplan = "Talent Planner", queststart = "Quest Starter",
+}
+function CUI:HidesAtMax(key)
+    if not self.LEVELING[key] then return false end
+    local l = CysUIDB and CysUIDB.leveling
+    return not (l and l.keep and l.keep[key])
+end
+function CUI:SetHidesAtMax(key, hide)
+    CysUIDB.leveling = CysUIDB.leveling or {}
+    CysUIDB.leveling.keep = CysUIDB.leveling.keep or {}
+    CysUIDB.leveling.keep[key] = (not hide) and true or nil
+end
+-- should this one be away on this character? Goes by the level this session started at, so nothing
+-- disappears in the middle of the session you reach 60 in (that level still has spells to train).
+function CUI:Rests(key)
+    return (self.startLevel or 0) >= self.LEVEL_CAP and self:HidesAtMax(key)
+end
+local function StartLevel()
+    local ok, n = pcall(UnitLevel, "player")
+    n = ok and type(n) == "number" and n or 0
+    return math.max(n, tonumber(CysUICharDB.level) or 0) -- this early the game may not know the level yet
+end
+
 -- Replace this character's switches (used by Import settings and Reset everything)
 function CUI:SetModuleSwitches(tbl)
     CysUICharDB = CysUICharDB or {}
@@ -272,6 +303,7 @@ function CUI:HasPendingReload()
     for _, key in ipairs(self.order) do
         local def = self.modules[key]
         if def.loadedEnabled ~= nil and def.loadedEnabled ~= self:IsModuleEnabled(key) then return true end
+        if def.loadedEnabled and (def.resting or false) ~= self:Rests(key) then return true end
     end
     return false
 end
@@ -304,7 +336,8 @@ function CUI:DebugLines()
     for _, key in ipairs(self.order) do
         local def = self.modules[key]
         local on = self:IsModuleEnabled(key)
-        local note = (def.loadedEnabled ~= nil and def.loadedEnabled ~= on) and "  (reload pending)" or ""
+        local note = (def.loadedEnabled ~= nil and def.loadedEnabled ~= on) and "  (reload pending)"
+            or def.resting and "  (leveling tool, not loaded at 60)" or ""
         L[#L + 1] = format("  %-8s %s%s", key, on and "on" or "OFF", note)
     end
     local present, missing = {}, {}
@@ -361,7 +394,8 @@ events:SetScript("OnEvent", function(_, event, arg1)
         -- Raid Debuffs, Armory, Equipment Flyout, Bank): drop what they left in the saved settings,
         -- in the live settings and in every saved profile. Old Armory sets also stop showing as bag categories.
         -- Phase 4 cleanup also drops the Era world-map position (map) and the blue Shamans switch (blueShaman).
-        for _, k in ipairs({ "combatLog", "combatText", "taunt", "tremor", "raidDebuffs", "armory", "map", "blueShaman" }) do
+        -- vehicleexit: part of the Flight Timer since 0.58.61.
+        for _, k in ipairs({ "combatLog", "combatText", "taunt", "tremor", "raidDebuffs", "armory", "map", "blueShaman", "vehicleexit" }) do
             CysUIDB[k] = nil
             local list = type(CysUIDB.profiles) == "table" and CysUIDB.profiles.list
             if type(list) == "table" then
@@ -374,6 +408,16 @@ events:SetScript("OnEvent", function(_, event, arg1)
         -- per-character module switches; a character's first login copies the account-wide ones
         CysUICharDB = CysUICharDB or {}
         if type(CysUICharDB.modules) ~= "table" then CUI:SetModuleSwitches(CysUIDB.modules) end
+        if type(CysUIDB.leveling) ~= "table" then -- the XP bar and Kill Tracker had their own "hide at max level" before
+            CysUIDB.leveling = { keep = {} }
+            for _, k in ipairs({ "xpbar", "killtracker" }) do
+                if type(CysUIDB[k]) == "table" and CysUIDB[k].hideAtMax == false then CysUIDB.leveling.keep[k] = true end
+            end
+        end
+        CUI.startLevel = StartLevel()
+        for key in pairs(CUI.LEVELING) do
+            if CUI.modules[key] then CUI.modules[key].resting = CUI:Rests(key) end
+        end
         if CUI.W and CUI.W.ApplyWindowStyle then CUI.W.ApplyWindowStyle() end -- before any window is built
         if CUI.W and CUI.W.ApplyBorderStyle then CUI.W.ApplyBorderStyle() end
         -- modules registered before the settings existed (the ones living in this addon)
@@ -385,7 +429,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         -- exist. Switched-off modules, other classes' modules and modules missing a requirement are skipped.
         for _, key in ipairs(CUI.order) do
             local def = CUI.modules[key]
-            if def.body and def.loadedEnabled and CUI:ClassAllowed(def) then
+            if def.body and def.loadedEnabled and not def.resting and CUI:ClassAllowed(def) then
                 local req = def.requires and CUI.modules[def.requires]
                 if not def.requires or (req and req.ran) then
                     if CysUIDB.perf and CUI.Perf then pcall(setfenv, def.body, CUI.Perf.Env(key)) end -- measuring mode
@@ -403,7 +447,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         end
         for _, key in ipairs(CUI.order) do
             local def = CUI.modules[key]
-            if def.onEnable and def.loadedEnabled then
+            if def.onEnable and def.loadedEnabled and not def.resting then
                 if CysUIDB.perf and CUI.Perf then pcall(setfenv, def.onEnable, CUI.Perf.Env(key)) end -- measuring mode
                 local ok, err = pcall(def.onEnable)
                 if not ok then CUI:Print("|cFFFF4040" .. key .. " failed to start:|r " .. tostring(err)) end
@@ -411,6 +455,30 @@ events:SetScript("OnEvent", function(_, event, arg1)
         end
     end
 end)
+
+-- the level this character has, for the next login; and one line in your own chat when you reach the cap
+do
+    local ev = CreateFrame("Frame")
+    ev:RegisterEvent("PLAYER_LOGIN")
+    ev:RegisterEvent("PLAYER_LEVEL_UP")
+    ev:SetScript("OnEvent", function(_, event, level)
+        if event == "PLAYER_LOGIN" then
+            CysUICharDB.level = UnitLevel("player")
+            return
+        end
+        level = tonumber(level) or UnitLevel("player")
+        CysUICharDB.level = level
+        if level ~= CUI.LEVEL_CAP then return end
+        local going
+        for key in pairs(CUI.LEVELING) do
+            local def = CUI.modules[key]
+            if def and def.loadedEnabled and CUI:HidesAtMax(key) then going = true end
+        end
+        if going then
+            CUI:Print("Level 60, congratulations! The leveling tools (XP bar, Spell Ranks, Talent Planner and so on) are put away from your next login or /reload. To keep one: /cui > Modules > Leveling tools.")
+        end
+    end)
+end
 
 SLASH_CYSUI1 = "/cui"
 SLASH_CYSUI2 = "/cysui"
@@ -534,8 +602,11 @@ if CysChangelog then
                   "Warnings page: pick Big, Small or Off and a sound for each warning. Show examples (or /cuiwarn) plays them.",
                   "Cooldown Manager: every bar has a Shows box. Pick the stances or forms the bar is for, your primary or secondary talents, or a talent you need to have (or not have). Make one bar for Cat Form and one for Bear Form, and each comes up by itself.",
                   "Cooldown Manager: a single spell can follow a talent too. Click its icon under Your bars.",
+                  "Flight Timer: a Land button on the card asks to land at the next stop. In a vehicle the same spot shows a small card with a Leave button.",
               },
               improved = {
+                  "Leveling tools step aside at level 60: XP Bar, Kill Tracker, Dungeon Runs, Level-Up Spells, Spell Ranks, Talent Planner and Quest Starter no longer load on your level 60 characters, so their windows, Layout mode boxes and settings pages are gone there. Alts keep them. Want one back at 60? Turn it on under Modules > Leveling tools.",
+                  "Vehicle Exit is part of the Flight Timer now: one card, one box in Layout mode. If you had Vehicle Exit switched off, the button stays off.",
                   "Bags: the Disenchant button no longer disenchants anything by itself. Left-click it and the items that can be disenchanted glow; left-click the ones you want gone, right-click one to keep it for good. Closing your bags or entering a fight turns the mode off, and a click right after items move in the bag is ignored.",
                   "Combat Text (Frames & Combat > Combat Text): Game, Frame and Scrolling Combat Text are one module with one page. For hits on you and for hits on your target, pick rising numbers, one still number, both or off. Your old choices carry over.",
                   "Combat Text: new look. Softer colors, commas in big numbers, crits that stand out, and a partly blocked hit says Block. The numbers line up on the inner edge of your player and target frames and start above trinkets, buffs or anything else you placed there. If you never changed their size, they are a little bigger.",

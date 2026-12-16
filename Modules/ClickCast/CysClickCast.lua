@@ -598,7 +598,7 @@ local function Dock()
         rk:HookScript("OnHide", function() CC.Sync() end)
     end
     if rk and rk:IsShown() then return rk, 0 end
-    local ranksOn = CUI.modules and CUI.modules.ranks and CUI:IsModuleEnabled("ranks")
+    local ranksOn = CUI.modules and CUI.modules.ranks and CUI.modules.ranks.ran
     return host, ranksOn and -28 or 0
 end
 

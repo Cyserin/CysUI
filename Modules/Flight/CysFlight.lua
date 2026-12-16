@@ -8,11 +8,15 @@
 -- yourself (saved for the whole account), the built-in Classic flight times (CysFlightData.lua, with the
 -- Frequent Flier perk applied), then an estimate (marked ~) from the trip the other way or two legs you have
 -- flown. A route with none of those is timed on its first flight. Every finished flight saves its real time.
--- A flight you cut short (Request Stop) is not saved.
+-- A flight you cut short (Land) is not saved.
+--
+-- The button at the end of the card asks to land at the next stop. In a vehicle, or on a flight the card knows
+-- nothing about, a small card with just that button shows. It does what the game's own leave button does; that
+-- one is only faded and made click-through (never moved or hidden), so its Edit Mode spot is untouched.
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
     key = "flight", name = "Flight Timer",
-    desc = "On a flight path: start and destination, the time left, a line that fills as you get closer and when you land. Built-in flight times, and every route you fly is saved.",
+    desc = "On a flight path: start and destination, the time left, a line that fills as you get closer, when you land, and a Land button. The same spot has the Leave button in a vehicle. Built-in flight times, and every route you fly is saved.",
     open = function() CysUI:OpenConfig("Flight Timer") end,
     body = function()
 local CUI = CysUI
@@ -25,12 +29,18 @@ db.times = db.times or {}   -- ["From>To"] = seconds, as flown (names)
 db.ids = db.ids or {}       -- ["fromID>toID"] = seconds without speed bonuses (node IDs)
 if db.width == nil then db.width = 320 end
 if db.details == nil then db.details = true end
+if db.leave == nil then -- the button was its own module (Vehicle Exit) before 0.58.61: switched off there = off here
+    local m = CysUICharDB and CysUICharDB.modules
+    db.leave = not (m and m.vehicleexit == false)
+end
 
 local MOVER = "flight"
 local BUILTIN = CUI.FlightData or {}
 local format, floor, max, min = string.format, math.floor, math.max, math.min
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local PAD = 9
+local BTN = 52      -- the Land / Leave button at the right end of the card
+local SMALL_H = 40  -- the card with only the button (vehicle, or a flight we know nothing about)
 
 --------------------------------------------------------------------------------
 -- The card
@@ -53,6 +63,9 @@ else
     shade:SetVertexColor(1, 1, 1, 0.02)
 end
 W.Border(f, 1, T.border)
+local card = CreateFrame("Frame", nil, f) -- the flight's part: everything left of the button
+card:SetPoint("TOPLEFT")
+card:SetPoint("BOTTOMRIGHT")
 
 local icon = f:CreateTexture(nil, "ARTWORK")
 icon:SetSize(18, 18)
@@ -73,11 +86,11 @@ to:SetPoint("LEFT", arrow, "RIGHT", 6, 0)
 to:SetWordWrap(false)
 
 local timer = W.Text(f, 16, T.accent, "RIGHT")
-timer:SetPoint("RIGHT", f, "TOPRIGHT", -PAD, -17)
+timer:SetPoint("RIGHT", card, "TOPRIGHT", -PAD, -17)
 
 local bar = CreateFrame("StatusBar", nil, f)
-bar:SetPoint("TOPLEFT", PAD, -33)
-bar:SetPoint("TOPRIGHT", -PAD, -33)
+bar:SetPoint("TOPLEFT", card, "TOPLEFT", PAD, -33)
+bar:SetPoint("TOPRIGHT", card, "TOPRIGHT", -PAD, -33)
 bar:SetHeight(5)
 bar:SetStatusBarTexture(WHITE)
 bar:SetMinMaxValues(0, 1)
@@ -104,11 +117,33 @@ local fromZone = W.Text(f, 10, T.dim)
 fromZone:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", PAD, 8) -- bottom row sits on the card's bottom edge, same 8 px as the icon up top
 fromZone:SetWordWrap(false)
 local toZone = W.Text(f, 10, T.dim, "RIGHT")
-toZone:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -PAD, 8)
+toZone:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -PAD, 8)
 toZone:SetWordWrap(false)
 local status = W.Text(f, 10, T.desc, "CENTER")
-status:SetPoint("BOTTOM", f, "BOTTOM", 0, 8)
+status:SetPoint("BOTTOM", card, "BOTTOM", 0, 8)
 status:SetWordWrap(false)
+
+-- Land / Leave
+local btn = CreateFrame("Button", "CysFlightLeaveButton", f)
+btn:SetPoint("TOPRIGHT", -1, -1)
+btn:SetPoint("BOTTOMRIGHT", -1, 1)
+btn:SetWidth(BTN - 1)
+btn:RegisterForClicks("LeftButtonUp")
+W.Texture(btn, "BACKGROUND", { T.button[1], T.button[2], T.button[3], 0.9 }):SetAllPoints()
+local rule = W.Texture(btn, "BORDER", T.line)
+rule:SetPoint("TOPLEFT")
+rule:SetPoint("BOTTOMLEFT")
+rule:SetWidth(1)
+local lit = btn:CreateTexture(nil, "HIGHLIGHT")
+lit:SetAllPoints()
+lit:SetColorTexture(1, 1, 1, 0.07)
+local mark = W.Glyph(btn, "down", 12, T.accent, 2)
+mark:SetPoint("CENTER", 0, 8)
+local word = W.Text(btn, 11, T.text, "CENTER")
+word:SetPoint("CENTER", 0, -8)
+word:SetWidth(BTN - 6)
+word:SetWordWrap(false)
+btn:Hide()
 
 local function TextWidth(fs)
     local ok, w = pcall(fs.GetUnboundedStringWidth, fs)
@@ -131,15 +166,30 @@ local function FitRoute()
     to:SetWidth(max(20, b + 1))
 end
 
-local function Fit()
-    f:SetWidth(db.width)
+-- small = only the icon, a word and the button
+local function Fit(small)
+    card:SetPoint("BOTTOMRIGHT", db.leave and -BTN or 0, 0)
+    icon:ClearAllPoints()
+    icon:SetPoint("TOPLEFT", PAD, small and -(SMALL_H - 18) / 2 or -8)
+    arrow:SetShown(not small); to:SetShown(not small); timer:SetShown(not small); bar:SetShown(not small)
+    local details = db.details and not small
+    fromZone:SetShown(details); toZone:SetShown(details); status:SetShown(details)
+    if small then
+        from:SetWidth(0)
+        local w = TextWidth(from) + 1
+        from:SetWidth(w)
+        f:SetWidth(2 * floor((PAD + 18 + 7 + w + PAD + 4 + BTN) / 2 + 0.5))
+        f:SetHeight(SMALL_H)
+        return
+    end
+    f:SetWidth(db.width + (db.leave and BTN or 0))
     f:SetHeight(db.details and 62 or 46)
-    fromZone:SetShown(db.details); toZone:SetShown(db.details); status:SetShown(db.details)
     local third = (db.width - PAD * 2) / 3
     fromZone:SetWidth(third - 4); toZone:SetWidth(third - 4); status:SetWidth(third + 8)
     FitRoute()
 end
 
+Fit()
 CUI:RegisterMovable(f, MOVER, "Flight Timer", { point = "TOP", x = 0, y = -150 })
 
 --------------------------------------------------------------------------------
@@ -207,9 +257,66 @@ local function ReadMap()
     end
 end
 
-local function Paint()
+local function SetIcon(what)
+    local fac = UnitFactionGroup and UnitFactionGroup("player")
+    icon:SetTexture(what == "vehicle" and "Interface\\Icons\\INV_Misc_Gear_01"
+        or fac == "Horde" and "Interface\\Icons\\Ability_Mount_Wyvern_01" or "Interface\\Icons\\Ability_Mount_Gryphon_01")
+end
+
+-- what the card is for right now: "flight", "layout", "taxi" (in the air, but we don't know the route), "vehicle", or nil
+local function Mode()
+    if flight then return "flight" end
+    if CUI.layoutMode then return "layout" end
+    if not db.leave then return nil end
+    if UnitOnTaxi and UnitOnTaxi("player") then return "taxi" end
+    if type(CanExitVehicle) == "function" then
+        local ok, can = pcall(CanExitVehicle)
+        if ok and can then return "vehicle" end
+    end
+end
+
+local landing = false -- asked to land: the button says so until you are down
+local function PaintButton(mode)
+    if not (UnitOnTaxi and UnitOnTaxi("player")) then landing = false end
+    if not (db.leave and mode) then
+        btn:Hide()
+        return
+    end
+    local asked = landing or (flight and flight.early)
+    -- nothing to press before take-off, after asking, or in Layout mode
+    local ready = not asked and (mode == "taxi" or mode == "vehicle" or (mode == "flight" and flight.air)) and true or false
+    mark:SetKind(mode == "vehicle" and "right" or "down")
+    word:SetText(asked and "Landing" or mode == "vehicle" and "Leave" or "Land")
+    local c = asked and T.dim or T.accent
+    mark:SetColor(c[1], c[2], c[3], 1)
+    c = asked and T.dim or T.text
+    word:SetTextColor(c[1], c[2], c[3])
+    btn:EnableMouse(ready)
+    btn:Show()
+end
+
+local Paint
+-- no flight of ours is running, so nothing else would notice that the trip is over
+local watch = 0
+local function Watch(_, elapsed)
+    watch = watch + elapsed
+    if watch < 0.5 then return end
+    watch = 0
+    Paint()
+end
+
+Paint = function()
+    local mode = Mode()
+    local small = mode == "taxi" or mode == "vehicle"
+    if small then from:SetText(mode == "vehicle" and "In a vehicle" or "On a flight path") end
+    SetIcon(mode)
+    Fit(small)
+    PaintButton(mode)
     if not flight then
-        if CUI.layoutMode then
+        f:SetScript("OnUpdate", small and Watch or nil)
+        if small then
+            f:SetAlpha(1)
+        elseif mode == "layout" then
             from:SetText("Auberdine"); to:SetText("Talrendis Point"); timer:SetText("3:37")
             fromZone:SetText("Darkshore"); toZone:SetText("Azshara"); status:SetText("Lands " .. WallClock(time() + 217))
             bar:SetValue(0.4)
@@ -240,7 +347,6 @@ local function Stop(save)
     end
     flight = nil
     db.current = nil
-    f:SetScript("OnUpdate", nil)
     Paint()
 end
 
@@ -260,6 +366,7 @@ local function Tick(_, elapsed)
             flight.air = true -- wheels up: the clock starts here
             flight.start = now
             flown = 0
+            Paint()
             if not flight.resumed then
                 db.current = { src = flight.src, dst = flight.dst, srcID = flight.srcID, dstID = flight.dstID, at = GetServerTime() }
             end
@@ -335,21 +442,54 @@ local function Lookup(src, dst, srcID, dstID)
     return nil, false
 end
 
-local function SetIcon()
-    local fac = UnitFactionGroup and UnitFactionGroup("player")
-    icon:SetTexture(fac == "Horde" and "Interface\\Icons\\Ability_Mount_Wyvern_01" or "Interface\\Icons\\Ability_Mount_Gryphon_01")
-end
-
 local function Start(src, dst, opts)
     opts = opts or {}
     local known, est = Lookup(src, dst, opts.srcID, opts.dstID)
     flight = { src = src, dst = dst, start = GetTime(), known = known, est = est }
     for k, v in pairs(opts) do flight[k] = v end
-    SetIcon()
+    landing = false
     acc = 1
     Paint()
     Tick(nil, 0)
     f:SetScript("OnUpdate", Tick)
+end
+
+--------------------------------------------------------------------------------
+-- The button, and the game's own one (faded and click-through while ours is on: alpha and mouse only)
+--------------------------------------------------------------------------------
+btn:SetScript("OnClick", function()
+    GameTooltip:Hide()
+    if flight and flight.test then Stop(false) return end
+    if UnitOnTaxi and UnitOnTaxi("player") then
+        if type(TaxiRequestEarlyLanding) ~= "function" then return end
+        if pcall(TaxiRequestEarlyLanding) then landing = true end
+        Paint()
+    elseif type(VehicleExit) == "function" then
+        pcall(VehicleExit)
+    end
+end)
+btn:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    if flight or (UnitOnTaxi and UnitOnTaxi("player")) then
+        GameTooltip:SetText(TAXI_CANCEL or "Request Stop", 1, 1, 1)
+        GameTooltip:AddLine(TAXI_CANCEL_DESCRIPTION or "Land at the next stop.", 1, 0.82, 0, true)
+    else
+        GameTooltip:SetText(LEAVE_VEHICLE or "Leave Vehicle", 1, 1, 1)
+    end
+    GameTooltip:Show()
+end)
+btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+local gameButton -- the game's button once we have hooked it
+local function GameButton()
+    local g = _G.MainMenuBarVehicleLeaveButton
+    if not g or (not db.leave and not gameButton) then return end -- never touched: leave it alone
+    g:SetAlpha(db.leave and 0 or 1)
+    if not InCombatLockdown() then pcall(g.EnableMouse, g, not db.leave) end
+    if gameButton then return end
+    gameButton = g
+    hooksecurefunc(g, "SetAlpha", function(self, a) if db.leave and a ~= 0 then self:SetAlpha(0) end end)
+    g:HookScript("OnShow", GameButton)
 end
 
 --------------------------------------------------------------------------------
@@ -373,11 +513,25 @@ end
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("TAXIMAP_OPENED")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+for _, e in ipairs({ "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE", "VEHICLE_UPDATE", "UPDATE_BONUS_ACTIONBAR",
+                     "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED" }) do
+    pcall(ev.RegisterEvent, ev, e)
+end
+local settling = false
 ev:SetScript("OnEvent", function(_, e)
     if e == "TAXIMAP_OPENED" then
         pcall(ReadMap)
         C_Timer.After(0.3, function() pcall(ReadMap) end) -- the map fills in a moment after it opens
-    elseif not flight then
+        return
+    end
+    if e ~= "PLAYER_ENTERING_WORLD" then
+        if settling then return end
+        settling = true
+        C_Timer.After(0.3, function() settling = false; Paint() end) -- flight / vehicle state settles a moment later
+        return
+    end
+    GameButton()
+    if not flight then
         -- logged in or reloaded in the air: pick the flight up again from what was saved at take-off
         local c = db.current
         if c and UnitOnTaxi and UnitOnTaxi("player") and c.src and c.dst and c.at then
@@ -388,10 +542,10 @@ ev:SetScript("OnEvent", function(_, e)
             db.current = nil
         end
     end
+    Paint()
 end)
 if type(CUI.SetLayoutMode) == "function" then hooksecurefunc(CUI, "SetLayoutMode", Paint) end
-SetIcon()
-Fit()
+GameButton()
 Paint()
 
 --------------------------------------------------------------------------------
@@ -413,15 +567,26 @@ CUI:RegisterPage("Flight Timer", function(page)
         db.width = v
         Fit()
         CUI:ApplyLayout(MOVER)
+        Paint()
     end, 220, 600, 10, " px"):SetPoint("TOPLEFT", 4, -34)
 
     W.Checkbox(page, "Show the zones and landing time under the line", function() return db.details end, function(v)
         db.details = v and true or false
         Fit()
+        CUI:ApplyLayout(MOVER)
+        Paint()
     end):SetPoint("TOPLEFT", 4, -66)
 
+    W.Checkbox(page, "Land button on the card, Leave button in a vehicle", function() return db.leave end, function(v)
+        db.leave = v and true or false
+        GameButton()
+        Fit()
+        CUI:ApplyLayout(MOVER)
+        Paint()
+    end):SetPoint("TOPLEFT", 4, -92)
+
     local test = W.Button(page, 150, 22, "Show a test flight")
-    test:SetPoint("TOPLEFT", 4, -100)
+    test:SetPoint("TOPLEFT", 4, -126)
     test:SetScript("OnClick", function()
         if flight and not flight.test then return end
         Start("Auberdine, Darkshore", "Talrendis Point, Azshara", { test = true, known = 30, air = true })
@@ -435,7 +600,7 @@ CUI:RegisterPage("Flight Timer", function(page)
         count:SetText(format("|cffffd100%d|r saved by you, |cffffd100%d|r built in", n, BuiltCount()))
     end
     local forget = W.Button(page, 150, 22, "Forget my saved times")
-    forget:SetPoint("TOPLEFT", 4, -130)
+    forget:SetPoint("TOPLEFT", 4, -156)
     forget:SetScript("OnClick", function(self)
         if not self.armed then self.armed = true; self:SetLabel("Click again to forget"); return end
         self.armed = nil
@@ -447,12 +612,13 @@ CUI:RegisterPage("Flight Timer", function(page)
     page:HookScript("OnShow", Count)
     Count()
 
-    W.Notes(page, 4, -168, width, "", {
-        "Shows only while you are on a flight path. Move it in Layout mode (Flight Timer).",
+    W.Notes(page, 4, -194, width, "", {
+        "Shows only while you are on a flight path or in a vehicle. Move it in Layout mode (Flight Timer).",
+        "Land asks to land at the next stop, like the game's own button. In a vehicle the card is just the Leave button. While the button is on, the game's own one is faded; switch it off here to get that one back.",
         "Most Classic flight paths are built in, so they count down from your first flight. The Frequent Flier perk is taken into account.",
         "Every flight you finish saves its real time for all your characters, and your own times always win over the built-in ones.",
         "A route nobody knows yet is timed on its first flight, or counts down from an estimate (marked ~): the trip the other way, or two legs you have flown that meet at a stop.",
-        "A flight you cut short with Request Stop is not saved.",
+        "A flight you cut short with Land is not saved.",
     })
 end, function() end)
 

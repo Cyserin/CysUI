@@ -32,6 +32,14 @@ local SPOTLIGHT = {
           icon = "Interface\\Icons\\Ability_Druid_CatForm",
           text = "Give a whole bar its own rule: only in Cat Form, only with your secondary talents, only with a talent you picked. It comes and goes by itself, also in a fight.",
           where = "Cooldown Manager: the Shows box beside each of your bars."},
+        { title = "Land button on the flight card", page = "Flight Timer", module = "flight",
+          icon = "Interface\\Icons\\Ability_Mount_Gryphon_01",
+          text = "Vehicle Exit moved into the Flight Timer. The card has a Land button at its end, and in a vehicle the same spot shows a Leave button.",
+          where = "Frames & Combat: Handy Extras, Flight Timer. Try Show a test flight."},
+        { title = "Leveling tools step aside at 60", page = "Modules",
+          icon = "Interface\\Icons\\INV_Misc_Book_09",
+          text = "XP Bar, Kill Tracker, Dungeon Runs, Level-Up Spells, Spell Ranks, Talent Planner and Quest Starter no longer load on your level 60 characters. Alts keep them, and you can keep any of them at 60.",
+          where = "Modules: Leveling tools."},
     },
 }
 

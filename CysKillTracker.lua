@@ -40,7 +40,6 @@ local function DB()
     end
     if db.format == nil then db.format = 1 end
     if db.resetOnLevel == nil then db.resetOnLevel = true end
-    if db.hideAtMax == nil then db.hideAtMax = true end
     if db.levelAlert == nil then db.levelAlert = true end
     if db.farmPrint == nil then db.farmPrint = true end
     return db
@@ -120,7 +119,7 @@ end
 local function Refresh()
     if not frame then return end
     local db = DB()
-    local atMax = db.hideAtMax and (UnitLevel("player") or 0) >= LEVEL_CAP
+    local atMax = CUI:HidesAtMax("killtracker") and (UnitLevel("player") or 0) >= LEVEL_CAP
     if not db.show or atMax then
         frame:Hide()
         return
@@ -440,8 +439,8 @@ CUI:RegisterPage("Kill Tracker", function(page)
     local lvl = W.Checkbox(page, "Start counting again when I level up", function() return db.resetOnLevel end,
         function(on) db.resetOnLevel = on end)
     lvl:SetPoint("TOPLEFT", 4, -98)
-    local cap = W.Checkbox(page, "Hide it at max level", function() return db.hideAtMax end,
-        function(on) db.hideAtMax = on; Refresh() end)
+    local cap = W.Checkbox(page, "Hide it at level 60", function() return CUI:HidesAtMax("killtracker") end,
+        function(on) CUI:SetHidesAtMax("killtracker", on); Refresh() end)
     cap:SetPoint("TOPLEFT", 4, -124)
 
     local la = W.Checkbox(page, "Pop-up when the target I pick will level me", function() return db.levelAlert end,
