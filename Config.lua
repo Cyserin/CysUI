@@ -635,7 +635,65 @@ local function StackParts(page)
     page.contentHeight = y
 end
 
+-- A dropdown sits at a fixed spot beside its label, so a label in a wide font could run under it. Any dropdown its
+-- label reaches moves right until it is clear, together with the others in the same column so they stay lined up.
+-- It gets narrower only when it would pass the right edge of its section. Each one moves once.
+local function ClearLabels(frame, edges, depth)
+    local labels, columns = {}, {}
+    for _, r in ipairs({ frame:GetRegions() }) do
+        if r:IsShown() and r:GetObjectType() == "FontString" and r:GetLeft() and (r:GetText() or "") ~= "" then labels[#labels + 1] = r end
+    end
+    for _, c in ipairs({ frame:GetChildren() }) do
+        if c:IsShown() and c.isDropdown then
+            local left, top, bottom = c:GetLeft(), c:GetTop(), c:GetBottom()
+            local point, rel = c:GetPoint(1)
+            if left and top and bottom and not c.cysCleared and c:GetNumPoints() == 1 and point:find("LEFT") then
+                local need
+                for _, r in ipairs(labels) do
+                    local _, mid = r:GetCenter()
+                    local _, to = r:GetPoint(1)
+                    if mid and mid < top and mid > bottom and r:GetLeft() < left and to ~= c and rel ~= r then
+                        need = math.max(need or 0, (r:GetRight() or 0) + 8 - left)
+                    end
+                end
+                if need then -- it has a label beside it
+                    local key = math.floor(left + 0.5)
+                    local col = columns[key] or { need = 0 }
+                    columns[key] = col
+                    col[#col + 1] = c
+                    col.need = math.max(col.need, math.ceil(need))
+                end
+            end
+        elseif c:IsShown() and depth < 3 and c:GetObjectType() == "Frame" then
+            ClearLabels(c, edges, depth + 1)
+        end
+    end
+    for _, col in pairs(columns) do
+        if col.need > 0 then
+            for _, c in ipairs(col) do
+                c.cysCleared = true
+                local right, edge = c:GetRight(), nil
+                for _, e in ipairs(edges) do if e >= right - 1 and (not edge or e < edge) then edge = e end end
+                local over = math.max(0, right + col.need - (edge or right))
+                local point, rel, relPoint, x, y = c:GetPoint(1)
+                c:SetWidth(math.max(120, c:GetWidth() - over))
+                c:SetPoint(point, rel, relPoint, (x or 0) + col.need, y or 0)
+            end
+        end
+    end
+end
+
 local function LayCards(page)
+    if page and page:IsShown() then
+        local edges = {}
+        for _, p in ipairs({ page, unpack(page.cysStack or {}) }) do
+            for _, h in ipairs(p.cysHeaders or {}) do
+                local r = h:IsShown() and h:GetRight()
+                if r then edges[#edges + 1] = r end
+            end
+        end
+        pcall(ClearLabels, page, edges, 0)
+    end
     if page and page.cysStack and page:IsShown() then
         StackParts(page)
         if window and window.content and pageFrames[current] == page then

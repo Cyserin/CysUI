@@ -444,8 +444,10 @@ function CB.ApplyJoin()
             end
             if spot == "line" then
                 f:ClearAllPoints()
-                f:SetPoint("TOPLEFT", uf.health, "BOTTOMLEFT", 0, 4)
-                f:SetPoint("BOTTOMRIGHT", uf.health, "BOTTOMRIGHT", 0, 0)
+                local up, thick = 0, 4
+                if uf.cysMana == "stack" then up, thick = 4, 3 end -- right above the mana line (Mana Tick page)
+                f:SetPoint("TOPLEFT", uf.health, "BOTTOMLEFT", 0, up + thick)
+                f:SetPoint("BOTTOMRIGHT", uf.health, "BOTTOMRIGHT", 0, up)
             elseif spot == "under" then
                 local y = f.clean and -JOIN_GAP or 1
                 f:ClearAllPoints()

@@ -1256,6 +1256,7 @@ function UF.ApplyPlayerPower()
     end
     if f.cysBig then CUI.BigLook.Layout(f) end
     UF.FitPlayer()
+    if CUI.ManaTickRefresh then CUI.ManaTickRefresh() end -- the mana line only stays on while this bar is hidden
 end
 
 -- secure frames only move out of combat: anything asked for mid-fight runs when it ends

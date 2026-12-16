@@ -28,6 +28,10 @@ local SPOTLIGHT = {
           icon = "Interface\\Icons\\Ability_Warrior_SavageBlow",
           text = "Three modules became one. Rising numbers, one still number, both or off, for hits on you and hits on your target. New colors, and the numbers stay clear of names, trinkets and buffs.",
           where = "Frames & Combat: Combat Text. Try Show examples."},
+        { title = "Cooldown bars by form and talent", page = "Cooldown Manager", module = "cooldowns",
+          icon = "Interface\\Icons\\Ability_Druid_CatForm",
+          text = "Give a whole bar its own rule: only in Cat Form, only with your secondary talents, only with a talent you picked. It comes and goes by itself, also in a fight.",
+          where = "Cooldown Manager: the Shows box beside each of your bars."},
     },
 }
 

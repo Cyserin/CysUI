@@ -125,7 +125,12 @@ function BL.Layout(f)
     local size = Size(f)
     local h = Plain(f:GetHeight())
     local room = (h or 40) - 2 - ((f.power and not f.powerHidden) and (f.cysPowerH or 7) + 1 or 0)
-    local fit = floor((room - (f.cysLine and 7 or 3)) / 2) -- biggest text that leaves room for two rows
+    -- your cast and your mana can run as thin lines along the bottom: keep the numbers clear of them, also while
+    -- they are not showing, so nothing moves when one comes up
+    local low = 2
+    local both = f.cysLine and f.cysMana == "stack"
+    if both then low = 8 elseif f.cysLine or f.cysMana then low = 5 end
+    local fit = floor((room - (both and low + 6 or low > 2 and low + 2 or 3)) / 2) -- biggest text that leaves room for two rows
     f.cysTwo = not f.cysKind.small and fit >= min(size, 10)
     if f.cysTwo then size = min(size, fit) elseif room < size + 3 then size = max(8, floor(room - 3)) end
     f.cysSize = size
@@ -133,13 +138,16 @@ function BL.Layout(f)
     f.missText:SetFont(F, S(max(8, size - 1)), "OUTLINE")
     f.sub:SetFont(F, S(max(8, size - 2)), "OUTLINE")
     for _, fs in ipairs({ f.pctText, f.missText, f.sub }) do fs:ClearAllPoints() end
-    local low = f.cysLine and 5 or 2 -- your cast can run as a thin line along the bottom: keep the numbers clear of it
     if f.cysTwo then f.pctText:SetPoint("TOPRIGHT", f.health, "TOPRIGHT", -6, -3)
     else f.pctText:SetPoint("RIGHT", f.health, "RIGHT", -6, 0) end
     f.missText:SetPoint("BOTTOMLEFT", f.health, "BOTTOMLEFT", 6, low)
     f.sub:SetPoint("BOTTOMRIGHT", f.health, "BOTTOMRIGHT", -6, low)
     f.missText:SetShown(f.cysTwo)
     f.sub:SetShown(f.cysTwo)
+    if f.manaText then
+        f.manaText:SetFont(F, S(max(8, size - 2)), "OUTLINE")
+        f.manaLine:SetPoint("TOPLEFT", f.health, "BOTTOMLEFT", 0, both and 3 or 4) -- two lines: each a bit thinner
+    end
     local dy = f.cysTwo and -(3 + floor((size - 12) / 2)) or 0
     f.role:SetSize(13, 13)
     f.role:ClearAllPoints()
@@ -161,6 +169,42 @@ function BL.Layout(f)
         end
     end
     BL.PlaceName(f)
+end
+
+-- your mana as a thin line along the bottom of your health bar, the same line as your cast, with its number left of
+-- your health number. Made the first time it is wanted; Modules\Mana fills it.
+-- f.cysMana: "share" = only in Druid forms, where nothing is cast, so it has the cast line's spot; "stack" = always
+-- there, so the cast line sits right above it (CB.ApplyJoin)
+function BL.ManaLine(f)
+    if f.manaLine then return f.manaLine end
+    local m = CreateFrame("StatusBar", nil, f)
+    m:SetFrameLevel(f:GetFrameLevel() + 2) -- over the health, under the combat edge and the text
+    m:SetPoint("TOPLEFT", f.health, "BOTTOMLEFT", 0, 4)
+    m:SetPoint("BOTTOMRIGHT", f.health, "BOTTOMRIGHT", 0, 0)
+    m:SetStatusBarTexture(FLAT)
+    m:SetStatusBarColor(GL.MANA[1], GL.MANA[2], GL.MANA[3])
+    local shade = m:CreateTexture(nil, "ARTWORK", nil, 2) -- the cast line's shading
+    shade:SetTexture(FLAT)
+    shade:SetAllPoints(m:GetStatusBarTexture())
+    if not (CreateColor and shade.SetGradient and pcall(shade.SetGradient, shade, "VERTICAL", CreateColor(0, 0, 0, 0.40), CreateColor(0, 0, 0, 0.05))) then shade:SetAlpha(0) end
+    local bg = m:CreateTexture(nil, "BACKGROUND")
+    bg:SetColorTexture(GL.EMPTY[1], GL.EMPTY[2], GL.EMPTY[3], 1)
+    bg:SetAllPoints()
+    m.cap = m:CreateTexture(nil, "BACKGROUND") -- a dark hairline between this line and the cast above it
+    m.cap:SetColorTexture(0, 0, 0, 1)
+    m.cap:SetPoint("BOTTOMLEFT", m, "TOPLEFT", 0, 0)
+    m.cap:SetPoint("BOTTOMRIGHT", m, "TOPRIGHT", 0, 0)
+    m.cap:SetHeight(1)
+    m:Hide()
+    local t = f.overlay:CreateFontString(nil, "OVERLAY")
+    t:SetFont(Compat.Font(), Compat.FontSize(max(8, (f.cysSize or 14) - 2)), "OUTLINE")
+    t:SetTextColor(0.56, 0.78, 1)
+    t:SetShadowColor(0, 0, 0, 0.9)
+    t:SetShadowOffset(1, -1)
+    t:SetPoint("BOTTOMRIGHT", f.sub, "BOTTOMLEFT", -8, 0)
+    t:Hide()
+    f.manaLine, f.manaText = m, t
+    return m
 end
 
 -- text size or cast line changed

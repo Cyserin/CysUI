@@ -476,6 +476,7 @@ end
 function W.Dropdown(parent, width, options, get, set, prefix)
     -- a dark field like a text box: the choice in white on the left, a gold chevron on the right
     local b = CreateFrame("Button", nil, parent)
+    b.isDropdown = true -- (the settings window keeps these clear of their labels, see ClearLabels in Config.lua)
     b:SetSize(width, 22)
     b.bg = W.Texture(b, "BACKGROUND", T.field)
     b.bg:SetAllPoints()

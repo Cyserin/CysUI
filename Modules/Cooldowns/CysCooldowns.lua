@@ -258,11 +258,16 @@ local NewBar, DeleteBar, LayoutOwn
 local AttachAuras, RefreshTargetAuras
 local KnowsNow
 
--- which stance / form is up: the stance's own spell ID when the game gives one, else its position on the bar
+-- which stance / form is up: the stance's own spell ID when the game gives one, else its position on the bar.
+-- Dire Bear Form takes Bear Form's place when it is learned, so both count as Bear Form: rules carry on.
+local SAME_FORM = { [9634] = 5487 }
+for _, h in pairs(db.stanceHide) do
+    if type(h) == "table" and h[9634] then h[5487] = true; h[9634] = nil end
+end
 local function StanceKey(i)
     if not i or i == 0 then return 0 end
     local _, _, _, spellID = GetShapeshiftFormInfo(i)
-    if type(spellID) == "number" and not Secret(spellID) and spellID > 0 then return spellID end
+    if type(spellID) == "number" and not Secret(spellID) and spellID > 0 then return SAME_FORM[spellID] or spellID end
     return i
 end
 -- A stance's / form's own icon. While a form is up the game hands out a generic "active" swirl in place of its
@@ -286,6 +291,102 @@ local function CurrentStance()
     local i = GetShapeshiftForm and GetShapeshiftForm()
     if type(i) ~= "number" or Secret(i) then return 0 end
     return StanceKey(i)
+end
+
+--------------------------------------------------------------------------------
+-- When a bar or a spell shows: rules, per class (db.layout[CLASS].rules)
+--
+-- .bar[bar key] and .spell[spell ID] = { forms = { [stance key] = true }, group = 1 | 2, talent = node ID,
+-- name = the talent's name, tree = its talent tree, without = true }. Every part is optional; all that are set have
+-- to fit. forms (bars only) lists where the bar DOES show, so a form learned later does not bring it up by itself;
+-- a spell's own stance hiding stays in db.stanceHide as always. No rule = always shown.
+-- If the game can't tell about a talent yet (just logged in), the icon shows: only a clear no hides it.
+--------------------------------------------------------------------------------
+mine.rules = mine.rules or {}
+mine.rules.bar = mine.rules.bar or {}
+mine.rules.spell = mine.rules.spell or {}
+local RULES = { have = {}, tries = 0 } -- have[node ID] = true / false, kept until your talents change
+function RULES.Config()
+    if not (C_Traits and C_Traits.GetNodeInfo and C_ClassTalents and C_ClassTalents.GetActiveConfigID) then return end
+    local ok, id = pcall(C_ClassTalents.GetActiveConfigID)
+    if ok and type(id) == "number" and not Secret(id) then return id end
+end
+function RULES.Group()
+    return CUI.ActiveTalentGroup and CUI.ActiveTalentGroup() or 1
+end
+-- look at the talents again. Points set in the talents window but not applied yet don't count.
+function RULES.Fresh()
+    local cfg = RULES.Config()
+    if cfg and cfg == RULES.cfg and C_Traits.ConfigHasStagedChanges then
+        local ok, staged = pcall(C_Traits.ConfigHasStagedChanges, cfg)
+        if ok and staged == true then return end
+    end
+    RULES.cfg, RULES.unread = cfg, nil
+    wipe(RULES.have)
+end
+function RULES.Has(node)
+    local got = RULES.have[node]
+    if got ~= nil then return got end
+    local cfg = RULES.Config()
+    local ok, info = pcall(function() return cfg and C_Traits.GetNodeInfo(cfg, node) end)
+    if not ok or type(info) ~= "table" or info.ID == 0 or type(info.ranksPurchased) ~= "number" or Secret(info.ranksPurchased) then
+        RULES.unread = true
+        return nil
+    end
+    got = info.ranksPurchased > 0
+    RULES.have[node] = got
+    return got
+end
+-- the talent part of a rule: which of your two talent sets is on, and the chosen talent
+function RULES.Talents(rule)
+    if not rule then return true end
+    if rule.group and rule.group ~= RULES.Group() then return false end
+    if rule.talent then
+        local has = RULES.Has(rule.talent)
+        if has ~= nil and has == (rule.without == true) then return false end
+    end
+    return true
+end
+function RULES.Bar(key, stance)
+    local rule = mine.rules.bar[key]
+    if not rule then return true end
+    if rule.forms and not rule.forms[stance] then return false end
+    return RULES.Talents(rule)
+end
+-- your talent trees for the settings page: { { id, name, points, list = { { id, name, icon, has } } } }
+function RULES.Trees()
+    local cfg = RULES.Config()
+    local trees, byID = {}, {}
+    pcall(function()
+        local tree = cfg and C_Traits.GetConfigInfo(cfg).treeIDs[1]
+        if not tree then return end
+        for _, d in ipairs(C_Traits.GetGroupDisplayInfoByTreeID(tree) or {}) do
+            local t = { id = d.groupID, name = d.displayName or "?", order = d.orderIndex or 0, points = 0, list = {} }
+            trees[#trees + 1] = t
+            byID[d.groupID] = t
+        end
+        table.sort(trees, function(a, b) if a.order ~= b.order then return a.order < b.order end return a.id < b.id end)
+        for _, node in ipairs(C_Traits.GetTreeNodes(tree) or {}) do
+            local info = C_Traits.GetNodeInfo(cfg, node)
+            local t
+            for _, g in ipairs(info and info.isVisible and (info.maxRanks or 0) > 0 and info.groupIDs or {}) do t = t or byID[g] end
+            local entry = t and info.entryIDs and info.entryIDs[1] and C_Traits.GetEntryInfo(cfg, info.entryIDs[1])
+            local def = entry and entry.definitionID and C_Traits.GetDefinitionInfo(entry.definitionID)
+            if def then
+                local spell = def.spellID or def.overriddenSpellID
+                local name = def.overrideName or (spell and C_Spell.GetSpellName(spell))
+                if name then
+                    t.points = t.points + (info.ranksPurchased or 0)
+                    t.list[#t.list + 1] = { id = node, name = name, has = (info.ranksPurchased or 0) > 0,
+                        icon = def.overrideIcon or (spell and C_Spell.GetSpellTexture(spell)) or 134400 }
+                end
+            end
+        end
+        for _, t in ipairs(trees) do
+            table.sort(t.list, function(a, b) if a.name ~= b.name then return a.name < b.name end return a.id < b.id end)
+        end
+    end)
+    return trees
 end
 
 -- Item use effects (trinkets, other on-use gear, bag items). Their spell carries a stand-in icon (often a
@@ -432,11 +533,6 @@ end
 local function UpdateIcon(f)
     local e = f.entry
     if not e then return end
-    if f.buffBar then -- on a Buffs bar the icon itself stays empty: the effect's slot draws everything
-        f.cd:Clear()
-        f.count:SetText("")
-        return
-    end
     if e.buff then
         -- a buff or debuff added by ID: no cooldown of its own. While the effect is down the picture shows as set in
         -- "Buffs added by ID while not up" (full color, faded or dim); while it is up the game's aura slot
@@ -518,23 +614,34 @@ local function UpdateIcon(f)
     end
 end
 
+local BUFFS = {} -- the row of a Buffs bar (see "A Buffs bar's row" below)
+
 local function LayoutBar(bar)
     local set = db.bar[bar.def.key]
     local size, gap = set.size, db.gap or 0
     local perRow = max(1, set.perRow)
     local stance = CurrentStance()
     local buffBar = IsBuffBar(bar.def)
+    local off = not RULES.Bar(bar.def.key, stance) -- the whole bar is off right now (its own rule)
+    local rules = mine.rules.spell
+    local lit = buffBar and not off and {} or nil -- a Buffs bar: which of its spells may show right now
     local shown = 0
     for _, e in ipairs(bar.list) do
         local hide = db.stanceHide[e.base]
-        if not (hide and hide[stance]) then
+        if not (hide and hide[stance]) and RULES.Talents(rules[e.base]) then
             shown = shown + 1
-            local f = bar.icons[shown]
-            if not f then f = MakeIcon(bar); bar.icons[shown] = f end
-            f.entry = e
+            if lit then
+                lit[e.base] = true
+            elseif not off then
+                local f = bar.icons[shown]
+                if not f then f = MakeIcon(bar); bar.icons[shown] = f end
+                f.entry = e
+            end
         end
     end
-    for i = shown + 1, #bar.icons do bar.icons[i]:Hide(); bar.icons[i].entry = nil end
+    -- a bar that is off keeps its size, so whatever lines up with it (resource bar, swing timer) stays put
+    local live = (off or buffBar) and 0 or shown -- (a Buffs bar has no icons of ours: the game draws its row)
+    for i = live + 1, #bar.icons do bar.icons[i]:Hide(); bar.icons[i].entry = nil end
 
     local cols = math.min(max(shown, 1), perRow)
     local rows = max(1, math.ceil(shown / perRow))
@@ -551,7 +658,7 @@ local function LayoutBar(bar)
             local n = 0
             for _, e in ipairs(bar.list) do
                 local hide = db.stanceHide[e.base]
-                if not (hide and hide[k]) then n = n + 1 end
+                if not (hide and hide[k]) and RULES.Talents(rules[e.base]) then n = n + 1 end
             end
             if n > most then most = n end
         end
@@ -559,7 +666,7 @@ local function LayoutBar(bar)
     local mostCols = math.min(max(most, 1), perRow)
     bar.holder.cysMaxW = max(w, mostCols * size + (mostCols - 1) * gap)
     bar.holder:SetSize(w, rows * size + (rows - 1) * gap)
-    for i = 1, shown do
+    for i = 1, live do
         local f = bar.icons[i]
         local row = math.floor((i - 1) / perRow)
         local col = (i - 1) % perRow
@@ -569,15 +676,12 @@ local function LayoutBar(bar)
         f:ClearAllPoints()
         f:SetPoint("TOPLEFT", bar.holder, "TOPLEFT", (w - rowW) / 2 + col * (size + gap), -row * (size + gap)) -- short rows sit centered
         f:SetMouseClickEnabled(false)
-        f:SetMouseMotionEnabled((db.tips and not buffBar) and true or false) -- no tooltip on an empty spot
-        f.buffBar = buffBar or nil
-        f.back:SetShown(not buffBar)
-        f.tex:SetShown(not buffBar)
-        f.top:SetShown(not buffBar)
+        f:SetMouseMotionEnabled(db.tips and true or false)
         f:Show()
         UpdateIcon(f)
     end
-    AttachAuras(bar, shown, size)
+    AttachAuras(bar, live, size)
+    BUFFS.Row(bar, lit, size, gap, perRow)
     CUI:ApplyLayout("cooldowns_" .. bar.def.key) -- the Layout mode box follows the bar's size
 end
 
@@ -720,17 +824,17 @@ local function AuraContainer(host, unit, ids, size, init, anyone)
     c.cysUnit = unit
     return c
 end
-local function AuraHost(e, aura, size, mid, font, key, boxed)
+local function AuraHost(e, aura, size, mid, font, key)
     local h = auraHosts[key]
     local anyone = aura.anyone == true
-    if h and h.size == size and h.mid == mid and h.anyone == anyone and h.boxed == boxed then return h end
+    if h and h.size == size and h.mid == mid and h.anyone == anyone then return h end
     if h then -- icon size or style changed: the slot is rebuilt
         for _, c in ipairs(h.containers) do pcall(c.SetEnabled, c, false); c:Hide() end
         h.frame:Hide()
     end
-    h = { size = size, mid = mid, anyone = anyone, boxed = boxed, containers = {}, frame = CreateFrame("Frame", nil, UIParent) }
+    h = { size = size, mid = mid, anyone = anyone, containers = {}, frame = CreateFrame("Frame", nil, UIParent) }
     auraHosts[key] = h
-    local init = AuraButton(size, mid, h, font, boxed)
+    local init = AuraButton(size, mid, h, font)
     for _, unit in ipairs(aura.units) do
         local c = AuraContainer(h.frame, unit, aura.ids, size, init, anyone and unit == "player")
         if c then h.containers[#h.containers + 1] = c end
@@ -742,7 +846,6 @@ function AttachAuras(bar, shown, size)
     -- where the time goes: in the middle on small icons (no room for two numbers), at the top on big ones
     local mid = db.auraStyle == "middle" or (db.auraStyle ~= "top" and size < 36)
     local font = bar.def.font == "CysCooldownTimerBig" and fontAuraBig or fontAuraSmall
-    local buffBar = IsBuffBar(bar.def)
     local used = {}
     for i = 1, shown do
         local f = bar.icons[i]
@@ -750,11 +853,9 @@ function AttachAuras(bar, shown, size)
         local base = f:GetFrameLevel()
         local h
         -- a buff / debuff added by ID is only its effect: always shown, always in the middle (the lit picture)
-        local m = mid or (e and e.buff and true) or buffBar
-        -- on a Buffs bar every spell gets its effect slot, also one added by ID without effect time switched on
-        local aura = e and (e.aura or (buffBar and (function() e.buffAura = e.buffAura or AuraIDs({}, e.base, e.spell); return e.buffAura end)()))
-        if can and e and aura and (db.auraTime or e.buff or buffBar) then
-            local ok, host = pcall(AuraHost, e, aura, size, m, font, bar.def.key .. ":" .. e.base, buffBar)
+        local m = mid or (e and e.buff and true)
+        if can and e and e.aura and (db.auraTime or e.buff) then
+            local ok, host = pcall(AuraHost, e, e.aura, size, m, font, bar.def.key .. ":" .. e.base)
             if ok and host then h = host end
         end
         if h then
@@ -764,16 +865,7 @@ function AttachAuras(bar, shown, size)
             h.frame:ClearAllPoints()
             h.frame:SetAllPoints(f)
         end
-        if buffBar then
-            -- a Buffs bar: our icon is empty, the game's slot (with its own backing and edge) is all that shows,
-            -- and only while the effect is up
-            f.midAura = nil
-            f.num:Hide()
-            if h then
-                h.frame:SetFrameLevel(base + 2)
-                h.frame:Show()
-            end
-        elseif h and m and h.delta then
+        if h and m and h.delta then
             -- Layers, bottom to top: picture, the cooldown's number, the effect's slot (an opaque copy of the
             -- picture, so the number is hidden while the effect runs), the cooldown's sweep, the effect's time
             -- and gold line, the icon's edge. The slot itself is the game's; only our own frames are ordered here.
@@ -808,6 +900,119 @@ function RefreshTargetAuras()
         for _, c in ipairs(h.containers) do
             if c.cysUnit == "target" then pcall(c.UpdateAllAuras, c) end
         end
+    end
+    for _, bar in ipairs(ownBars) do
+        local c = bar.row and bar.row.target
+        if c then pcall(c.UpdateAllAuras, c) end
+    end
+end
+
+--------------------------------------------------------------------------------
+-- A Buffs bar's row
+--
+-- The effects that are up sit side by side, centered on the bar, in your order, and close up when one runs out.
+-- Only the game knows what is up in a fight, so it does the placing: one aura container for the whole bar with one
+-- group per spell. A group with nothing in it takes no room, and the container is always exactly as wide as what
+-- it shows, so hanging it by its top middle keeps the row centered. Effects on your target (if the bar has any)
+-- are a second container right after the first: one container can only watch one unit.
+--------------------------------------------------------------------------------
+function BUFFS.Aura(e)
+    if e.aura then return e.aura end
+    e.buffAura = e.buffAura or AuraIDs({}, e.base, e.spell) -- added by ID: its effect shows here all the same
+    return e.buffAura
+end
+function BUFFS.Switch(h, on)
+    for _, unit in ipairs({ "player", "target" }) do
+        local c = h[unit]
+        if c then
+            pcall(c.SetEnabled, c, on)
+            if on then pcall(c.UpdateAllAuras, c) end
+        end
+    end
+    h.frame:SetShown(on)
+end
+function BUFFS.Build(bar, size, gap, perRow)
+    local h = { frame = CreateFrame("Frame", nil, bar.holder), on = {} }
+    h.frame:SetAllPoints(bar.holder)
+    local init = AuraButton(size, true, h, bar.def.font == "CysCooldownTimerBig" and fontAuraBig or fontAuraSmall, true)
+    local dirs = AnchorUtil and AnchorUtil.FlowDirection
+    for _, unit in ipairs({ "player", "target" }) do
+        local c
+        for i, e in ipairs(bar.list) do
+            local aura = BUFFS.Aura(e)
+            local fits = false
+            for _, u in ipairs(aura.units) do fits = fits or u == unit end
+            if fits then
+                if not c then
+                    local ok, made = pcall(CreateFrame, "AuraContainer", nil, h.frame, "CustomAuraContainerTemplate")
+                    if not ok or not made then break end
+                    c = made
+                    -- placed and sized before any group, so it can draw at once
+                    if h.player then c:SetPoint("TOPLEFT", h.frame, "TOP", 0, 0) else c:SetPoint("TOP", h.frame, "TOP", 0, 0) end
+                    c:SetSize(1, 1)
+                    pcall(c.SetFlowLayoutAnchorPoint, c, "TOPLEFT")
+                    if dirs then pcall(c.SetFlowLayoutGrowthDirection, c, dirs.Right, dirs.Down) end
+                    pcall(c.SetFlowLayoutMaximumLineSize, c, perRow * size + (perRow - 1) * gap)
+                end
+                local ok, err = pcall(c.AddAuraGroup, c, "s" .. e.base,
+                    unit == "player" and (aura.anyone and "HELPFUL" or "HELPFUL|PLAYER") or "HARMFUL|PLAYER", {
+                    maxFrameCount = 1,
+                    initializeFrame = init,
+                    candidateFilters = { includeSpellIDs = aura.ids },
+                    layout = { elementWidth = size, elementHeight = size, elementSpacing = 0, lineSpacing = gap, groupSpacing = gap, layoutIndex = i },
+                })
+                if not ok then CysUICompat.errors[#CysUICompat.errors + 1] = "Cooldown buff row: " .. tostring(err) end
+            end
+        end
+        if c then
+            h[unit] = c
+            pcall(c.SetEnabled, c, true) -- a new container reads nothing until it is switched on
+            pcall(c.SetUnit, c, unit)
+            -- right after your own buffs (if the game says no, it stays at the middle of the bar)
+            if unit == "target" and h.player then pcall(c.SetPoint, c, "TOPLEFT", h.player, "TOPRIGHT", gap, 0) end
+            pcall(c.UpdateAllAuras, c)
+        end
+    end
+    return h
+end
+-- lit = { [spell ID] = true } for the spells that may show now (stance, talents), nil = no row at all.
+-- A row is kept per set of spells and size, since the game never lets go of one; changing back reuses it.
+function BUFFS.Row(bar, lit, size, gap, perRow)
+    local h
+    if lit and #bar.list > 0 and CysUICompat.HasAuraContainers and CysUICompat.HasAuraContainers() then
+        local sig = { size, gap, perRow }
+        for _, e in ipairs(bar.list) do
+            local aura, n = BUFFS.Aura(e), 0
+            for _ in pairs(aura.ids) do n = n + 1 end
+            sig[#sig + 1] = e.base .. ":" .. e.spell .. ":" .. n .. ":" .. table.concat(aura.units, "+") .. (aura.anyone and "*" or "")
+        end
+        sig = table.concat(sig, "|")
+        bar.rows = bar.rows or {}
+        h = bar.rows[sig]
+        if not h then
+            local ok, made = pcall(BUFFS.Build, bar, size, gap, perRow)
+            if not ok then
+                CysUICompat.errors[#CysUICompat.errors + 1] = "Cooldown buff row: " .. tostring(made)
+                made = nil
+            end
+            h = made
+            bar.rows[sig] = h
+        end
+    end
+    if bar.row and bar.row ~= h then BUFFS.Switch(bar.row, false) end
+    if h and bar.row ~= h then BUFFS.Switch(h, true) end
+    bar.row = h
+    if not h then return end
+    h.frame:SetFrameLevel(bar.holder:GetFrameLevel() + 3)
+    for _, e in ipairs(bar.list) do -- a spell hidden in this stance or talent set takes no room either
+        local on = lit[e.base] == true
+        if h.on[e.base] ~= on and (h.on[e.base] ~= nil or not on) then
+            for _, unit in ipairs({ "player", "target" }) do
+                local c = h[unit]
+                if c and c.SetAuraGroupEnabled then pcall(c.SetAuraGroupEnabled, c, "s" .. e.base, on) end
+            end
+        end
+        h.on[e.base] = on
     end
 end
 
@@ -985,6 +1190,7 @@ local function Compose()
                 ids[i] = id
                 mine.seen[id] = true
                 if db.stanceHide[old] and not db.stanceHide[id] then db.stanceHide[id] = db.stanceHide[old] end
+                if mine.rules.spell[old] and not mine.rules.spell[id] then mine.rules.spell[id] = mine.rules.spell[old] end
             end
         end
     end
@@ -1134,16 +1340,24 @@ function DropExtra(id)
 end
 
 local syncQueued, updateQueued
+local QueueSync
 local pageRefresh -- the settings page's redraw, while it is open
 local function SyncOwn()
     syncQueued = false
     if not ownActive then return end
     for _, bar in ipairs(ownBars) do pcall(ReadRow, bar) end
+    RULES.Fresh()
     Compose()
     LayoutOwn()
+    if not RULES.unread then
+        RULES.tries = 0
+    elseif RULES.tries < 10 then -- a talent rule the game has no answer for yet (logging in): ask again shortly
+        RULES.tries = RULES.tries + 1
+        C_Timer.After(1, QueueSync)
+    end
     if pageRefresh then pcall(pageRefresh) end
 end
-local function QueueSync()
+function QueueSync()
     if syncQueued or not ownActive then return end
     syncQueued = true
     C_Timer.After(0, SyncOwn) -- after the game has finished filling its rows
@@ -1224,9 +1438,13 @@ function DeleteBar(bar)
     for i = #db.custom, 1, -1 do if db.custom[i] == def.custom then table.remove(db.custom, i) end end
     for i = #OWN, 1, -1 do if OWN[i] == def then table.remove(OWN, i) end end
     for i = #ownBars, 1, -1 do if ownBars[i] == bar then table.remove(ownBars, i) end end
-    for _, perClass in pairs(db.layout) do perClass[def.key] = nil end
+    for _, perClass in pairs(db.layout) do
+        perClass[def.key] = nil
+        if perClass.rules and perClass.rules.bar then perClass.rules.bar[def.key] = nil end
+    end
     db.bar[def.key] = nil
     for _, h in pairs(auraHosts) do if h.bar == bar then h.frame:Hide() end end
+    if bar.row then BUFFS.Switch(bar.row, false); bar.row = nil end
     bar.holder:Hide()
     -- its Layout mode box goes too
     local mkey = "cooldowns_" .. def.key
@@ -1257,7 +1475,7 @@ local function StartOwn()
         "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED", "COOLDOWN_VIEWER_DATA_LOADED", "SPELL_RANGE_CHECK_UPDATE", "PLAYER_TARGET_CHANGED",
         "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED",
         "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE", "CHARACTER_POINTS_CHANGED", "TRAIT_CONFIG_UPDATED",
-        "PLAYER_SPECIALIZATION_CHANGED", "LEARNED_SPELL_IN_TAB" }) do
+        "PLAYER_SPECIALIZATION_CHANGED", "LEARNED_SPELL_IN_TAB", "ACTIVE_COMBAT_CONFIG_CHANGED" }) do
         pcall(oe.RegisterEvent, oe, event)
     end
     oe:SetScript("OnEvent", function(_, event, spellID, inRange, checksRange)
@@ -1282,7 +1500,8 @@ local function StartOwn()
             or event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED" then
             QueueUpdate()
         elseif event == "ACTIVE_TALENT_GROUP_CHANGED" or event == "PLAYER_TALENT_UPDATE" or event == "CHARACTER_POINTS_CHANGED"
-            or event == "TRAIT_CONFIG_UPDATED" or event == "PLAYER_SPECIALIZATION_CHANGED" or event == "LEARNED_SPELL_IN_TAB" then
+            or event == "TRAIT_CONFIG_UPDATED" or event == "PLAYER_SPECIALIZATION_CHANGED" or event == "LEARNED_SPELL_IN_TAB"
+            or event == "ACTIVE_COMBAT_CONFIG_CHANGED" then
             SwapSync()
         elseif event == "UPDATE_SHAPESHIFT_FORM" or event == "UPDATE_SHAPESHIFT_FORMS" then
             LayoutOwn() -- our own frames: free to re-arrange in combat
@@ -1589,12 +1808,37 @@ CUI:RegisterPage("Cooldown Manager", function(page)
     end
     local function HasRule(e)
         local hide = db.stanceHide[e.base]
-        return hide and next(hide) ~= nil
+        return (hide and next(hide) ~= nil) or mine.rules.spell[e.base] ~= nil
+    end
+    -- a rule in a few words: "Cat Form, with Mangle", or nil for no rule. shows(form key) = shown in that form
+    local FORM_WORD = CLASS == "WARRIOR" and "stances" or "forms"
+    local function RuleText(rule, shows)
+        local parts, names = {}, {}
+        local forms = shows and Forms() or {}
+        for _, form in ipairs(forms) do
+            if shows(form.key) then names[#names + 1] = form.name end
+        end
+        if #names < #forms then
+            if #names == 0 then return "never" end
+            parts[1] = #names <= 2 and table.concat(names, ", ") or (#names .. " of " .. #forms .. " " .. FORM_WORD)
+        end
+        if rule and rule.group then parts[#parts + 1] = rule.group == 2 and "secondary talents" or "primary talents" end
+        if rule and rule.talent then parts[#parts + 1] = (rule.without and "without " or "with ") .. (rule.name or "a talent") end
+        if #parts > 0 then return table.concat(parts, ", ") end
+    end
+    local function BarText(key)
+        local rule = mine.rules.bar[key]
+        local on = rule and rule.forms
+        return RuleText(rule, on and function(k) return on[k] end)
+    end
+    local function SpellText(e)
+        local hide = db.stanceHide[e.base]
+        return RuleText(mine.rules.spell[e.base], hide and next(hide) and function(k) return not hide[k] end)
     end
 
     -- the popup: one small window reused for a spell's options and for the add list
     local function CloseMenu()
-        if menu then menu:Hide() end
+        if menu then menu:Hide(); menu.pend = nil end
         if catcher then catcher:Hide() end
     end
     local function Menu()
@@ -1663,10 +1907,11 @@ CUI:RegisterPage("Cooldown Manager", function(page)
         b.tex:SetAlpha(b.shown and 1 or 0.35)
         W.SetBorder(b.edges, b.shown and T.border or T.line)
     end
-    local function ShowMenu(anchor, h)
+    local function ShowMenu(anchor, h, right)
         menu:SetSize(216, h)
         menu:ClearAllPoints()
-        menu:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -4)
+        local side = right and "RIGHT" or "LEFT"
+        menu:SetPoint("TOP" .. side, anchor, "BOTTOM" .. side, 0, -4)
         catcher:Show()
         menu:Show()
     end
@@ -1675,12 +1920,178 @@ CUI:RegisterPage("Cooldown Manager", function(page)
         for _, r in ipairs(menu.rows) do r:Hide() end
         for _, b in ipairs(menu.toggles) do b:Hide() end
         for _, b in ipairs(menu.cells or {}) do b:Hide() end
+        if menu.picks then for _, p in pairs(menu.picks) do p:Hide() end end
         if menu.idRow then menu.idRow.box:ClearFocus(); menu.idRow:Hide() end
         menu.note:Hide()
     end
 
-    -- a spell's options: which stances it shows in, and taking it off the bar
-    local function SpellMenu(bar, index, anchor, waiting)
+    -- the talent part of the popup, for a bar or a spell: which talent set, and only with / without a chosen talent.
+    -- reopen() draws the popup again after a change. Returns the next free y.
+    -- menu.pend = { kind, key, mode, tree } holds choices that are not a rule yet (no talent picked so far).
+    local function TalentPart(my, kind, key, reopen)
+        local rules = mine.rules[kind]
+        local rule = rules[key]
+        local pend = menu.pend
+        if not (pend and pend.kind == kind and pend.key == key) then pend = { kind = kind, key = key }; menu.pend = pend end
+        menu.ask = { -- what the dropdowns below work on right now
+            rule = rule, pend = pend,
+            mode = pend.mode or (rule and rule.talent and (rule.without and "without" or "with")) or "any",
+            edit = function(fn)
+                local r = rules[key] or {}
+                fn(r)
+                rules[key] = next(r) ~= nil and r or nil
+                LayoutOwn()
+                reopen()
+                Refresh()
+            end,
+            reopen = reopen,
+        }
+        local ask = menu.ask
+        if not menu.picks then
+            local p = {}
+            menu.picks = p
+            p.head = W.Text(menu, 12, T.text)
+            p.head:SetText("Talents:")
+            p.group = W.Dropdown(menu, 200, { { 0, "Either talent set" }, { 1, "Primary talents only" }, { 2, "Secondary talents only" } },
+                function() return menu.ask.rule and menu.ask.rule.group or 0 end,
+                function(v) menu.ask.edit(function(r) r.group = v > 0 and v or nil end) end)
+            p.mode = W.Dropdown(menu, 200, { { "any", "No talent needed" }, { "with", "Only with talent:" }, { "without", "Only without talent:" } },
+                function() return menu.ask.mode end,
+                function(v)
+                    local a = menu.ask
+                    a.pend.mode = v ~= "any" and v or nil
+                    if a.rule and a.rule.talent then
+                        a.edit(function(r)
+                            r.without = v == "without" or nil
+                            if v == "any" then r.talent, r.name, r.tree = nil, nil, nil end
+                        end)
+                    else
+                        a.reopen()
+                    end
+                end)
+            p.tree = W.Dropdown(menu, 200, function()
+                    local o = {}
+                    for _, t in ipairs(menu.ask.trees or {}) do o[#o + 1] = { t.id, t.name .. " (" .. t.points .. ")" } end
+                    return o
+                end,
+                function() return menu.ask.tree and menu.ask.tree.id end,
+                function(v) menu.ask.pend.tree = v; menu.ask.reopen() end)
+            p.talent = W.Dropdown(menu, 200, function()
+                    local a, o = menu.ask, {}
+                    local picked = a.rule and a.rule.talent
+                    local found
+                    for _, t in ipairs(a.tree and a.tree.list or {}) do
+                        found = found or t.id == picked
+                        -- the ones you don't have are softer, so your own stand out
+                        o[#o + 1] = { t.id, "|T" .. t.icon .. ":14:14:0:0:64:64:5:59:5:59|t  " .. (t.has and t.name or ("|cFF8C8C8C" .. t.name .. "|r")) }
+                    end
+                    if not found then
+                        table.insert(o, 1, { 0, (not a.tree and "Your talents can't be read yet") or "Pick a talent" })
+                    end
+                    return o
+                end,
+                function() return menu.ask.rule and menu.ask.rule.talent or 0 end,
+                function(v)
+                    if v == 0 then return end
+                    local a = menu.ask
+                    for _, t in ipairs(a.tree and a.tree.list or {}) do
+                        if t.id == v then
+                            a.edit(function(r)
+                                r.talent, r.name, r.tree = v, t.name, a.tree.id
+                                r.without = a.mode == "without" or nil
+                            end)
+                            return
+                        end
+                    end
+                end)
+        end
+        local p = menu.picks
+        local function Put(w, h)
+            w:ClearAllPoints()
+            w:SetPoint("TOPLEFT", 8, my)
+            if w.Refresh then w:Refresh() end
+            w:Show()
+            my = my - h
+        end
+        Put(p.head, 20)
+        -- the two talent sets only matter once you have the second one
+        local ok, sets = pcall(function() return GetNumSpecGroups and GetNumSpecGroups() or 1 end)
+        if (rule and rule.group) or (ok and type(sets) == "number" and sets > 1) then Put(p.group, 26) end
+        Put(p.mode, 26)
+        if ask.mode ~= "any" then
+            ask.trees = RULES.Trees()
+            local want = pend.tree or (rule and rule.talent and rule.tree)
+            for _, t in ipairs(ask.trees) do -- the rule's own tree, else the one with the most points
+                if t.id == want then ask.tree = t; break end
+                if not want and (not ask.tree or t.points > ask.tree.points) then ask.tree = t end
+            end
+            ask.tree = ask.tree or ask.trees[1]
+            if #ask.trees > 0 then Put(p.tree, 26) end
+            Put(p.talent, 26)
+        end
+        return my - 4
+    end
+
+    -- the form icons of the popup. shown(key) says if one is lit, toggle(key, on) changes it
+    local function FormPart(my, forms, shown, toggle)
+        menu.note:ClearAllPoints()
+        menu.note:SetPoint("TOPLEFT", 8, my)
+        menu.note:SetWidth(200)
+        menu.note:SetText("Show in (click to change):")
+        menu.note:Show()
+        my = my - 20
+        for j, form in ipairs(forms) do
+            local b = MenuToggle(j)
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", 8 + ((j - 1) % 7) * 28, my - math.floor((j - 1) / 7) * 28)
+            b.tex:SetTexture(form.icon)
+            b.stanceName = form.name
+            b.shown = shown(form.key) and true or false
+            PaintToggle(b)
+            b:SetScript("OnClick", function(self)
+                self.shown = not self.shown
+                toggle(form.key, self.shown)
+                PaintToggle(self)
+                LayoutOwn()
+                Refresh()
+                if GameTooltip:IsOwned(self) then self:GetScript("OnEnter")(self) end
+            end)
+            b:Show()
+        end
+        return my - math.ceil(#forms / 7) * 28 - 6
+    end
+
+    -- a bar's own rule: the forms it shows in and the talents it needs
+    local BarMenu
+    function BarMenu(bar, anchor)
+        local key = bar.def.key
+        local rules = mine.rules.bar
+        ClearMenu()
+        menu.title:SetText((bar.def.name or "Bar") .. ": when it shows")
+        local my = -30
+        local forms = Forms()
+        if #forms > 0 then
+            my = FormPart(my, forms, function(k) return not (rules[key] and rules[key].forms) or rules[key].forms[k] end,
+                function(k, on)
+                    local rule = rules[key] or {}
+                    if not rule.forms then
+                        rule.forms = {}
+                        for _, form in ipairs(forms) do rule.forms[form.key] = true end
+                    end
+                    rule.forms[k] = on or nil
+                    local all = true
+                    for _, form in ipairs(forms) do all = all and rule.forms[form.key] end
+                    if all then rule.forms = nil end
+                    rules[key] = next(rule) ~= nil and rule or nil
+                end)
+        end
+        my = TalentPart(my, "bar", key, function() BarMenu(bar, anchor) end)
+        ShowMenu(anchor, -my + 4, true)
+    end
+
+    -- a spell's options: which stances it shows in, the talents it needs, and taking it off the bar
+    local SpellMenu
+    function SpellMenu(bar, index, anchor, waiting)
         local e = waiting or bar.list[index]
         if not e then return end
         ClearMenu()
@@ -1688,35 +2099,14 @@ CUI:RegisterPage("Cooldown Manager", function(page)
         local my = -30
         local forms = Forms()
         if #forms > 0 then
-            menu.note:ClearAllPoints()
-            menu.note:SetPoint("TOPLEFT", 8, my)
-            menu.note:SetWidth(200)
-            menu.note:SetText("Show in (click to change):")
-            menu.note:Show()
-            my = my - 20
-            for j, form in ipairs(forms) do
-                local b = MenuToggle(j)
-                b:ClearAllPoints()
-                b:SetPoint("TOPLEFT", 8 + ((j - 1) % 7) * 28, my - math.floor((j - 1) / 7) * 28)
-                b.tex:SetTexture(form.icon)
-                b.stanceName = form.name
-                local hide = db.stanceHide[e.base]
-                b.shown = not (hide and hide[form.key])
-                PaintToggle(b)
-                b:SetScript("OnClick", function(self)
+            my = FormPart(my, forms, function(k) return not (db.stanceHide[e.base] and db.stanceHide[e.base][k]) end,
+                function(k, on)
                     local h = db.stanceHide[e.base] or {}
                     db.stanceHide[e.base] = h
-                    if self.shown then h[form.key] = true else h[form.key] = nil end
-                    self.shown = not self.shown
-                    PaintToggle(self)
-                    LayoutOwn()
-                    Refresh()
-                    if GameTooltip:IsOwned(self) then self:GetScript("OnEnter")(self) end
+                    h[k] = not on and true or nil
                 end)
-                b:Show()
-            end
-            my = my - math.ceil(#forms / 7) * 28 - 6
         end
+        my = TalentPart(my, "spell", e.base, function() SpellMenu(bar, index, anchor, waiting) end)
         local r = MenuRow(1)
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", 8, my)
@@ -1922,6 +2312,8 @@ CUI:RegisterPage("Cooldown Manager", function(page)
             else
                 GameTooltip:AddLine("Drag to move. Click for options.", T.accent[1], T.accent[2], T.accent[3])
             end
+            local when = SpellText(e)
+            if when then GameTooltip:AddLine("Shows: " .. when, 1, 1, 1, true) end
             GameTooltip:Show()
         end)
         b:SetScript("OnLeave", function(self)
@@ -1980,6 +2372,33 @@ CUI:RegisterPage("Cooldown Manager", function(page)
             if menu and menu:IsShown() then CloseMenu() return end
             AddMenu(bar, self)
         end)
+        -- when this bar shows: a field like the dropdowns, its popup holds the forms and talents
+        s.when = CreateFrame("Button", nil, page)
+        s.when:SetSize(bar.def.custom and 144 or 240, 22) -- (a bar of your own has its icon size beside it)
+        W.Texture(s.when, "BACKGROUND", T.field):SetAllPoints()
+        s.when.edges = W.Border(s.when, 1, T.line, "BORDER")
+        s.when.label = W.Text(s.when, 12, T.text, "LEFT")
+        s.when.label:SetPoint("LEFT", 8, 0)
+        s.when.label:SetPoint("RIGHT", -22, 0)
+        s.when.label:SetWordWrap(false)
+        W.Glyph(s.when, "down", 8, T.dim, 1.5):SetPoint("RIGHT", -9, 0)
+        s.when:SetScript("OnClick", function(self)
+            local open = menu and menu:IsShown()
+            CloseMenu()
+            GameTooltip:Hide()
+            if not open then BarMenu(bar, self) end
+        end)
+        s.when:SetScript("OnEnter", function(self)
+            W.SetBorder(self.edges, T.glow)
+            if menu and menu:IsShown() then return end
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText("When this bar shows", 1, 1, 1)
+            GameTooltip:AddLine("Shows: " .. (BarText(key) or "always"), 1, 1, 1, true)
+            if not RULES.Bar(key, CurrentStance()) then GameTooltip:AddLine("Not showing right now.", 1, 0.54, 0.17) end
+            GameTooltip:AddLine("Click to pick stances or forms and talents.", T.accent[1], T.accent[2], T.accent[3], true)
+            GameTooltip:Show()
+        end)
+        s.when:SetScript("OnLeave", function(self) W.SetBorder(self.edges, T.line); GameTooltip:Hide() end)
         if bar.def.custom then -- a bar of your own: name, size, row length and Delete sit with it
             local c = bar.def.custom
             s.name = CreateFrame("EditBox", nil, page)
@@ -2018,7 +2437,7 @@ CUI:RegisterPage("Cooldown Manager", function(page)
                     return
                 end
                 CloseMenu()
-                s.label:Hide(); s.frame:Hide(); s.name:Hide(); s.del:Hide(); s.size:Hide(); s.per:Hide(); s.type:Hide()
+                s.label:Hide(); s.frame:Hide(); s.name:Hide(); s.del:Hide(); s.size:Hide(); s.per:Hide(); s.type:Hide(); s.when:Hide()
                 strips[key] = nil
                 DeleteBar(bar)
                 Refresh()
@@ -2071,12 +2490,16 @@ CUI:RegisterPage("Cooldown Manager", function(page)
             Place(-(yy - editorTop) + 34)
             return
         end
-        edHint:SetText("Drag an icon to move it. Click an icon for its options. Click + to add a spell the game can track, or any spell by its ID. Greyed = not learned yet. New bar makes another bar of your own.")
-        yy = yy - 38
+        edHint:SetText("Drag an icon to move it, click it for its options. Click + to add a spell. Shows: when a bar is up, by stance or form and by talents. Greyed = not learned yet.")
+        yy = yy - max(38, math.ceil(edHint:GetStringHeight() or 0) + 10)
         for _, bar in ipairs(ownBars) do
             local s = Strip(bar)
             s.label:ClearAllPoints()
-            s.label:SetPoint("TOPLEFT", 4, yy)
+            s.label:SetPoint("TOPLEFT", 4, yy - 4)
+            s.when.label:SetText("Shows: " .. (BarText(bar.def.key) or "always"))
+            s.when:ClearAllPoints()
+            s.when:SetPoint("TOPRIGHT", page, "TOPLEFT", width - 4, s.name and yy - 24 or yy)
+            s.when:Show()
             if s.name then -- a bar of your own: its name can be typed over, with Delete at the far right
                 s.label:Hide()
                 s.name:ClearAllPoints()
@@ -2098,7 +2521,7 @@ CUI:RegisterPage("Cooldown Manager", function(page)
             else
                 s.label:SetText(bar.def.name or "Bar")
                 s.label:Show()
-                yy = yy - 18
+                yy = yy - 26
             end
             local n = #bar.list
             local wait = Waiting(bar)
@@ -2224,9 +2647,10 @@ CUI:RegisterPage("Cooldown Manager", function(page)
         { "The game's rows", "the cooldown and utility rows are faded out while Cys's bars are on. The tracked buffs and buff bars stay the game's own icons (addons can't read buffs in combat); the second switch only lets you place them in Layout mode. Their icon size is still in Edit Mode." },
         { "Tracked buffs", "to place them, tick the second switch above and drag Cooldowns: buffs in Layout mode. Which buffs are tracked, and their order, is set in the game's own window (Choose spells, Tracked Buffs) - they are the game's icons, so they can't be edited here." },
         { "Bars of your own", "New bar (under Your bars) adds an empty bar: fill it from its + box, set its size beside it, and drag it in Layout mode like the others. Rename it by typing over its name. A spell can go on several bars (once per bar): its cooldown on one, its buff on another." },
+        { "When a bar shows", "the Shows box beside each bar: pick the stances or forms it is for, one of your two talent sets, or a talent you need to have (or not have). The same choices for a single spell are in its options (click its icon). Each class keeps its own choices. A bar that is not showing keeps its place, so nothing lined up with it moves. A form you learn later has to be ticked on a bar that is limited to some forms." },
         { "Buff and debuff time", "while an ability's own effect is running (your Rend on the target, Battle Shout on you) its icon shows the time left in gold with a gold line along the bottom. In the middle: the cooldown's own number steps aside while the effect runs (its sweep stays), so there is one number to read - the default on icons under 36 px. At the top: a small number above the cooldown's. The middle number uses the bar's timer size." },
         { "Battle Shout", "another Warrior's Battle Shout on you counts too (any rank), so your icon lights up with its time and you know not to recast. Other buffs still show only your own cast." },
-        { "Buffs by ID", "in a bar's + box, pick Buff on me (or Debuff on my target) under the ID box and type the effect's own spell ID - for procs and buffs the game's list leaves out, like Flurry. While the effect is up it shows the time left; while it is down it shows as set in Buffs added by ID while not up (full color, faded or dim). Addons can't read buffs in a fight, so on a cooldown bar it can't hide itself while the buff is down - use a Buffs bar for that." },
+        { "Buffs by ID", "in a bar's + box, pick Buff on me (or Debuff on my target) under the ID box and type the effect's own spell ID - for procs and buffs the game's list leaves out, like Flurry. While the effect is up it shows the time left; while it is down it shows as set in Buffs added by ID while not up (full color, faded or dim). Addons can't read buffs in a fight, so on a cooldown bar it can't hide itself while the buff is down - use a Buffs bar for that: there the buffs that are up sit side by side." },
         { "Talent specs", "with Only show spells you know on, a talent spell from your other spec (Bloodthirst after swapping to Arms) leaves the bar and comes back in the same spot when you swap back." },
         { "New ranks", "when you learn a new rank, the spell keeps its place on your bar (and its stance hiding)." },
         { "Gap", "uses Gap between icons below." },
