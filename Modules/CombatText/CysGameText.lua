@@ -1,55 +1,13 @@
 --------------------------------------------------------------------------------
--- Cys's UI - Game Combat Text (WoW Forever)
+-- Cys's Combat Text (WoW Forever), 2 of 3: the game's own floating numbers
 --
--- Restyles the game's own floating numbers over enemies (the ones Blizzard draws in the world):
---   * the Cys font instead of the default damage font (read by the game at login: needs a full restart / relog)
---   * a size setting (WorldTextScale)
---   * numbers fan out to the sides instead of stacking on the nameplate (if this client has that setting)
---   * which numbers show: pet damage, damage over time, heals
---
--- On WoW Forever addons can't read the combat log, so these numbers stay the game's: it is the only place that
--- knows which hits were yours, on every mob you hit. Colors and wording ("161 (Block)") come from the game itself.
+-- The numbers Blizzard draws in the world, over the enemies. Only game settings here: off, the ones you pick, or
+-- left alone. Picked ones can have the Cys font (read by the game at login: needs a full restart), a size, and a
+-- spread to the sides. Colors and wording ("161 (Block)") come from the game itself.
 --------------------------------------------------------------------------------
--- /cysgametext: what the game calls each setting here and what it is set to. Lives outside the module so it
--- answers even when the module didn't start (switched off, not WoW Forever, or a load error).
-SLASH_CYSGAMETEXT1 = "/cysgametext"
-SlashCmdList.CYSGAMETEXT = function()
-    local function Get(name)
-        local ok, v
-        if C_CVar and C_CVar.GetCVar then ok, v = pcall(C_CVar.GetCVar, name) end
-        if (not ok or v == nil) and GetCVar then ok, v = pcall(GetCVar, name) end
-        if ok then return v end
-    end
-    local tag = "|cffd9a521Game Combat Text|r "
-    local def = CysUI.modules and CysUI.modules.gametext
-    print(tag .. "module running: " .. tostring(def and def.ran or false))
-    for _, n in ipairs({ "WorldTextScale", "floatingCombatTextCombatDamage", "floatingCombatTextDodgeParryMiss",
-        "floatingCombatTextCombatDamageDirectionalScale", "floatingCombatTextPetMeleeDamage", "floatingCombatTextCombatHealing" }) do
-        local v1, v2 = Get(n), Get(n .. "_v2")
-        print(tag .. n .. ": " .. (v1 ~= nil and tostring(v1) or "-") .. "   _v2: " .. (v2 ~= nil and tostring(v2) or "-"))
-    end
-end
-
-CysUI:RegisterModule({
-    key = "gametext", name = "Game Combat Text",
-    desc = "WoW Forever: restyles the game's own floating damage numbers over enemies - the Cys font, a smaller size, and an optional spread. Pick which numbers show (pet, damage over time, heals).",
-    open = function() CysUI:OpenConfig("Game Combat Text") end,
-    body = function()
-local CUI = CysUI
-local W = CUI.W
-
-CysUIDB.gameText = CysUIDB.gameText or {}
-local db = CysUIDB.gameText
-local DEFAULTS = { font = true, scale = 80, spreadPct = 0, damage = false, misses = false, pets = false, dots = false, heals = false }
-for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
--- 4 Dec: numbers live on the player and target frames only (Frame Combat Text), so the game's floating numbers
--- over mobs / nameplates start off. Done once; ticking them back on below still works.
-if not db.worldOffV then
-    db.damage, db.misses, db.pets, db.dots, db.heals = false, false, false, false, false
-    db.worldOffV = 1
-end
-db.spread = nil -- old on/off switch: full spread threw crits all around the mob, so everyone starts back at 0
-db.backup = db.backup or {} -- the game's own values, from before we changed anything
+local CT = CysUI.CombatText
+local Game = {}
+CT.Game = Game
 
 -- Newer game clients (WoW Forever among them) renamed some of these settings with a "_v2" ending and dropped
 -- the old names, so every setting is looked up under both and the one the game knows is used.
@@ -60,10 +18,7 @@ local function Get(name)
     if ok then return v end
 end
 local function Put(name, value)
-    if C_CVar and C_CVar.SetCVar then
-        local ok = pcall(C_CVar.SetCVar, name, value)
-        if ok then return end
-    end
+    if C_CVar and C_CVar.SetCVar and pcall(C_CVar.SetCVar, name, value) then return end
     if SetCVar then pcall(SetCVar, name, value) end
 end
 local real = {}
@@ -75,21 +30,14 @@ local function Real(name)
     end
     return real[name] or nil
 end
-local function Has(name) return Real(name) ~= nil end
 
 -- set a game setting, keeping its old value the first time so it can be put back
 local function Set(name, value)
     local cv = Real(name)
-    if not cv then return false end
-    if db.backup[name] == nil then db.backup[name] = Get(cv) end
-    Put(cv, tostring(value))
-    return true
-end
-
-local function Restore(name)
-    local cv = Real(name)
-    if db.backup[name] ~= nil and cv then Put(cv, db.backup[name]) end
-    db.backup[name] = nil
+    if not cv then return end
+    local backup = CysUIDB.gameText.backup
+    if backup[name] == nil then backup[name] = Get(cv) end
+    if Get(cv) ~= tostring(value) then Put(cv, tostring(value)) end
 end
 
 local SPREAD_SCALE, SPREAD_OFFSET = "floatingCombatTextCombatDamageDirectionalScale", "floatingCombatTextCombatDamageDirectionalOffset"
@@ -100,88 +48,85 @@ local SHOW = {
     dots  = { "floatingCombatTextCombatLogPeriodicSpells" },
     heals = { "floatingCombatTextCombatHealing" },
 }
+function Game.HasSpread() return Real(SPREAD_SCALE) ~= nil end
 
-local function Apply()
-    Set("WorldTextScale", string.format("%.2f", (db.scale or 100) / 100))
-    -- 0 = numbers rise straight up (the classic look); higher = they fly out in arcs around the mob
-    local pct = db.spreadPct or 0
-    Set(SPREAD_SCALE, string.format("%.2f", pct / 100))
-    if pct == 0 then Restore(SPREAD_OFFSET) else Set(SPREAD_OFFSET, "10") end
-    for key, list in pairs(SHOW) do
-        for _, name in ipairs(list) do Set(name, db[key] and "1" or "0") end
+-- the game's settings as they were before we changed them
+function Game.Restore()
+    local gt, st = CysUIDB.gameText, CysUIDB.scrollText
+    if type(gt) == "table" and type(gt.backup) == "table" then
+        for name, value in pairs(gt.backup) do
+            local cv = Real(name)
+            if cv then Put(cv, value) end
+        end
+        gt.backup, gt.mine = {}, nil
+    end
+    if type(st) == "table" and st.blizzBackup ~= nil then
+        Put("enableFloatingCombatText", st.blizzBackup)
+        st.blizzBackup = nil
     end
 end
 
--- The font: the game reads DAMAGE_TEXT_FONT once, when the world first loads, so it is set right here while the
--- addon loads. Only when the UI font is a real font file ("Game default" leaves the game's damage font alone).
-local function FontFile()
-    if not db.font then return nil end
-    local key = CysUIDB.font or "cys"
-    if key == "game" then return nil end
+local waiting = false -- game settings are only changed out of combat
+function Game.Apply()
+    if InCombatLockdown() then waiting = true return end
+    waiting = false
+    local s, gt, st = CT.s, CT.gt, CT.st
+    if s.game ~= "game" then
+        gt.mine = true
+        Set("WorldTextScale", string.format("%.2f", (gt.scale or 100) / 100))
+        -- 0 = numbers rise straight up (the classic look); higher = they fly out in arcs around the mob
+        local pct = gt.spreadPct or 0
+        Set(SPREAD_SCALE, string.format("%.2f", pct / 100))
+        if pct > 0 then Set(SPREAD_OFFSET, "10")
+        elseif gt.backup[SPREAD_OFFSET] ~= nil and Real(SPREAD_OFFSET) then
+            Put(Real(SPREAD_OFFSET), gt.backup[SPREAD_OFFSET]); gt.backup[SPREAD_OFFSET] = nil
+        end
+        for key, list in pairs(SHOW) do
+            for _, name in ipairs(list) do Set(name, s.game == "pick" and gt[key] and "1" or "0") end
+        end
+    end
+    -- the game's floating text on your own character
+    local own = "enableFloatingCombatText"
+    if Get(own) == nil then return end
+    if st.hideBlizz then
+        if st.blizzBackup == nil then st.blizzBackup = Get(own) end
+        Put(own, "0")
+    elseif st.blizzBackup ~= nil then
+        Put(own, st.blizzBackup)
+        st.blizzBackup = nil
+    end
+end
+function Game.AfterCombat() if waiting then pcall(Game.Apply) end end
+
+-- The game reads DAMAGE_TEXT_FONT once, when the world first loads, so it is set while the addon loads. Only when the
+-- UI font is a real font file ("Game default" leaves the game's damage font alone). _G on purpose: in measuring mode
+-- (/cui cpu) module code runs in its own environment.
+function Game.Font()
+    if CT.s.game == "game" or not CT.gt.font or (CysUIDB.font or "cys") == "game" then return end
     local file = CysUICompat.Font()
-    if file == STANDARD_TEXT_FONT then return nil end -- the Cys font didn't load
-    return file
+    if file ~= STANDARD_TEXT_FONT then _G.DAMAGE_TEXT_FONT = file end
 end
-local fontFile = FontFile()
--- _G on purpose: in measuring mode (/cui cpu) module code runs in its own environment, and a plain
--- assignment would land there instead of where the game reads it
-if fontFile then _G.DAMAGE_TEXT_FONT = fontFile end
 
-local ev = CreateFrame("Frame")
-ev:RegisterEvent("PLAYER_ENTERING_WORLD")
-ev:SetScript("OnEvent", function() pcall(Apply) end)
-
---------------------------------------------------------------------------------
--- Settings page
---------------------------------------------------------------------------------
-CUI:RegisterPage("Game Combat Text", function(page)
-    local width = 480
-    W.Header(page, "Game Combat Text", width):SetPoint("TOPLEFT", 0, -4)
-    local y = -34
-    local function Check(label, key, after)
-        W.Checkbox(page, label, function() return db[key] end, function(on) db[key] = on; if after then after() end end)
-            :SetPoint("TOPLEFT", 4, y)
-        y = y - 26
-    end
-    local function ApplyNow() pcall(Apply) end
-
-    Check("Use the Cys font (takes effect after you restart the game)", "font")
-    W.Stepper(page, "Size (% of the game's)", function() return db.scale end,
-        function(v) db.scale = v; ApplyNow() end, 50, 150, 5, "%"):SetPoint("TOPLEFT", 4, y)
-    y = y - 30
-    if Has(SPREAD_SCALE) then
-        W.Stepper(page, "Spread (0 = straight up)", function() return db.spreadPct or 0 end,
-            function(v) db.spreadPct = v; ApplyNow() end, 0, 100, 10, "%"):SetPoint("TOPLEFT", 4, y)
-        y = y - 30
-    end
-    y = y - 6
-    W.Header(page, "Which numbers show", width):SetPoint("TOPLEFT", 0, y); y = y - 26
-    Check("My damage", "damage", ApplyNow)
-    Check("Miss, Dodge, Parry and the like over the mob", "misses", ApplyNow)
-    Check("My pet's damage", "pets", ApplyNow)
-    Check("Damage over time ticks", "dots", ApplyNow)
-    Check("Heals", "heals", ApplyNow)
-    y = y - 10
-
-    local reset = W.Button(page, 190, 24, "Put the game's settings back")
-    reset:SetPoint("TOPLEFT", 4, y)
-    reset:SetScript("OnClick", function()
-        for name in pairs(db.backup) do Restore(name) end
-        db.font, db.spreadPct, db.scale, db.pets, db.dots, db.heals = false, 0, 100, true, true, true
-        db.damage, db.misses = true, true
-        print("|cffd9a521Cys's UI|r: the game's combat text settings are back. Restart the game for the old font.")
+-- Combat Text switched off: the game's numbers come back, as the Modules page promises
+do
+    local ev = CreateFrame("Frame")
+    ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+    ev:SetScript("OnEvent", function(self)
+        self:UnregisterEvent("PLAYER_ENTERING_WORLD")
+        local gt, st = CysUIDB.gameText, CysUIDB.scrollText
+        if CysUI:IsModuleEnabled("combattext") or InCombatLockdown() then return end
+        if (type(gt) == "table" and gt.mine) or (type(st) == "table" and st.blizzBackup ~= nil) then pcall(Game.Restore) end
     end)
-    y = y - 40
+end
 
-    W.Notes(page, 4, y, width, "", {
-        { "What this is", "the game's own floating numbers over the mobs you hit. On WoW Forever only the game knows which hits were yours, so these stay the game's and get the Cys look." },
-        { "Font", "the game picks up its damage font once at login, so a /reload is not enough: log out fully (or restart the game) after turning it on or off." },
-        { "Can't change", "the colors and the wording, like '161 (Block)'. Those are drawn by the game itself." },
-        { "Spread", (Has(SPREAD_SCALE) and "0 keeps numbers rising straight up. Above 0 the game throws them out in arcs around the mob (crits furthest), so keep it low if it gets busy."
-            or "this game client doesn't have the setting for it, so the option is hidden.") },
-    })
-    page.contentHeight = -y + 170
-end, function() end)
-
-    end,
-})
+-- /cysgametext: what the game calls each setting here and what it is set to
+SLASH_CYSGAMETEXT1 = "/cysgametext"
+SlashCmdList.CYSGAMETEXT = function()
+    local tag = "|cffd9a521Combat Text|r "
+    print(tag .. "module on: " .. tostring(CysUI:IsModuleEnabled("combattext")))
+    for _, n in ipairs({ "enableFloatingCombatText", "WorldTextScale", "floatingCombatTextCombatDamage", "floatingCombatTextDodgeParryMiss",
+        SPREAD_SCALE, "floatingCombatTextPetMeleeDamage", "floatingCombatTextCombatHealing" }) do
+        local v1, v2 = Get(n), Get(n .. "_v2")
+        print(tag .. n .. ": " .. (v1 ~= nil and tostring(v1) or "-") .. "   _v2: " .. (v2 ~= nil and tostring(v2) or "-"))
+    end
+end

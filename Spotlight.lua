@@ -24,6 +24,10 @@ local SPOTLIGHT = {
           icon = "Interface\\Icons\\INV_Potion_62",
           text = "Between pulls and on a ready check: the buffs, flask, food, potions and repairs you are missing. Nothing missing, nothing on screen.",
           where = "Frames & Combat: Warnings, under Missing list."},
+        { title = "Combat Text", page = "Combat Text", module = "combattext",
+          icon = "Interface\\Icons\\Ability_Warrior_SavageBlow",
+          text = "Three modules became one. Rising numbers, one still number, both or off, for hits on you and hits on your target. New colors, and the numbers stay clear of names, trinkets and buffs.",
+          where = "Frames & Combat: Combat Text. Try Show examples."},
     },
 }
 

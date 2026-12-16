@@ -534,6 +534,12 @@ if CysChangelog then
                   "Warnings page: pick Big, Small or Off and a sound for each warning. Show examples (or /cuiwarn) plays them.",
               },
               improved = {
+                  "Bags: the Disenchant button no longer disenchants anything by itself. Left-click it and the items that can be disenchanted glow; left-click the ones you want gone, right-click one to keep it for good. Closing your bags or entering a fight turns the mode off, and a click right after items move in the bag is ignored.",
+                  "Combat Text (Frames & Combat > Combat Text): Game, Frame and Scrolling Combat Text are one module with one page. For hits on you and for hits on your target, pick rising numbers, one still number, both or off. Your old choices carry over.",
+                  "Combat Text: new look. Softer colors, commas in big numbers, crits that stand out, and a partly blocked hit says Block. The numbers line up on the inner edge of your player and target frames and start above trinkets, buffs or anything else you placed there. If you never changed their size, they are a little bigger.",
+                  "Combat Text: the still number now sits above the frame instead of over the name. The middle of the health bar is still a choice (Still number > Position).",
+                  "Combat Text: with rising numbers on, heals and hits on a friendly target show as one still number above the target frame.",
+                  "Combat Text: switching the module off gives the game's own numbers back after a reload. Its spots in Layout mode only show while you use them.",
                   "Alerts, Pull Warning, Battle Shout, Missing Buffs and Durability no longer have five boxes of their own: they all show in the Warnings spot, with one box in Layout mode. Alerts you had switched off stay off.",
                   "Deaths: in a raid only tanks and healers show. Everyone is a choice on the Warnings page.",
                   "Friendly NPCs no longer get a full nameplate when you walk up to them: just the name. To have the plate back, pick Full plate with health under Nameplates > Friendly NPCs.",

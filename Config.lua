@@ -26,7 +26,7 @@ local GROUPS = {
                             "Damage Meter", "Details Skin",
                             "Warnings", "Swing Timer", "Threat", "Buff Helper", "Mana Tick",
                             "Marker Wheel", "Weapon Swap", "Trinkets", "Vehicle Exit", "Flight Timer", "Quest Starter",
-                            "Game Combat Text", "Frame Combat Text", "Scrolling Combat Text", "Cooldown Manager", "Resource Bar", "Interrupts", "PvP Timers" } },
+                            "Combat Text", "Cooldown Manager", "Resource Bar", "Interrupts", "PvP Timers" } },
     { "Items & Leveling", { "Vendor", "Bags", "Consumables", "Loot", "Roll Tracker", "Crate Tracker", "Tracked Recipes", "Upgrade",
                             "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Characters", "Waypoints" } },
 }
@@ -40,7 +40,6 @@ local MERGED = {
     { "Unit Frames",    { "Unit Frames", "Raid Frames", "Boss & Co-tank", "Cast Bar", "PlayerAuras" } },
     { "Nameplates",     { "Nameplates", "Raid Debuffs" } },
     { "Damage Meter",   { "Damage Meter", "Details Skin" } },
-    { "Combat Text",    { "Game Combat Text", "Frame Combat Text", "Scrolling Combat Text" } },
     { "Combat Helpers", { "Swing Timer", "Threat", "Buff Helper", "Mana Tick" } },
     { "Handy Extras",   { "Marker Wheel", "Weapon Swap", "Trinkets", "Vehicle Exit", "Flight Timer", "Quest Starter" } },
     { "Vendor & Bags",  { "Vendor", "Bags", "Consumables" } },
@@ -409,7 +408,7 @@ end
 
 -- Modules page groups, most-used first. Modules not listed land in "Other".
 local MODULE_GROUPS = {
-    { "Frames & Combat",  { "unitframes", "raidframes", "bossframes", "actionbars", "castbar", "nameplates", "raiddebuffs", "playerAuras", "killtracker", "damagemeters", "meter", "swing", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "vehicleexit", "alerts", "missingbuffs", "buffhelper", "manatick", "frametext", "gametext", "scrolltext", "cooldowns", "resource", "interrupt", "pvptimers" } },
+    { "Frames & Combat",  { "unitframes", "raidframes", "bossframes", "actionbars", "castbar", "nameplates", "raiddebuffs", "playerAuras", "killtracker", "damagemeters", "meter", "swing", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "vehicleexit", "alerts", "missingbuffs", "buffhelper", "manatick", "combattext", "cooldowns", "resource", "interrupt", "pvptimers" } },
     { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "xpbar", "runs", "characters", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight", "waypoints" } },
     { "Bags & Loot",      { "bags", "vendor", "consumables", "grouploot", "rolls", "upgrade", "queststart", "crates", "recipes" } },
     { "Character & Class", { "skills", "totems", "ranks", "talentplan", "healadvisor", "warrior", "classmacros" } },

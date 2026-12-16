@@ -1,41 +1,26 @@
 --------------------------------------------------------------------------------
--- Cys's Scrolling Combat Text (WoW Forever) - hits on you rise from your player frame
+-- Cys's Combat Text (WoW Forever), 3 of 3: the rising numbers, the events and the settings page
 --
--- Damage and heals you take show as a short column just above the player frame: red "-119", green "+50",
--- with a small school icon on the left. The newest sits at the bottom; older ones drift up and fade.
+-- Hits on you rise above the player frame, your own hits above the target frame: a short column, the newest at the
+-- bottom, older ones drift up and fade.
 --
--- WoW Forever hides the combat log from addons, so this uses the per-unit hit event the game still sends
--- (UNIT_COMBAT on "player"). The amount can be locked: it goes straight into the text, and fast repeats are
--- only merged when the game hands over a plain number.
---
--- Your hits on enemies rise over that enemy's nameplate. UNIT_COMBAT on a mob fires for everyone's hits, so
--- which ones are yours is worked out:
+-- UNIT_COMBAT on a mob fires for everyone's hits, so which ones are yours is worked out:
 --   * solo: every hit on your target or an enemy nameplate is yours (your pet's too);
---   * in a group: a hit only counts when one of your own combat log lines arrives with it. The lines
---     themselves are locked, but they only come for what you do (the combat log's "My actions" filter), so
---     their timing is enough. The feed is switched on in the background (C_CombatLog) while needed.
+--   * in a group: a hit only counts when one of your own combat log lines arrives with it. The lines themselves are
+--     locked, but they only come for what you do (the combat log's "My actions" filter), so their timing is enough.
+--     The feed is switched on in the background (C_CombatLog) while needed.
 --   * your weapon swings (PLAYER_SWING) and casts (UNIT_SPELLCAST_SUCCEEDED) give the hit its icon.
 --------------------------------------------------------------------------------
-CysUI:RegisterModule({
-    key = "scrolltext", name = "Scrolling Combat Text", defaultOff = true,
-    desc = "WoW Forever: damage and heals you take rise above your player frame, and your own hits on enemies rise over their nameplates with the spell's icon (teammates' hits are filtered out).",
-    open = function() CysUI:OpenConfig("Scrolling Combat Text") end,
-    body = function()
+local function Body()
 local CUI = CysUI
+local CT = CUI.CombatText
 local W = CUI.W
 local T = W.T
 local Secret = CysUICompat.Secret
+local Still, Game = CT.Still, CT.Game
+local s, st = CT.s, CT.st
+local C = CT.COLORS
 
-CysUIDB.scrollText = CysUIDB.scrollText or {}
-local db = CysUIDB.scrollText
-local DEFAULTS = { size = 16, speed = "normal", icons = true, merge = true, heals = true, misses = true,
-    hideBlizz = false, anchor = "player",
-    incoming = true, outgoing = true, outAnchor = "target", outSize = 18, groupMode = "matched", hideGame = false }
-for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
-if not db.outAnchorV then db.outAnchor = "target"; db.outAnchorV = 2 end -- 0.58.51: above the target frame by default
-if db.outAnchor == "plate" then db.outAnchor = "target" end -- 4 Dec: no numbers on nameplates
-
-local MAX_LINES = 8
 local LIFE = { fast = 1.0, normal = 1.5, slow = 2.2 } -- seconds a line lives
 local DRIFT = 18          -- extra pixels a line floats up over its life
 local MERGE_WINDOW = 0.2
@@ -52,32 +37,25 @@ local SCHOOL_ICON = {
 }
 local HEAL_ICON = "Interface\\Icons\\Spell_Holy_FlashHeal"
 
-local WORDS = { MISS = "Miss", DODGE = "Dodge", PARRY = "Parry", BLOCK = "Block", RESIST = "Resist", IMMUNE = "Immune",
-    ABSORB = "Absorb", DEFLECT = "Deflect", REFLECT = "Reflect", EVADE = "Evade" }
-local function Word(key)
-    if not WORDS[key] then return nil end
-    local g = _G[key]
-    if type(g) == "string" and g ~= "" then return g end
-    return WORDS[key]
-end
+local function Rises(side) return s[side] == "rise" or s[side] == "both" end
+local function IsStill(side) return s[side] == "still" or s[side] == "both" end
 
 --------------------------------------------------------------------------------
--- Frames: a free spot (layout mode) and the column itself, which sits either on that spot or above the
--- player frame. Plain frames, so they can move in combat.
+-- Columns. Plain frames, so they can move in combat. Each side has a spot of its own in layout mode, used (and its
+-- box shown) only when that position is picked.
 --------------------------------------------------------------------------------
-local free = CreateFrame("Frame", "CysScrollTextAnchor", UIParent)
-free:SetSize(140, 160)
-free:SetPoint("CENTER", UIParent, "CENTER", -300, -40)
-CUI:RegisterMovable(free, "scrolltext", "Scrolling Combat Text", { point = "CENTER", x = -300, y = -40 })
-
-local function UnitFrame(key)
-    local UF = CUI.UnitFrames
-    return UF and UF.frames and UF.frames[key]
+local function Spot(name, key, label, x, y)
+    local f = CreateFrame("Frame", name, UIParent)
+    f:SetSize(140, 160)
+    f:SetPoint("CENTER", UIParent, "CENTER", x, y)
+    CUI:RegisterMovable(f, key, label, { point = "CENTER", x = x, y = y })
+    return f
 end
+local inSpot = Spot("CysScrollTextAnchor", "scrolltext", "Combat text: hits on you", -300, -40)
+local outSpot = Spot("CysScrollTextOutAnchor", "scrolltext_out", "Combat text: your hits", 0, 140)
 
--- a column of lines rising from a spot: the newest at the bottom, older ones drift up and fade
-local function MakeColumn(sizeKey, iconRight)
-    local c = { live = {}, pool = {}, sizeKey = sizeKey, iconRight = iconRight }
+local function MakeColumn(unit, spot, sizeKey, whereKey, ownSpot)
+    local c = { live = {}, pool = {}, unit = unit, spot = spot, sizeKey = sizeKey, whereKey = whereKey, ownSpot = ownSpot }
     c.frame = CreateFrame("Frame", nil, UIParent)
     c.frame:SetSize(160, 160)
     c.frame:SetFrameStrata("MEDIUM")
@@ -86,26 +64,24 @@ local function MakeColumn(sizeKey, iconRight)
     c.driver:Hide()
     return c
 end
-local inCol = MakeColumn("size", false)   -- hits on you: icon left
-local outCol = MakeColumn("outSize", true) -- your hits: icon right
-local col = inCol.frame
+local inCol = MakeColumn("player", inSpot, "size", "anchor", "free")
+local outCol = MakeColumn("target", outSpot, "outSize", "outAnchor", "fixed")
 
-local function Place()
-    col:ClearAllPoints()
-    local pf = db.anchor == "player" and UnitFrame("player")
-    if pf then
-        col:SetPoint("BOTTOMLEFT", pf, "TOPLEFT", 0, 22) -- clear of the name / level line on top of the frame
+local function PlaceColumn(c)
+    local align = CT.Align(c.unit)
+    c.align = align
+    c.frame:ClearAllPoints()
+    local uf = st[c.whereKey] ~= c.ownSpot and CT.UnitFrame(c.unit)
+    if uf then
+        c.frame:SetPoint("BOTTOM" .. align, uf, "TOP" .. align, align == "LEFT" and 4 or -4,
+            CT.Lift(uf, align, st[c.sizeKey] * 4) + CT.Gap(uf))
     else
-        col:SetPoint("BOTTOMLEFT", free, "BOTTOMLEFT", 0, 0)
+        c.frame:SetPoint("BOTTOM" .. align, c.spot, "BOTTOM" .. align, 0, 0)
     end
 end
 
-local function Size(c) return db[c.sizeKey] or 16 end
-local function LineHeight(c) return math.floor(Size(c) * 1.25 + 0.5) end
+local function LineHeight(c, big) return math.floor(st[c.sizeKey] * (big and 1.55 or 1.2) + 0.5) end
 
-local function Font(c, fs, big)
-    fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(math.floor(Size(c) * (big and 1.3 or 1) + 0.5)), "OUTLINE")
-end
 local function NewLine(c)
     local l = table.remove(c.pool)
     if l then return l end
@@ -113,8 +89,11 @@ local function NewLine(c)
     l:SetSize(160, 20)
     l.icon = l:CreateTexture(nil, "ARTWORK")
     l.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    l.edge = l:CreateTexture(nil, "BACKGROUND") -- the thin dark edge every icon has
+    l.edge:SetColorTexture(0, 0, 0, 0.9)
+    l.edge:SetPoint("TOPLEFT", l.icon, "TOPLEFT", -1, 1)
+    l.edge:SetPoint("BOTTOMRIGHT", l.icon, "BOTTOMRIGHT", 1, -1)
     l.text = l:CreateFontString(nil, "OVERLAY")
-    l.text:SetJustifyH("LEFT")
     return l
 end
 local function Free(c, l)
@@ -122,26 +101,22 @@ local function Free(c, l)
     c.pool[#c.pool + 1] = l
 end
 
-local function Layout(c, l)
-    l:SetHeight(LineHeight(c))
-    local s = math.floor(Size(c) * 0.95 + 0.5)
-    l.icon:SetSize(s, s)
+-- the numbers line up on the frame's edge; the icon sits on their far side
+local function LayLine(c, l)
+    l:SetHeight(l.h)
+    local size = math.floor(st[c.sizeKey] * 0.85 + 0.5)
+    local a = c.align
+    l.icon:SetSize(size, size)
     l.icon:ClearAllPoints()
     l.text:ClearAllPoints()
-    if c.iconRight then
-        l.text:SetPoint("LEFT", l, "LEFT", 0, 0)
-        l.icon:SetPoint("LEFT", l.text, "RIGHT", 4, 0)
-    else
-        l.icon:SetPoint("LEFT", l, "LEFT", 0, 0)
-        if l.icon:IsShown() then l.text:SetPoint("LEFT", l.icon, "RIGHT", 4, 0)
-        else l.text:SetPoint("LEFT", l, "LEFT", 0, 0) end
-    end
+    l.text:SetJustifyH(a)
+    l.text:SetPoint(a, l, a, 0, 0)
+    if a == "LEFT" then l.icon:SetPoint("LEFT", l.text, "RIGHT", 6, 0)
+    else l.icon:SetPoint("RIGHT", l.text, "LEFT", -6, 0) end
 end
 
 local function Step(c, elapsed)
-    local life = LIFE[db.speed] or LIFE.normal
-    local h = LineHeight(c)
-    local live = c.live
+    local life, live = LIFE[st.speed] or LIFE.normal, c.live
     for i = #live, 1, -1 do
         local l = live[i]
         l.age = l.age + elapsed
@@ -150,14 +125,15 @@ local function Step(c, elapsed)
             Free(c, l)
         end
     end
-    for i, l in ipairs(live) do
+    local corner, slot = "BOTTOM" .. c.align, 0
+    for _, l in ipairs(live) do
         -- slide toward its slot (newest = bottom), plus a slow drift upward over its life
-        local target = (i - 1) * h
-        l.y = l.y + (target - l.y) * math.min(1, elapsed * 14)
+        l.y = l.y + (slot - l.y) * math.min(1, elapsed * 14)
+        slot = slot + l.h
         local t = l.age / life
         l:ClearAllPoints()
-        l:SetPoint("BOTTOMLEFT", c.frame, "BOTTOMLEFT", 0, l.y + t * DRIFT)
-        l:SetAlpha(t < 0.6 and 1 or (1 - (t - 0.6) / 0.4))
+        l:SetPoint(corner, c.frame, corner, 0, l.y + t * DRIFT)
+        l:SetAlpha(t > 0.6 and (1 - (t - 0.6) / 0.4) or math.min(1, l.age / 0.12)) -- fades in while the others make room
     end
     if #live == 0 then c.driver:Hide() end
 end
@@ -165,81 +141,74 @@ for _, c in ipairs({ inCol, outCol }) do
     c.driver:SetScript("OnUpdate", function(_, elapsed) Step(c, elapsed) end)
 end
 
--- add one line to a column; value goes straight into the text (locked or not)
-local function AddTo(c, r, g, b, big, icon, fmt, value, mergeKey, plain)
+-- add one line to a column; the amount goes straight into the text (locked or not)
+local function Add(c, color, kind, sign, amount, word, big, icon, school)
     local live = c.live
-    -- merge a fast repeat of the same kind of hit, only when both numbers are plain
+    local plain = not Secret(amount) and type(amount) == "number" and amount or nil
+    local same = kind .. tostring(school) .. tostring(word) .. (big and "c" or "")
+    -- a fast repeat joins the line before it, only possible when both numbers are plain
     local newest = live[1]
-    if db.merge and mergeKey and plain and newest and newest.mergeKey == mergeKey and newest.plain
-        and newest.age < MERGE_WINDOW then
-        newest.plain = newest.plain + plain
-        newest.count = (newest.count or 1) + 1
-        newest.text:SetFormattedText(fmt .. " x%d", newest.plain, newest.count)
+    if st.merge and plain and newest and newest.plain and newest.same == same and newest.age < MERGE_WINDOW then
+        newest.plain, newest.count = newest.plain + plain, newest.count + 1
+        newest.text:SetFormattedText("%s%s x%d", sign, CT.Number(newest.plain), newest.count)
         newest.age = 0
         return
     end
+    if #live == 0 then PlaceColumn(c) end -- what sits above the frame may have changed since the last one
     local l = NewLine(c)
-    Font(c, l.text, big)
-    l.text:SetTextColor(r, g, b)
-    local ok
-    if fmt then ok = pcall(l.text.SetFormattedText, l.text, fmt, value)
-    else ok = pcall(l.text.SetText, l.text, value) end
-    if not ok then Free(c, l) return end
-    if icon and db.icons then l.icon:SetTexture(icon); l.icon:Show() else l.icon:Hide() end
-    Layout(c, l)
-    l.age, l.y = 0, -LineHeight(c) -- starts one line low and slides up into the bottom slot
-    l.mergeKey, l.plain, l.count = mergeKey, plain, 1
-    l:SetAlpha(1)
+    CT.Font(l.text, st[c.sizeKey], big)
+    l.text:SetTextColor(color[1], color[2], color[3])
+    if not CT.Fill(l.text, kind, sign, amount, word) then Free(c, l) return end
+    local on = icon and st.icons and kind ~= "word" or false
+    if on then l.icon:SetTexture(icon) end
+    l.icon:SetShown(on); l.edge:SetShown(on)
+    l.h = LineHeight(c, big)
+    LayLine(c, l)
+    l.age, l.y = 0, -6 -- starts a little low (never on the frame) and slides up into the bottom slot
+    l.same, l.plain, l.count = same, plain, 1
+    l:ClearAllPoints()
+    l:SetPoint("BOTTOM" .. c.align, c.frame, "BOTTOM" .. c.align, 0, l.y)
+    l:SetAlpha(0)
     l:Show()
     table.insert(live, 1, l)
-    while #live > MAX_LINES do Free(c, table.remove(live)) end
+    while #live > st.lines do Free(c, table.remove(live)) end
     c.driver:Show()
 end
-local function Add(...) return AddTo(inCol, ...) end
 
-local function OnHit(unit, action, flag, amount, school)
-    if unit ~= "player" or not db.incoming then return end
-    if type(action) ~= "string" or Secret(action) then return end
-    if Secret(flag) then flag = nil end
-    local big = flag == "CRITICAL" or flag == "CRUSHING"
-    local plainAmount = not Secret(amount) and type(amount) == "number" and amount or nil
-    local plainSchool = not Secret(school) and type(school) == "number" and school or nil
-    if action == "WOUND" then
-        if plainAmount == 0 then
-            local word = flag and Word(flag)
-            if word and db.misses then Add(0.85, 0.85, 0.85, false, nil, nil, word) end
-            return
-        end
-        Add(1, 0.25, 0.25, big, plainSchool and SCHOOL_ICON[plainSchool], "-%d", amount,
-            "W" .. tostring(plainSchool) .. (big and "c" or ""), plainAmount)
-    elseif action == "HEAL" then
-        if db.heals then
-            Add(0.3, 1, 0.3, big, HEAL_ICON, "+%d", amount, "H" .. (big and "c" or ""), plainAmount)
-        end
-    elseif action ~= "ENERGIZE" then
-        local word = Word(action)
-        if word and db.misses then Add(0.85, 0.85, 0.85, false, nil, nil, word) end
+--------------------------------------------------------------------------------
+-- Hits on you
+--------------------------------------------------------------------------------
+local function Wanted(kind)
+    if kind == "heal" then return s.heals end
+    if kind == "word" then return s.misses end
+    return kind ~= nil
+end
+
+local function OnYou(action, flag, amount, rawSchool)
+    local kind, word, big, school = CT.Read(action, flag, amount, rawSchool)
+    if not Wanted(kind) then return end
+    if IsStill("you") then Still.Show("player", kind, amount, word, big, school) end
+    if Rises("you") then
+        if kind == "heal" then Add(inCol, C.heal, kind, "+", amount, word, big, HEAL_ICON, school)
+        elseif kind == "word" then Add(inCol, C.word, kind, "", amount, word)
+        else Add(inCol, C.hurt, kind, "-", amount, word, big, school and SCHOOL_ICON[school], school) end
     end
 end
 
 --------------------------------------------------------------------------------
--- Outgoing: your hits on enemies, over their nameplates
+-- Your hits on enemies
 --------------------------------------------------------------------------------
 local LINE_WINDOW = 0.15  -- a log line this close to a hit (before or after) marks it as yours
 local HOLD = 0.18         -- a group hit waits this long for its line
 local SWING_WINDOW = 0.8  -- a physical hit this soon after your swing takes the weapon icon
 local CAST_WINDOW = 3.0   -- a spell hit this soon after your cast takes the spell's icon
-local OUT_LIFE = 1.1
-local OUT_RISE = 46
 
 local function Bool(v) return type(v) == "boolean" and not Secret(v) and v end
 local function Grouped() return Bool(IsInGroup()) or false end
-
--- the out-of-plate spot (no nameplate, or "its own spot" picked)
-local outFree = CreateFrame("Frame", "CysScrollTextOutAnchor", UIParent)
-outFree:SetSize(120, 40)
-outFree:SetPoint("CENTER", UIParent, "CENTER", 0, 140)
-CUI:RegisterMovable(outFree, "scrolltext_out", "Scrolling Combat Text (your hits)", { point = "CENTER", x = 0, y = 140 })
+local function Hostile(unit)
+    local ok, yes = pcall(UnitCanAttack, "player", unit)
+    return ok and Bool(yes) or false
+end
 
 -- which nameplate is your target (UNIT_COMBAT comes for both tokens; the plate one is used)
 local plates, targetPlate = {}, nil
@@ -267,8 +236,8 @@ local function Prune(list, window, now)
     while list[1] and now - list[1].t > window do table.remove(list, 1) end
 end
 local function SpellIcon(id)
-    if C_Spell and C_Spell.GetSpellTexture then return C_Spell.GetSpellTexture(id) end
-    if GetSpellTexture then return GetSpellTexture(id) end
+    if C_Spell and C_Spell.GetSpellTexture then return (C_Spell.GetSpellTexture(id)) end
+    if GetSpellTexture then return (GetSpellTexture(id)) end
 end
 -- the icon for a hit: physical takes your oldest unclaimed swing, anything else your oldest unclaimed cast
 local function ClaimIcon(physical, now)
@@ -290,20 +259,23 @@ end
 -- your combat log lines (only their timing is used; the text stays locked)
 local lineTimes, lastPlayerHit = {}, 0
 local logOurs = false
+local function LogAvailable()
+    return C_CombatLog and C_CombatLog.SetFilteredEventsEnabled and C_CombatLog.AreFilteredEventsEnabled and true or false
+end
 local function KeepLog()
-    if not (C_CombatLog and C_CombatLog.SetFilteredEventsEnabled and C_CombatLog.AreFilteredEventsEnabled) then return end
-    local want = db.outgoing and db.groupMode == "matched" and Grouped()
+    if not LogAvailable() then return end
+    local want = Rises("target") and st.groupMode == "matched" and Grouped()
+    if not want and not logOurs then return end
     local ok, on = pcall(C_CombatLog.AreFilteredEventsEnabled)
     if not ok or Secret(on) then return end
     if want and not on then
         pcall(C_CombatLog.SetFilteredEventsEnabled, true); logOurs = true
-    elseif not want and on and logOurs then
+    elseif not want then
         local win = _G.COMBATLOG
-        if not (win and win.IsShown and Bool(win:IsShown())) then pcall(C_CombatLog.SetFilteredEventsEnabled, false) end
+        if on and not (win and win.IsShown and Bool(win:IsShown())) then pcall(C_CombatLog.SetFilteredEventsEnabled, false) end
         logOurs = false
     end
 end
-local function LogAvailable() return C_CombatLog and C_CombatLog.AreFilteredEventsEnabled and true or false end
 local function LineNear(t)
     for i = #lineTimes, 1, -1 do
         if math.abs(lineTimes[i] - t) <= LINE_WINDOW then return true end
@@ -311,127 +283,13 @@ local function LineNear(t)
     return false
 end
 
--- pooled outgoing lines
-local outPool, outLive = {}, {}
-local function NewOut()
-    local l = table.remove(outPool)
-    if l then return l end
-    l = CreateFrame("Frame", nil, UIParent)
-    l:SetFrameStrata("MEDIUM")
-    l:SetSize(10, 10)
-    l.text = l:CreateFontString(nil, "OVERLAY")
-    l.text:SetPoint("CENTER", l, "CENTER", 0, 0)
-    l.icon = l:CreateTexture(nil, "ARTWORK")
-    l.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    l.icon:SetPoint("LEFT", l.text, "RIGHT", 3, 0)
-    return l
-end
-local function FreeOut(l)
-    l:Hide(); l.plate = nil
-    outPool[#outPool + 1] = l
-end
-
--- the "your hits" column: above the target frame, or on its own spot
-local function PlaceOut()
-    outCol.frame:ClearAllPoints()
-    local tf = db.outAnchor == "target" and UnitFrame("target")
-    if tf then
-        outCol.frame:SetPoint("BOTTOMLEFT", tf, "TOPLEFT", 0, 22)
-    else
-        outCol.frame:SetPoint("BOTTOMLEFT", outFree, "BOTTOMLEFT", 0, 0)
-    end
-end
-
-local function PlateFor(unit)
-    if db.outAnchor ~= "plate" or not unit:find("^nameplate") then return nil end
-    local plate = C_NamePlate and C_NamePlate.GetNamePlateForUnit and C_NamePlate.GetNamePlateForUnit(unit)
-    if plate and not (plate.IsForbidden and plate:IsForbidden()) then return plate end
-end
-
-local outDriver = CreateFrame("Frame")
-outDriver:Hide()
-outDriver:SetScript("OnUpdate", function(_, elapsed)
-    for i = #outLive, 1, -1 do
-        local l = outLive[i]
-        l.age = l.age + elapsed
-        if l.age >= OUT_LIFE then
-            table.remove(outLive, i); FreeOut(l)
-        else
-            if l.plate and not l.plate:IsShown() then
-                -- the plate went (mob died / out of range): finish where it was
-                local x, y = l.plate:GetCenter()
-                l.plate = nil
-                if x then l.ax, l.ay = x, y end
-            end
-            local t = l.age / OUT_LIFE
-            local rise = l.base + t * OUT_RISE
-            l:ClearAllPoints()
-            if l.plate then
-                l:SetPoint("BOTTOM", l.plate, "TOP", l.dx, rise)
-            elseif l.ax then
-                l:SetPoint("BOTTOM", UIParent, "BOTTOMLEFT", l.ax + l.dx, l.ay + 10 + rise)
-            else
-                l:SetPoint("BOTTOM", outFree, "CENTER", l.dx, rise)
-            end
-            if l.big and l.age < 0.12 then
-                l.text:SetScale(1 + (0.12 - l.age) * 3) -- a quick pop on crits
-            else
-                l.text:SetScale(1)
-            end
-            l:SetAlpha(t < 0.65 and 1 or (1 - (t - 0.65) / 0.35))
-        end
-    end
-    if #outLive == 0 then outDriver:Hide() end
-end)
-
-local function ShowOut(unit, r, g, b, big, icon, fmt, value)
-    if db.outAnchor ~= "plate" then
-        AddTo(outCol, r, g, b, big, icon, fmt, value) -- one tidy column, like the hits on you
-        return
-    end
-    local l = NewOut()
-    l.text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(math.floor(db.outSize * (big and 1.35 or 1) + 0.5)), "OUTLINE")
-    l.text:SetTextColor(r, g, b)
-    local ok
-    if fmt then ok = pcall(l.text.SetFormattedText, l.text, fmt, value) else ok = pcall(l.text.SetText, l.text, value) end
-    if not ok then FreeOut(l) return end
-    if icon and db.icons then
-        local s = math.floor(db.outSize * 0.9 + 0.5)
-        l.icon:SetSize(s, s); l.icon:SetTexture(icon); l.icon:Show()
-    else
-        l.icon:Hide()
-    end
-    l.plate = PlateFor(unit)
-    l.ax, l.ay = nil, nil
-    -- hits close together on one enemy step up so they don't sit on top of each other
-    local stack = 0
-    for _, o in ipairs(outLive) do
-        if o.plate == l.plate and o.age < 0.35 then stack = stack + 1 end
-    end
-    l.base = (stack % 4) * math.floor(db.outSize * 1.1)
-    l.dx = ((stack % 2 == 0) and 1 or -1) * math.min(stack, 3) * 6
-    l.age, l.big = 0, big
-    l:SetAlpha(1); l:Show()
-    outLive[#outLive + 1] = l
-    while #outLive > 16 do FreeOut(table.remove(outLive, 1)) end
-    outDriver:Show()
-end
-
 -- one hit on an enemy that is yours: pick its look
 local function DrawOut(h)
     local physical
     if h.school ~= nil then physical = (h.school == 1) end
-    if h.word then
-        ShowOut(h.unit, 0.85, 0.85, 0.85, false, nil, nil, h.word)
-        ClaimIcon(physical, h.t) -- a miss still uses up its swing / cast
-        return
-    end
-    local icon = ClaimIcon(physical, h.t)
-    if physical == false then
-        ShowOut(h.unit, 1, 0.85, 0.3, h.big, icon, "%d", h.amount)   -- spells: warm yellow
-    else
-        ShowOut(h.unit, 1, 1, 0.9, h.big, icon, "%d", h.amount)      -- physical: white
-    end
+    local icon = ClaimIcon(physical, h.t) -- a miss still uses up its swing / cast
+    local color = h.kind == "word" and C.word or physical == false and C.spell or C.melee
+    Add(outCol, color, h.kind, "", h.amount, h.word, h.big, icon, h.school)
 end
 
 -- group hits wait a moment for their log line
@@ -445,108 +303,89 @@ holdDriver:SetScript("OnUpdate", function()
         -- a line from a hit on you in the same moment proves nothing
         if LineNear(h.t) and math.abs(lastPlayerHit - h.t) > 0.05 then pcall(DrawOut, h) end
     end
-    while lineTimes[1] and now - lineTimes[1] > 2 do table.remove(lineTimes, 1) end
     if not held[1] then holdDriver:Hide() end
 end)
 
-local function OnEnemyHit(unit, action, flag, amount, school)
-    if not db.outgoing then return end
-    if unit == "target" then
-        if targetPlate then return end -- its plate reports the same hit
-        local ok, hostile = pcall(UnitCanAttack, "player", "target")
-        if not (ok and Bool(hostile)) then return end
-    elseif not (type(unit) == "string" and unit:find("^nameplate")) then
-        return
-    else
-        local ok, hostile = pcall(UnitCanAttack, "player", unit)
-        if not (ok and Bool(hostile)) then return end
-    end
-    if type(action) ~= "string" or Secret(action) then return end
-    if Secret(flag) then flag = nil end
-    local h = { unit = unit, t = GetTime(), amount = amount, big = flag == "CRITICAL",
-        school = (not Secret(school) and type(school) == "number") and school or nil }
-    if action == "WOUND" then
-        if not Secret(amount) and amount == 0 then
-            h.word = flag and Word(flag)
-            if not (h.word and db.misses) then return end
-        end
-    elseif action ~= "HEAL" and action ~= "ENERGIZE" then
-        h.word = Word(action)
-        if not (h.word and db.misses) then return end
-    else
-        return -- heals / power on enemies: not yours to show
-    end
-    if not Grouped() then pcall(DrawOut, h) return end
-    if db.groupMode ~= "matched" or not LogAvailable() then return end -- "game numbers" in groups
+local function OnEnemy(unit, action, flag, amount, rawSchool)
+    if unit == "target" and targetPlate then return end -- its plate reports the same hit
+    if not Hostile(unit) then return end
+    local kind, word, big, school = CT.Read(action, flag, amount, rawSchool)
+    if kind == "heal" or not Wanted(kind) then return end -- heals on enemies: not yours to show
+    local h = { t = GetTime(), kind = kind, word = word, amount = amount, big = big, school = school }
+    if not Grouped() then DrawOut(h) return end
+    if st.groupMode ~= "matched" or not LogAvailable() then return end
     held[#held + 1] = h
     holdDriver:Show()
 end
 
---------------------------------------------------------------------------------
--- Blizzard's own floating text on you (one game setting, changed out of combat only)
---------------------------------------------------------------------------------
-local BLIZZ = "enableFloatingCombatText"
-local function GetCV(name)
-    local ok, v
-    if C_CVar and C_CVar.GetCVar then ok, v = pcall(C_CVar.GetCVar, name) end
-    if (not ok or v == nil) and GetCVar then ok, v = pcall(GetCVar, name) end
-    if ok then return v end
-end
-local function PutCV(name, value)
-    if C_CVar and C_CVar.SetCVar and pcall(C_CVar.SetCVar, name, value) then return end
-    if SetCVar then pcall(SetCVar, name, value) end
-end
-local blizzPending = false
-local function ApplyBlizz()
-    if InCombatLockdown() then blizzPending = true return end
-    blizzPending = false
-    if GetCV(BLIZZ) == nil then return end
-    if db.hideBlizz then
-        if db.blizzBackup == nil then db.blizzBackup = GetCV(BLIZZ) end
-        PutCV(BLIZZ, "0")
-    elseif db.blizzBackup ~= nil then
-        PutCV(BLIZZ, db.blizzBackup)
-        db.blizzBackup = nil
+-- does the target get the still number? When it is picked; also with rising numbers for what those can't show: a
+-- friend (your heals on him), and a group where your hits can't be told apart.
+local function StillOnTarget()
+    if IsStill("target") then return true end
+    if not Rises("target") then return false end
+    if not Hostile("target") then -- not for yourself: your own side shows those
+        local ok, me = pcall(UnitIsUnit, "target", "player")
+        return not (ok and Bool(me))
     end
+    return Grouped() and (st.groupMode == "still" or (st.groupMode == "matched" and not LogAvailable()))
+end
+local function OnTarget(action, flag, amount, rawSchool)
+    if not StillOnTarget() then return end
+    local kind, word, big, school = CT.Read(action, flag, amount, rawSchool)
+    if Wanted(kind) then Still.Show("target", kind, amount, word, big, school) end
 end
 
--- the game's own numbers over enemies (shared with Game Combat Text's "My damage" switch, so both agree)
-local function ApplyGameNumbers()
-    if InCombatLockdown() then blizzPending = true return end
-    if not db.hideGame then return end
-    local name = GetCV("floatingCombatTextCombatDamage_v2") ~= nil and "floatingCombatTextCombatDamage_v2"
-        or (GetCV("floatingCombatTextCombatDamage") ~= nil and "floatingCombatTextCombatDamage") or nil
-    if not name then return end
-    if CysUIDB.gameText then CysUIDB.gameText.damage = false end
-    PutCV(name, "0")
-end
-
+--------------------------------------------------------------------------------
+-- Events. The ones that only serve your rising hits are listened to only while those are on.
+--------------------------------------------------------------------------------
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "UNIT_COMBAT", "PLAYER_SWING",
-    "UNIT_SPELLCAST_SUCCEEDED", "COMBAT_LOG_MESSAGE", "PLAYER_TARGET_CHANGED", "NAME_PLATE_UNIT_ADDED",
-    "NAME_PLATE_UNIT_REMOVED", "GROUP_ROSTER_UPDATE" }) do
-    pcall(ev.RegisterEvent, ev, e) -- an event this client doesn't have is just skipped
+local OUT_EVENTS = { "PLAYER_SWING", "COMBAT_LOG_MESSAGE", "GROUP_ROSTER_UPDATE" }
+local ticker
+
+local function Apply()
+    local out = Rises("target")
+    for _, e in ipairs(OUT_EVENTS) do pcall(out and ev.RegisterEvent or ev.UnregisterEvent, ev, e) end -- an event this client doesn't have is skipped
+    if out then pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_SUCCEEDED", "player") else pcall(ev.UnregisterEvent, ev, "UNIT_SPELLCAST_SUCCEEDED") end
+    -- the game turns the log feed off when its Combat Log tab hides, so check now and then
+    if out and not ticker then ticker = C_Timer.NewTicker(2, function() pcall(KeepLog) end)
+    elseif ticker and not out then ticker:Cancel(); ticker = nil end
+    pcall(KeepLog)
+    for _, c in ipairs({ inCol, outCol }) do
+        PlaceColumn(c)
+        local m = CUI.movers and CUI.movers[c == inCol and "scrolltext" or "scrolltext_out"]
+        if m then m.disabled = not (Rises(c == inCol and "you" or "target") and st[c.whereKey] == c.ownSpot) end
+    end
+    Still.Moved()
 end
-ev:SetScript("OnEvent", function(_, event, ...)
+CT.Apply = Apply
+
+for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "UNIT_COMBAT", "PLAYER_TARGET_CHANGED",
+    "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED" }) do pcall(ev.RegisterEvent, ev, e) end
+ev:SetScript("OnEvent", function(_, event, unit, ...)
     if event == "UNIT_COMBAT" then
-        local unit = ...
+        -- this one comes for every raid member too: only three kinds of unit matter
+        if Secret(unit) then return end
         if unit == "player" then
             lastPlayerHit = GetTime()
-            pcall(OnHit, ...)
-        else
-            pcall(OnEnemyHit, ...)
+            pcall(OnYou, ...)
+        elseif unit == "target" then
+            pcall(OnTarget, ...)
+            if Rises("target") then pcall(OnEnemy, unit, ...) end
+        elseif plates[unit] and Rises("target") then
+            pcall(OnEnemy, unit, ...)
         end
     elseif event == "COMBAT_LOG_MESSAGE" then
-        lineTimes[#lineTimes + 1] = GetTime()
+        local now = GetTime()
+        while lineTimes[1] and now - lineTimes[1] > 1 do table.remove(lineTimes, 1) end
+        lineTimes[#lineTimes + 1] = now
         if #lineTimes > 40 then table.remove(lineTimes, 1) end
-        if held[1] then holdDriver:Show() end
     elseif event == "PLAYER_SWING" then
-        local _, kind = ...
-        local slot = (not Secret(kind) and SWING_KIND[kind]) or 16
+        local kind = ...
+        local slot = (not Secret(kind) and kind ~= nil and SWING_KIND[kind]) or 16
         swings[#swings + 1] = { t = GetTime(), slot = slot }
         if #swings > 6 then table.remove(swings, 1) end
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
-        local unit, _, spell = ...
+        local _, spell = ...
         if unit ~= "player" or Secret(spell) or type(spell) ~= "number" then return end
         if SHOT_SPELLS[spell] then
             swings[#swings + 1] = { t = GetTime(), slot = SHOT_SPELLS[spell] }
@@ -555,110 +394,178 @@ ev:SetScript("OnEvent", function(_, event, ...)
             if #casts > 6 then table.remove(casts, 1) end
         end
     elseif event == "NAME_PLATE_UNIT_ADDED" then
-        local token = ...
-        if type(token) == "string" and not Secret(token) then plates[token] = true; FindTargetPlate() end
+        if type(unit) == "string" and not Secret(unit) then plates[unit] = true; FindTargetPlate() end
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
-        local token = ...
-        if type(token) == "string" and not Secret(token) then
-            plates[token] = nil
-            if targetPlate == token then targetPlate = nil end
+        if type(unit) == "string" and not Secret(unit) then
+            plates[unit] = nil
+            if targetPlate == unit then targetPlate = nil end
         end
     elseif event == "PLAYER_TARGET_CHANGED" then
+        Still.Clear("target") -- the old target's number has no place on the new one
         FindTargetPlate()
     elseif event == "GROUP_ROSTER_UPDATE" then
         pcall(KeepLog)
     elseif event == "PLAYER_ENTERING_WORLD" then
-        Place(); PlaceOut(); pcall(ApplyBlizz); pcall(ApplyGameNumbers); pcall(KeepLog)
-    elseif event == "PLAYER_REGEN_ENABLED" and blizzPending then
-        blizzPending = false
-        pcall(ApplyBlizz); pcall(ApplyGameNumbers)
+        Still.Build(); Apply(); pcall(Game.Apply)
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        Game.AfterCombat()
     end
 end)
-Place()
-PlaceOut()
--- the game turns the log feed off when its Combat Log tab hides, so check now and then
-C_Timer.NewTicker(2, function() pcall(KeepLog) end)
+
+--------------------------------------------------------------------------------
+-- Examples
+--------------------------------------------------------------------------------
+local function Examples()
+    local weapon = GetInventoryItemTexture("player", 16) or SCHOOL_ICON[1]
+    local you = { { "hit", 119, nil, false, 1 }, { "word", 0, CT.Word("DODGE") }, { "hit", 342, CT.Word("BLOCK"), false, 1 },
+        { "heal", 486 }, { "hit", 1204, nil, true, 4 } }
+    local out = { { "hit", 143, nil, false, 1 }, { "hit", 512, nil, false, 4 }, { "word", 0, CT.Word("PARRY") }, { "hit", 1284, nil, true, 1 } }
+    local function Play(list, unit, side, col)
+        for i, e in ipairs(list) do
+            C_Timer.After((i - 1) * 0.35, function()
+                local kind, amount, word, big, school = e[1], e[2], e[3], e[4], e[5]
+                if not Wanted(kind) then return end
+                if IsStill(side) then Still.Show(unit, kind, amount, word, big, school) end
+                if Rises(side) then
+                    local mine = unit == "player"
+                    local color = kind == "word" and C.word or kind == "heal" and C.heal or mine and C.hurt or school == 1 and C.melee or C.spell
+                    Add(col, color, kind, kind == "heal" and "+" or mine and kind == "hit" and "-" or "", amount, word, big,
+                        kind == "heal" and HEAL_ICON or (not mine and school == 1 and weapon) or SCHOOL_ICON[school], school)
+                end
+            end)
+        end
+    end
+    Play(you, "player", "you", inCol)
+    Play(out, "target", "target", outCol)
+end
+CT.Examples = Examples
 
 --------------------------------------------------------------------------------
 -- Settings page
 --------------------------------------------------------------------------------
-CUI:RegisterPage("Scrolling Combat Text", function(page)
-    local width = 480
-    W.Header(page, "Scrolling Combat Text", width):SetPoint("TOPLEFT", 0, -4)
-    local y = -34
-    local function Check(label, key, after)
-        W.Checkbox(page, label, function() return db[key] end, function(on) db[key] = on; if after then after() end end)
-            :SetPoint("TOPLEFT", 4, y)
-        y = y - 26
-    end
-    local function Label(text)
+CUI:RegisterPage("Combat Text", function(page)
+    local ft, gt = CT.ft, CT.gt
+    local width, y = 480, -4
+    local X = 200
+    local picks = {}
+    local function Head(text) W.Header(page, text, width):SetPoint("TOPLEFT", 0, y); y = y - 32 end
+    local function Pick(label, options, get, set)
         local l = W.Text(page, 12, T.accent)
         l:SetPoint("TOPLEFT", 4, y - 4)
-        l:SetText(text)
+        l:SetText(label)
+        local d = W.Dropdown(page, 270, options, get, function(v) set(v); Apply() end)
+        d:SetPoint("TOPLEFT", X, y)
+        y = y - 30
+        return d
     end
+    local function Step_(label, t, key, lo, hi, step, suffix, after)
+        W.Stepper(page, label, function() return t[key] end, function(v) t[key] = v; if after then after() end end, lo, hi, step or 1, suffix)
+            :SetPoint("TOPLEFT", 4, y)
+        y = y - 28
+    end
+    local function Check(label, t, key, after)
+        local c = W.Checkbox(page, label, function() return t[key] end, function(on) t[key] = on and true or false; if after then after() end end)
+        c:SetPoint("TOPLEFT", 4, y)
+        y = y - 26
+        return c
+    end
+    local LOOKS = { { "rise", "Rising numbers" }, { "still", "One still number" }, { "both", "Both" }, { "off", "Off" } }
+    local function Look(side) return function() return s[side] end, function(v) s[side] = v; s.auto = nil end end
 
-    W.Header(page, "Hits on you", width):SetPoint("TOPLEFT", 0, y); y = y - 26
-    Check("Show damage and heals you take", "incoming")
-    Label("Position")
-    W.Dropdown(page, 230, { { "player", "above the player frame" }, { "free", "its own spot (layout mode)" } },
-        function() return db.anchor end, function(v) db.anchor = v; Place() end):SetPoint("TOPLEFT", 120, y)
-    y = y - 32
-    Label("Speed")
-    W.Dropdown(page, 230, { { "fast", "fast" }, { "normal", "normal" }, { "slow", "slow" } },
-        function() return db.speed end, function(v) db.speed = v end):SetPoint("TOPLEFT", 120, y)
-    y = y - 34
-    W.Stepper(page, "Text size", function() return db.size end, function(v) db.size = v end, 10, 32, 1):SetPoint("TOPLEFT", 4, y)
-    y = y - 34
-    W.Header(page, "Your hits on enemies", width):SetPoint("TOPLEFT", 0, y); y = y - 26
-    Check("Show your hits over the enemy", "outgoing", function() pcall(KeepLog) end)
-    Label("Position")
-    W.Dropdown(page, 230, { { "target", "above the target frame" }, { "fixed", "its own spot (layout mode)" } },
-        function() return db.outAnchor end, function(v) db.outAnchor = v; PlaceOut() end):SetPoint("TOPLEFT", 120, y)
-    y = y - 32
-    Label("In a group")
-    W.Dropdown(page, 230, { { "matched", "only hits worked out as yours" }, { "off", "don't show (use the game's numbers)" } },
-        function() return db.groupMode end, function(v) db.groupMode = v; pcall(KeepLog) end):SetPoint("TOPLEFT", 120, y)
-    y = y - 34
-    W.Stepper(page, "Text size", function() return db.outSize end, function(v) db.outSize = v end, 10, 36, 1):SetPoint("TOPLEFT", 4, y)
-    y = y - 32
-    Check("Hide the game's own damage numbers over enemies", "hideGame", function()
-        if db.hideGame then pcall(ApplyGameNumbers) end
-    end)
-    y = y - 4
-    W.Header(page, "Both", width):SetPoint("TOPLEFT", 0, y); y = y - 26
-    Check("Show heals", "heals")
-    Check("Show Miss, Dodge, Parry, Block and the like", "misses")
-    Check("Show school icons", "icons")
-    Check("Merge fast repeats into one line (x2, x3...)", "merge")
-    Check("Hide the game's own floating text on you", "hideBlizz", function() pcall(ApplyBlizz) end)
+    Head("Hits on you")
+    Pick("Show as", LOOKS, Look("you"))
+    Pick("Rising numbers sit", { { "player", "Above the player frame" }, { "free", "In their own spot (layout mode)" } },
+        function() return st.anchor end, function(v) st.anchor = v end)
+    Step_("Size of rising numbers", st, "size", 10, 36)
+
     y = y - 8
-    local test = W.Button(page, 160, 24, "Show test hits")
-    test:SetPoint("TOPLEFT", 4, y)
-    test:SetScript("OnClick", function()
-        local seq = {
-            { 1, 0.25, 0.25, false, SCHOOL_ICON[1], "-%d", 119 },
-            { 1, 0.25, 0.25, true, SCHOOL_ICON[4], "-%d", 342 },
-            { 0.3, 1, 0.3, false, HEAL_ICON, "+%d", 50 },
-            { 0.85, 0.85, 0.85, false, nil, nil, Word("DODGE") },
-        }
-        for i, s in ipairs(seq) do
-            C_Timer.After((i - 1) * 0.25, function() Add(unpack(s, 1, 7)) end)
-        end
-        ShowOut("test", 1, 1, 0.9, false, GetInventoryItemTexture("player", 16), "%d", 143)
-        C_Timer.After(0.3, function() ShowOut("test", 1, 0.85, 0.3, true, SCHOOL_ICON[4], "%d", 512) end)
-    end)
-    y = y - 40
-    W.Notes(page, 4, y, width, "", {
-        { "What it shows", "damage (red) and heals (green) you take, rising from the player frame. Newest at the bottom; older lines drift up and fade. Crits are bigger." },
-        { "Your hits", "white = physical, yellow = spells, with your weapon's or spell's icon. Crits are bigger and pop. They rise above the target frame like the hits on you do; or pick over the enemy's nameplate (needs enemy nameplates on)." },
-        { "Worked out", "WoW Forever doesn't tell addons who dealt a hit. Solo, every hit on your target or an enemy nameplate is yours (your pet's too). In a group, a hit only counts when your own combat log line comes with it, so teammates' hits stay hidden. A teammate's hit landing in the very same moment as yours can still slip through." },
-        { "Combat log", "in a group this switches the game's combat log feed on in the background. Keep the Combat Log tab's filter on My actions (the game's default)." },
-        { "Icons on you", "a school icon (physical, fire, frost...). The game doesn't say which spell hit you, so there are no spell icons there." },
-        { "Merging", "only works when the game hands over a plain number; locked numbers always get their own line." },
-        { "Position", "\"its own spot\" uses the Scrolling Combat Text box in layout mode (/cui layout)." },
-    })
-    page.contentHeight = -y + 260
-end, function() end)
+    Head("Hits on your target")
+    Pick("Show as", LOOKS, Look("target"))
+    Pick("Rising numbers sit", { { "target", "Above the target frame" }, { "fixed", "In their own spot (layout mode)" } },
+        function() return st.outAnchor end, function(v) st.outAnchor = v end)
+    Pick("Rising numbers in a group", { { "matched", "Only my own hits" }, { "still", "Still number, everyone's hits" }, { "off", "Nothing" } },
+        function() return st.groupMode end, function(v) st.groupMode = v end)
+    Step_("Size of rising numbers", st, "outSize", 10, 40)
 
+    y = y - 8
+    Head("Both sides")
+    Check("Show heals", s, "heals")
+    Check("Show Miss, Dodge, Parry, Block and the like", s, "misses")
+    Pick("Numbers line up", { { "inner", "Toward the middle of the screen" }, { "outer", "On the outer edges" } },
+        function() return st.side end, function(v) st.side = v end)
+    local test = W.Button(page, 160, 24, "Show examples")
+    test:SetPoint("TOPLEFT", 4, y - 4)
+    test:SetScript("OnClick", function() Examples() end)
+    y = y - 40
+
+    Head("Rising numbers")
+    Pick("Speed", { { "fast", "Fast" }, { "normal", "Normal" }, { "slow", "Slow" } },
+        function() return st.speed end, function(v) st.speed = v end)
+    Step_("Lines at most", st, "lines", 1, 8)
+    Check("Weapon, spell and school icons", st, "icons")
+
+    y = y - 8
+    Head("Still number")
+    Pick("Position", { { "above", "Above the frame" }, { "bar", "In the middle of the health bar" } },
+        function() return ft.pos end, function(v) ft.pos = v end)
+    Step_("Size", ft, "size", 10, 48)
+    Step_("Move up (+) or down (-)", ft, "offset", -20, 20, 1, nil, Still.Moved)
+    Step_("How long it stays (tenths of a second)", ft, "hold", 3, 40)
+
+    y = y - 8
+    Head("The game's own numbers over enemies")
+    local gameDrop = Pick("Show", { { "off", "None" }, { "pick", "The ones ticked below" }, { "game", "Leave them to the game" } },
+        function() return s.game end, function(v)
+            s.game = v
+            if v == "game" then
+                pcall(Game.Restore)
+                CUI:Print("The game's combat text settings are back. The old font returns after a game restart.")
+            end
+            pcall(Game.Apply)
+            for _, c in ipairs(picks) do c:SetActive(v == "pick") end
+        end)
+    for _, o in ipairs({ { "My damage", "damage" }, { "Miss, Dodge, Parry and the like", "misses" }, { "My pet's damage", "pets" },
+        { "Damage over time", "dots" }, { "Heals", "heals" } }) do
+        picks[#picks + 1] = Check(o[1], gt, o[2], function() pcall(Game.Apply) end)
+    end
+    for _, c in ipairs(picks) do c:SetActive(s.game == "pick") end
+    Check("Use the Cys font (after a game restart)", gt, "font")
+    Step_("Size (% of the game's)", gt, "scale", 50, 150, 5, "%", function() pcall(Game.Apply) end)
+    if Game.HasSpread() then
+        Step_("Spread (0 = straight up)", gt, "spreadPct", 0, 100, 10, "%", function() pcall(Game.Apply) end)
+    end
+    Check("Hide the game's floating text on my own character", st, "hideBlizz", function() pcall(Game.Apply) end)
+    y = y - 8
+
+    W.Notes(page, 4, y, width, "", {
+        { "One number per hit", "pick one look per side. Both puts the still number at the other end of the frame, so the two never overlap." },
+        { "Colors", "soft red = damage you take, green = heals, white = weapon hits, yellow = spells. Crits are bigger." },
+        { "Your own hits", "the game doesn't tell addons who dealt a hit. Alone, every hit on your target or a nameplate is yours. In a group a hit counts when your own combat log line comes with it, so keep the Combat Log tab's filter on My actions (the game's default). A teammate's hit in the same instant can slip through." },
+        { "Still number on the target", "shows every hit your target takes, not only yours. With rising numbers it also shows heals and hits on friendly targets." },
+        { "Room above the frames", "the numbers start above trinkets, buffs or anything else you placed there." },
+        { "Needs", "the Unit Frames module, or for rising numbers a spot of their own in layout mode." },
+    })
+    page.gameDrop = gameDrop
+end, function() end)
+do -- the three old pages still open this one
+    local def = CUI.pages[#CUI.pages]
+    def.aliases = { ["Game Combat Text"] = true, ["Frame Combat Text"] = true, ["Scrolling Combat Text"] = true }
+end
+Apply()
+end
+
+CysUI:RegisterModule({
+    key = "combattext", name = "Combat Text",
+    desc = "Damage, heals and misses as numbers above your player and target frames: rising, or one still number. Also sets the game's own numbers over enemies.",
+    open = function() CysUI:OpenConfig("Combat Text") end,
+    body = function()
+        local CUI = CysUI
+        if not CUI.CombatText.Setup() then -- the three old modules were all off on this character
+            CUI.modules.combattext.loadedEnabled = false
+            return
+        end
+        if CysUIDB.perf and CUI.Perf then pcall(setfenv, Body, CUI.Perf.Env("combattext")) end -- measuring mode
+        CUI.CombatText.Game.Font()
+        Body()
     end,
 })
