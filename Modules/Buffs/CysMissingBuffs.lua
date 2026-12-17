@@ -124,7 +124,9 @@ local function Collect(now)
     end
     for _, b in ipairs(BUFFS) do
         local gone = false
-        if db[b.key] then
+        -- a Druid's own strip already shows who needs Mark
+        local strip = b.key == "motw" and CUI.DruidBuffs and CUI.DruidBuffs.CoversMark()
+        if db[b.key] and not strip then
             local anyCaster = false
             for _, u in ipairs(units) do
                 local _, c = UnitClass(u)

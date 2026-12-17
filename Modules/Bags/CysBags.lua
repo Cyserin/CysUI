@@ -3487,13 +3487,17 @@ local function InstallBagHooks()
     Tuck(_G.ContainerFrameCombinedBags)
     for i = 1, (NUM_CONTAINER_FRAMES or 13) do Tuck(_G["ContainerFrame" .. i]) end
 
+    -- Never ask with Blizzard's own IsBagOpen: it can build the game's list of bag windows right there, and then that
+    -- list carries our taint. The bank reads it when it opens, keeps the taint in its bank type, and every right-click
+    -- on a bag item reads that: "CysUI tried to call the protected function" until a /reload. So only look at the frames.
     local function BlizzardOpen()
-        for _, id in ipairs(BAG_LIST) do
-            local ok, open = pcall(IsBagOpen, id)
-            if ok and open then return true end
-        end
         local cb = _G.ContainerFrameCombinedBags
-        return cb and cb.IsShown and cb:IsShown() or false
+        if cb and cb:IsShown() then return true end
+        for i = 1, (NUM_CONTAINER_FRAMES or 13) do
+            local f = _G["ContainerFrame" .. i]
+            if f and f:IsShown() and IsOurBag(f:GetID()) then return true end
+        end
+        return false
     end
     -- A toggle (the bag key) flips ours, whatever Blizzard's hidden bags think; an open or close (bank,
     -- mailbox, vendor, Escape...) makes ours match Blizzard's. Calls in the same frame are handled once,

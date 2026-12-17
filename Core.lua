@@ -602,6 +602,7 @@ if CysChangelog then
               added = {
                   "Fight Report - Timeline: a tank view. Pick Tank in the new Show dropdown: the tank's damage taken on top with a strip for who had aggro, and everyone's threat as a line per player below it.",
                   "Fight Report - Timeline: Threat in the same dropdown, for any player. Bright bars are the moments they had aggro, and a Had aggro number shows how much of the fight that was (kept with saved boss tries).",
+                  "Druid Buffs: a small strip for Mark of the Wild, Gift of the Wild and Thorns that only shows when one is needed, and never in combat. Click casts Gift when three or more people need it, else Mark on the next person. Thorns is for people marked as tank, and for you in the open world. On a ready check it shows earlier, so it doesn't drop in the pull. Settings: Class > Druid.",
               },
               improved = {
                   "Fight Report - Timeline: a Show dropdown right on the page for damage, healing, damage taken, threat and tank. The second graph can also show group damage taken, group healing or another player next to the tank.",
@@ -613,7 +614,9 @@ if CysChangelog then
                   "Fight Report - Targets: all damage was listed as Melee. The game gives one number per player and enemy without the spells, so now the spells only show when there was one enemy.",
                   "Class Macros: no more asking at every login about Cys Bandage, Cys Drink, Cys HP Potion and the other macros Cys's UI writes itself. They follow each character's own bags, so they are no longer shared. The CT_ totem macros are left out too.",
                   "Trinkets: attached to the player frame (or any other element), the buttons now move with it every time: when you drag it, when it slides aside for the cooldown bars, and when its size or the UI scale changes.",
+                  "Cys's Bags: closed a gap that could block right-clicking items in your bags after a visit to the bank, with a message about CysUI and a protected function, until you reloaded.",
                   "Missing list: no more flashing Fortitude and Mark of the Wild while you have Prayer of Fortitude or Gift of the Wild. In raids the game can hide buffs between fights too, and a hidden buff was read as a missing one. Now only buffs the game lets the UI read are called missing. The same goes for flask, food and the Buff Helper.",
+                  "Buff Helper: it could not see which spells you know on WoW Forever, so it never showed a button. It is now only listed for Priests, Mages and Paladins; Druids have their own strip.",
               } },
             { version = "0.58.62", date = "2026-12-16",
               improved = {

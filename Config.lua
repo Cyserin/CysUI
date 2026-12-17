@@ -429,7 +429,7 @@ end
 
 -- Modules page groups, most-used first. Modules not listed land in "Other".
 local MODULE_GROUPS = {
-    { "Frames & Combat",  { "unitframes", "raidframes", "bossframes", "actionbars", "castbar", "nameplates", "raiddebuffs", "playerAuras", "meter", "swing", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "alerts", "missingbuffs", "buffhelper", "manatick", "combattext", "cooldowns", "resource", "interrupt", "pvptimers", "killstreak" } },
+    { "Frames & Combat",  { "unitframes", "raidframes", "bossframes", "actionbars", "castbar", "nameplates", "raiddebuffs", "playerAuras", "meter", "swing", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "alerts", "missingbuffs", "buffhelper", "druidbuffs", "manatick", "combattext", "cooldowns", "resource", "interrupt", "pvptimers", "killstreak" } },
     { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "xpbar", "characters", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight", "waypoints" } },
     { "Bags & Loot",      { "bags", "vendor", "consumables", "grouploot", "rolls", "upgrade", "crates", "recipes" } },
     { "Character & Class", { "skills", "totems", "healadvisor", "warrior", "classmacros" } },
@@ -482,6 +482,7 @@ local SHORT = {
     rolls = "Tracks /roll for loot and announces the winner",
     missingbuffs = "What you are missing between pulls and on ready checks",
     buffhelper = "One click per group member missing your buff",
+    druidbuffs = "Mark, Gift and Thorns, only when someone needs them",
     combattext = "Damage, heals and misses as numbers by your frames",
     threat = "Group threat list, and your threat by the target frame",
     consumables = "Food and potion macros, a consumable bar, a restock list",

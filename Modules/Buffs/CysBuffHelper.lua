@@ -4,15 +4,15 @@
 -- A small bar of buttons, one per person in your group who is missing a buff YOU can cast.
 -- Click a button to cast that buff on that person. Hidden when nothing is missing, and in combat.
 --   * Priest: Power Word: Fortitude, Divine Spirit, Shadow Protection
---   * Druid: Mark of the Wild, Thorns (tanks)
 --   * Mage: Arcane Intellect (mana users)
 --   * Paladin (PallyPower-style): Wisdom for casters, Might for melee, Kings for tanks, set per class.
 --     Only people without one of YOUR blessings show; a blessing another paladin already gave is skipped.
+-- Druids have their own strip for Mark and Thorns (CysDruidBuffs.lua).
 -- Placed in Layout mode (Buff Helper). Settings: /cui -> Buff Helper. /cuibuff tank marks your target as a tank.
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
-    key = "buffhelper", name = "Buff Helper",
-    desc = "Click-to-buff bar: one button per group member missing a buff you can cast (Fortitude, Mark, Intellect, Paladin blessings by role). Hidden in combat and when nobody needs anything.",
+    key = "buffhelper", name = "Buff Helper", class = { "PRIEST", "MAGE", "PALADIN" },
+    desc = "Click-to-buff bar: one button per group member missing a buff you can cast (Fortitude, Divine Spirit, Intellect, Paladin blessings by role). Hidden in combat and when nobody needs anything.",
     open = function() CysUI:OpenConfig("Buff Helper") end,
     body = function()
 local CUI = CysUI
@@ -22,7 +22,7 @@ local Compat = CysUICompat
 
 CysUIDB.buffHelper = CysUIDB.buffHelper or {}
 local db = CysUIDB.buffHelper
-for k, v in pairs({ fort = true, spirit = true, shadow = false, motw = true, thorns = false, int = true,
+for k, v in pairs({ fort = true, spirit = true, shadow = false, int = true,
                     bless = true, size = 32, max = 8, early = 60, tankBless = "kings" }) do
     if db[k] == nil then db[k] = v end
 end
@@ -36,7 +36,7 @@ local function Set(list) local s = {} for _, v in ipairs(list) do s[v] = true en
 local ALL = Set({ "DRUID", "HUNTER", "MAGE", "PALADIN", "PRIEST", "ROGUE", "SHAMAN", "WARLOCK", "WARRIOR" })
 local MANA = Set({ "DRUID", "HUNTER", "MAGE", "PALADIN", "PRIEST", "SHAMAN", "WARLOCK" })
 
--- Plain buffs: spell you cast, aura names that count, who needs it ("tank" = tanks only)
+-- Plain buffs: spell you cast, aura names that count, who needs it
 local BUFFS = {
     { key = "fort",   class = "PRIEST", spell = "Power Word: Fortitude", label = "Fortitude",
       auras = { "Power Word: Fortitude", "Prayer of Fortitude" }, needs = ALL },
@@ -44,10 +44,6 @@ local BUFFS = {
       auras = { "Divine Spirit", "Prayer of Spirit" }, needs = MANA },
     { key = "shadow", class = "PRIEST", spell = "Shadow Protection", label = "Shadow Protection",
       auras = { "Shadow Protection", "Prayer of Shadow Protection" }, needs = ALL },
-    { key = "motw",   class = "DRUID", spell = "Mark of the Wild", label = "Mark of the Wild",
-      auras = { "Mark of the Wild", "Gift of the Wild" }, needs = ALL },
-    { key = "thorns", class = "DRUID", spell = "Thorns", label = "Thorns (tanks)",
-      auras = { "Thorns" }, needs = "tank" },
     { key = "int",    class = "MAGE", spell = "Arcane Intellect", label = "Arcane Intellect",
       auras = { "Arcane Intellect", "Arcane Brilliance" }, needs = MANA },
 }
@@ -69,19 +65,7 @@ local function Secret(v) return Compat and Compat.Secret and Compat.Secret(v) en
 -- Spells I know (scanned from the spellbook)
 --------------------------------------------------------------------------------
 local known = {}
-local function ScanSpells()
-    wipe(known)
-    local BookName = GetSpellBookItemName or (C_SpellBook and C_SpellBook.GetSpellBookItemName)
-    local tabs = (GetNumSpellTabs and GetNumSpellTabs()) or 0
-    if not BookName or tabs == 0 then return end
-    for t = 1, tabs do
-        local _, _, offset, num = GetSpellTabInfo(t)
-        for i = (offset or 0) + 1, (offset or 0) + (num or 0) do
-            local ok, name = pcall(BookName, i, BOOKTYPE_SPELL or "spell")
-            if ok and type(name) == "string" then known[name] = true end
-        end
-    end
-end
+local function ScanSpells() known = CysUICompat.KnownSpells() end
 local function Knows(spell) return known[spell] end
 
 --------------------------------------------------------------------------------
@@ -332,7 +316,7 @@ local function Collect()
             local _, c = UnitClass(u)
             local tank = IsTank(u)
             for _, b in ipairs(mine) do
-                local wants = (b.needs == "tank" and tank) or (type(b.needs) == "table" and b.needs[c])
+                local wants = b.needs[c]
                 if wants then
                     local st, left = AuraState(u, b.auras)
                     local low = (st == "mine" or st == "other") and left and db.early > 0 and left < db.early

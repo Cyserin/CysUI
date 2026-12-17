@@ -258,7 +258,37 @@ Compat.BUFFS = {
             ids = { 1459, 1460, 1461, 10156, 10157, 23028 } },
     spirit = { names = { "Divine Spirit", "Prayer of Spirit" },
                ids = { 14752, 14818, 14819, 27841, 27681 } },
+    thorns = { names = { "Thorns" }, ids = { 467, 782, 1075, 8914, 9756, 9910 } },
 }
+
+-- The names of every spell you know: { ["Mark of the Wild"] = true }. WoW Forever has no spell tabs any more, the
+-- spell book lists skill lines instead.
+function Compat.KnownSpells()
+    local out = {}
+    local B = C_SpellBook
+    if B and B.GetNumSpellBookSkillLines and B.GetSpellBookSkillLineInfo and B.GetSpellBookItemInfo then
+        local bank = Enum.SpellBookSpellBank.Player
+        local SPELL = Enum.SpellBookItemType and Enum.SpellBookItemType.Spell
+        for s = 1, B.GetNumSpellBookSkillLines() or 0 do
+            local line = B.GetSpellBookSkillLineInfo(s)
+            if line then
+                for i = line.itemIndexOffset + 1, line.itemIndexOffset + line.numSpellBookItems do
+                    local ok, info = pcall(B.GetSpellBookItemInfo, i, bank)
+                    if ok and info and info.name and (not SPELL or info.itemType == SPELL) then out[info.name] = true end
+                end
+            end
+        end
+    elseif GetNumSpellTabs and GetSpellTabInfo and GetSpellBookItemName then
+        for t = 1, GetNumSpellTabs() do
+            local _, _, offset, num = GetSpellTabInfo(t)
+            for i = (offset or 0) + 1, (offset or 0) + (num or 0) do
+                local ok, name = pcall(GetSpellBookItemName, i, BOOKTYPE_SPELL or "spell")
+                if ok and type(name) == "string" then out[name] = true end
+            end
+        end
+    end
+    return out
+end
 
 -- true only when the game says none of these spells is locked as a buff right now
 local function IdsReadable(ids)
@@ -315,7 +345,7 @@ function Compat.BuffProbe()
         if a.locked then shut = shut + 1 else open = open + 1 end
     end
     Say(open .. " buffs readable, " .. shut .. " locked, list refused: " .. tostring(refused))
-    for _, key in ipairs({ "fort", "motw", "int", "spirit" }) do
+    for _, key in ipairs({ "fort", "motw", "int", "spirit", "thorns" }) do
         local b = Compat.BUFFS[key]
         local has = Compat.HasBuff("player", b.names, b.ids)
         Say(b.names[1] .. ": " .. (has and "on" or has == false and "missing" or "can't tell")
