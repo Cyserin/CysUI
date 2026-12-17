@@ -107,7 +107,9 @@ local function GetList(sel, dt)
     if sel.kind == "id" then ok, s = pcall(C_DamageMeter.GetCombatSessionFromID, sel.id, dt)
     else ok, s = pcall(C_DamageMeter.GetCombatSessionFromType, sel.kind == "overall" and ST.Overall or ST.Current, dt) end
     if ok then M.FixRates(s, M.OwnSecs(sel.kind == "id" and sel.id or nil, sel.kind ~= "overall" and ST.Current or nil)) end
-    return ok and type(s) == "table" and s or nil
+    s = ok and type(s) == "table" and s or nil
+    -- battlegrounds: without the enemy players the game counts too
+    return s and M.OurSide(s, dt, sel.kind == "id" and sel.id or nil, sel.kind == "overall" and ST.Overall or ST.Current)
 end
 local function GetSource(sel, dt, guid, creature)
     local ok, s
@@ -166,6 +168,7 @@ local function ReadFight(sel, Pause)
     for _, l in ipairs(LISTS) do
         local s = GetList(sel, l.type)
         local sources = s and type(s.combatSources) == "table" and s.combatSources or {}
+        if s and s.noFoes then F.noFoes = true end
         if s and not F.dur and Plain(s.durationSeconds) and s.durationSeconds > 0 then F.dur = s.durationSeconds end
         for _, src in ipairs(sources) do
             if not Plain(src.totalAmount) then return nil, "locked" end
@@ -1727,6 +1730,8 @@ local function PaintTimeline()
         local od = {}
         for _, d in ipairs(F.deathList) do if d.n == o.n then od[#od + 1] = d end end
         DrawGraph(b, { title = ClassText(o) .. "  |cFFC7BDAB" .. unit .. "|r", pts = Points(tl, mode, o.g), whole = o[mode], dur = F.dur, color = ClassColor(o.c), deaths = od, empty = why })
+    elseif F and F.noFoes then -- the recorded group line still has the enemy players in it (locked while it was recorded)
+        DrawGraph(b, { title = "Whole group  |cFFC7BDAB" .. unit .. "|r", empty = "No group line for a battleground: the game counts enemy players in it. Pick a player instead." })
     else
         DrawGraph(b, { title = "Whole group  |cFFC7BDAB" .. unit .. "|r", pts = Points(tl, mode), whole = F and F.tot[mode], dur = F and F.dur, color = { 0.72, 0.57, 0.24 }, room = 1.9,
             deaths = F and F.deathList, empty = why, note = F and #F.deathList > 0 and "Red lines: deaths" or "" })

@@ -297,6 +297,77 @@ local function FixRates(t, secs)
     end)
     return t
 end
+--------------------------------------------------------------------------------
+-- Battlegrounds: the game counts enemy players too. They are left out of every list (rows, ranks, bar lengths, group
+-- total) except Enemy damage taken. Who is an enemy:
+--   - no class on the row: one of ours always has one (this can be read during a fight too)
+--   - the game marks the row as Enemy, or it names the other faction and isn't in your group (after the fight)
+-- During a fight the game locks that mark. An addon can't read it then, but a bar can: see "Folding" below.
+--------------------------------------------------------------------------------
+local pvp = { ids = {} } -- ids = fight id -> true, for fights that were in a battleground
+local SIDE = Enum.DamageMeterSourceDisplayType or {}
+local ALLY, ENEMY = SIDE.Ally or 1, SIDE.Enemy or 2
+local function InPvP()
+    local _, kind = IsInInstance()
+    return kind == "pvp" or kind == "arena"
+end
+local function MarkPvP(id)
+    if type(id) == "number" and not Secret(id) and InPvP() then pvp.ids[id] = true end
+end
+local function FromPvP(id, kind) -- a fight by its id, or the current / overall one
+    if InPvP() then return true end
+    if next(pvp.ids) == nil then return false end
+    if id then return pvp.ids[id] == true end
+    if kind == ST.Overall then return true end
+    local newest = ClockNewest()
+    return newest ~= nil and pvp.ids[newest] == true
+end
+local function InGroup(src)
+    local ids = GroupIds()
+    if type(src.name) == "string" and not Secret(src.name) and ids.name[src.name] then return true end
+    local g = src.sourceGUID
+    if type(g) == "string" and not Secret(g) then
+        for _, id in pairs(ids.name) do if id == g then return true end end
+    end
+    return false
+end
+local function IsFoe(src)
+    if src.isLocalPlayer == true then return false end
+    local class = src.classFilename
+    if type(class) == "string" and not Secret(class) and class == "" then return true end
+    local side = src.sourceDisplayType
+    if side ~= nil and Secret(side) then return nil end -- can't tell right now
+    if side == ENEMY then return true elseif side == ALLY then return false end
+    local faction = src.factionGroup
+    if InPvP() and type(faction) == "string" and not Secret(faction) and faction ~= "" then
+        local mine = UnitFactionGroup("player")
+        return mine ~= nil and faction ~= mine and not InGroup(src)
+    end
+    return false
+end
+-- the list without enemy players. fold = some may be left that an addon can't tell apart until the fight is over;
+-- hidden = the group total still has enemy players in it
+local function OurSide(session, dtType, id, kind)
+    local sources = type(session) == "table" and session.combatSources
+    if dtType == DT.EnemyDamageTaken or type(sources) ~= "table" or not FromPvP(id, kind) then return session end
+    local keep, unsure, total, top = {}, false, 0, 0
+    for i = 1, #sources do
+        local src = sources[i]
+        local foe = IsFoe(src)
+        if foe == nil then unsure = true end
+        if not foe then
+            keep[#keep + 1] = src
+            local v = src.totalAmount
+            if total and type(v) == "number" and not Secret(v) then total, top = total + v, max(top, v) else total = nil end
+        end
+    end
+    if #keep == #sources and not unsure then return session end
+    -- locked numbers can't be added up: the bars keep the game's own scale then, and the total is marked as not ours
+    local out = { combatSources = keep, durationSeconds = session.durationSeconds, hidden = unsure or not total, fold = unsure, noFoes = true,
+        totalAmount = total or session.totalAmount, maxAmount = total and top > 0 and top or session.maxAmount }
+    return out
+end
+
 local function SessionSource(win, src)
     local mode = Mode(win)
     local ok, detail
@@ -316,7 +387,9 @@ local function Fetch(win)
     else
         ok, session = pcall(C_DamageMeter.GetCombatSessionFromType, SessionKind(win), mode.type)
     end
-    if ok and type(session) == "table" then return FixRates(session, OwnSecs(win.segmentID, SessionKind(win))) end
+    if ok and type(session) == "table" then
+        return OurSide(FixRates(session, OwnSecs(win.segmentID, SessionKind(win))), mode.type, win.segmentID, SessionKind(win))
+    end
     return nil
 end
 -- one list of a given kind for the window's fight (the Overview window reads several)
@@ -327,7 +400,10 @@ local function FetchType(win, dtType, kind)
     else
         ok, session = pcall(C_DamageMeter.GetCombatSessionFromType, kind or SessionKind(win), dtType)
     end
-    if ok and type(session) == "table" then return FixRates(session, OwnSecs(not kind and win.segmentID or nil, kind or SessionKind(win))) end
+    if ok and type(session) == "table" then
+        local id = not kind and win.segmentID or nil
+        return OurSide(FixRates(session, OwnSecs(id, kind or SessionKind(win))), dtType, id, kind or SessionKind(win))
+    end
     return nil
 end
 -- Can the game's meter be used at all on this character right now? (Its own on/off setting only governs the
@@ -771,7 +847,7 @@ function ShowBreakdown(row)
     else bd.title:SetTextColor(cc and cr or T.accent[1], cc and cg or T.accent[2], cc and cb or T.accent[3]) end
     -- rank, then the spec icon (the game hands it out locked, but a texture can still show it) and the spec name
     -- where we can know it: always for yourself, for others only if the icon comes unlocked
-    bd.sub:SetText("#" .. (row.rank or "?"))
+    bd.sub:SetText(row.rank and ("#" .. row.rank) or "")
     bd.specIcon:ClearAllPoints()
     bd.specIcon:SetPoint("LEFT", bd.sub, "RIGHT", 6, 0) -- anchor, don't measure: the width can be locked in combat
     local hasIcon = type(src.specIconID) == "number" and pcall(bd.specIcon.SetTexture, bd.specIcon, src.specIconID)
@@ -1151,6 +1227,16 @@ SlashCmdList.CYSMETERDEBUG = function()
     else
         ok, session = pcall(C_DamageMeter.GetCombatSessionFromType, SessionKind(win), DT.EnemyDamageTaken)
     end
+    -- battlegrounds: what the game says about each row's side
+    local okS, all = pcall(C_DamageMeter.GetCombatSessionFromType, SessionKind(win), DT.DamageDone)
+    local sides, names = {}, {}
+    for _, s in ipairs(okS and type(all) == "table" and all.combatSources or {}) do
+        local k = "side " .. tostring(s.sourceDisplayType) .. ", " .. tostring(s.factionGroup) .. ", " .. (s.classFilename == "" and "no class" or "class")
+            .. (IsFoe(s) and " = left out" or " = kept")
+        if not sides[k] then names[#names + 1] = k end
+        sides[k] = (sides[k] or 0) + 1
+    end
+    for _, k in ipairs(names) do CUI:Print("Damage rows: " .. sides[k] .. " x " .. k) end
     local enemies = ok and type(session) == "table" and session.combatSources
     CUI:Print("Enemy damage taken: " .. (type(enemies) == "table" and (#enemies .. " enemies") or ("none (" .. tostring(session) .. ")")))
     local enemy = type(enemies) == "table" and enemies[1]
@@ -1225,7 +1311,7 @@ local function Row(win, i)
         for j = 1, #cells do
             local fs = self.cells[j]
             local left = fs and fs:IsShown() and fs:GetLeft()
-            if left and x >= left - 3 then hit = cells[j] end
+            if Plain(left) and x >= left - 3 then hit = cells[j] end -- (a folded row's place is locked)
         end
         return hit
     end
@@ -1266,7 +1352,8 @@ local function Row(win, i)
         end
         if bd and bd.locked == self then
             HideBreakdown(true)
-            if self:IsMouseOver() then self.outline:Show() end
+            local over = self:IsMouseOver()
+            if not Secret(over) and over then self.outline:Show() end
         else
             if bd and bd.locked then bd.locked.outline:Hide(); bd.locked = nil end
             ShowBreakdown(self)
@@ -1304,6 +1391,55 @@ local function FitBack(win)
             win.holder:SetHitRectInsets(0, 0, 0, full - h)
         end
         back:SetHeight(h)
+    end
+end
+
+-- a row's parts: icon, bar, texts and (Overview) one text per column
+local function Dress(win, r)
+    local cols = win.cells
+    local aio = cols ~= nil
+    local scale = (db.fontSize or 11) / 11
+    StyleBar(r.bar)
+    r.icon:SetSize(db.rowH, db.rowH)
+    r.icon:SetShown(db.icons)
+    r.bar:ClearAllPoints()
+    r.bar:SetPoint("TOPLEFT", db.icons and (db.rowH + 1) or 0, 0)
+    r.bar:SetPoint("TOPRIGHT", 0, 0)
+    r.bar:SetHeight(db.rowH)
+    for _, fs in ipairs({ r.name, r.value }) do
+        fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(db.fontSize), "")
+        fs:SetTextColor(1, 1, 1)
+        fs:SetShadowOffset(1, -1)
+    end
+    r.cells = r.cells or {}
+    r.cellsOn = aio
+    r.name:ClearAllPoints()
+    r.name:SetPoint("LEFT", 6, 0)
+    if aio then
+        r.value:Hide()
+        local anchor, x = r.bar, -4
+        for j = #cols, 1, -1 do
+            local fs = r.cells[j]
+            if not fs then
+                fs = r.bar:CreateFontString(nil, "OVERLAY")
+                fs:SetJustifyH("RIGHT")
+                fs:SetWordWrap(false)
+                r.cells[j] = fs
+            end
+            fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(db.fontSize), "")
+            fs:SetShadowOffset(1, -1)
+            fs:ClearAllPoints()
+            fs:SetPoint("RIGHT", anchor, anchor == r.bar and "RIGHT" or "LEFT", x, 0)
+            fs:SetWidth(math.floor(cols[j].w * scale + 0.5))
+            fs:Show()
+            anchor, x = fs, 0
+        end
+        for j = #cols + 1, #r.cells do r.cells[j]:Hide() end
+        r.name:SetPoint("RIGHT", r.cells[1], "LEFT", -4, 0)
+    else
+        r.value:Show()
+        for _, fs in ipairs(r.cells) do fs:Hide() end
+        r.name:SetPoint("RIGHT", r.value, "LEFT", -6, 0)
     end
 end
 
@@ -1364,6 +1500,10 @@ local function Layout(win)
     win.empty:ClearAllPoints()
     win.empty:SetPoint("TOPLEFT", win.back, "TOPLEFT", 8, -top)
     win.empty:SetPoint("TOPRIGHT", win.back, "TOPRIGHT", -8, -top)
+    win.folded = nil
+    for _, r in ipairs(win.rows) do
+        if r.inFlow then r.inFlow = nil; r:SetParent(win.holder); r:SetClipsChildren(false) end
+    end
     for i = 1, cfg.rows do
         local r = Row(win, i)
         local y = -top - (i - 1) * (db.rowH + 1)
@@ -1371,52 +1511,106 @@ local function Layout(win)
         r:SetPoint("TOPLEFT", win.back, "TOPLEFT", 1, y) -- rows ride with the window's look (grow up / down)
         r:SetPoint("TOPRIGHT", win.back, "TOPRIGHT", -1, y)
         r:SetHeight(db.rowH)
-        StyleBar(r.bar)
-        r.icon:SetSize(db.rowH, db.rowH)
-        r.icon:SetShown(db.icons)
-        r.bar:ClearAllPoints()
-        r.bar:SetPoint("TOPLEFT", db.icons and (db.rowH + 1) or 0, 0)
-        r.bar:SetPoint("BOTTOMRIGHT", 0, 0)
-        for _, fs in ipairs({ r.name, r.value }) do
-            fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(db.fontSize), "")
-            fs:SetTextColor(1, 1, 1)
-            fs:SetShadowOffset(1, -1)
-        end
-        r.cells = r.cells or {}
-        r.cellsOn = aio
-        r.name:ClearAllPoints()
-        r.name:SetPoint("LEFT", 6, 0)
-        if aio then
-            r.value:Hide()
-            local anchor, x = r.bar, -4
-            for j = #cols, 1, -1 do
-                local fs = r.cells[j]
-                if not fs then
-                    fs = r.bar:CreateFontString(nil, "OVERLAY")
-                    fs:SetJustifyH("RIGHT")
-                    fs:SetWordWrap(false)
-                    r.cells[j] = fs
-                end
-                fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(db.fontSize), "")
-                fs:SetShadowOffset(1, -1)
-                fs:ClearAllPoints()
-                fs:SetPoint("RIGHT", anchor, anchor == r.bar and "RIGHT" or "LEFT", x, 0)
-                fs:SetWidth(math.floor(cols[j].w * scale + 0.5))
-                fs:Show()
-                anchor, x = fs, 0
-            end
-            for j = #cols + 1, #r.cells do r.cells[j]:Hide() end
-            r.name:SetPoint("RIGHT", r.cells[1], "LEFT", -4, 0)
-        else
-            r.value:Show()
-            for _, fs in ipairs(r.cells) do fs:Hide() end
-            r.name:SetPoint("RIGHT", r.value, "LEFT", -6, 0)
-        end
+        Dress(win, r)
     end
     for i = cfg.rows + 1, #win.rows do win.rows[i]:Hide() end
     if win.foot then win.foot:SetShown(db.footer and true or false) end
     win.backH = nil
     FitBack(win)
+end
+
+--------------------------------------------------------------------------------
+-- Folding: enemy rows during a battleground fight. The Enemy mark is locked then, but a status bar may be filled with
+-- it. So every row hangs from the fill of a small invisible bar: empty for one of ours (the next row sits a full row
+-- lower), full for an enemy (the next row sits in the same place, and this row has no height left). The order stays the
+-- game's own. How many rows that leaves can't be read, so spare rows are drawn and cut off at the window's edge, and
+-- ranks and the group total wait until the fight is over.
+--------------------------------------------------------------------------------
+local FOLD_MAX = 40
+local function Fold(win, sources, offset, skip)
+    local cfg = win.cfg
+    local flow = win.flow
+    if not flow then
+        flow = CreateFrame("Frame", nil, win.holder)
+        flow:SetClipsChildren(true)
+        flow.bars = {}
+        win.flow = flow
+    end
+    local top, step = HEAD + 1 + ColH(win), db.rowH + 1
+    if not win.folded then
+        flow:SetFrameLevel(win.holder:GetFrameLevel())
+        flow:ClearAllPoints()
+        flow:SetPoint("TOPLEFT", win.back, "TOPLEFT", 1, -top)
+        flow:SetPoint("TOPRIGHT", win.back, "TOPRIGHT", -1, -top)
+        flow:SetHeight(max((cfg.rows - (skip and 1 or 0)) * step, 1)) -- your own row keeps the last line when it is further down
+        flow:Show()
+    end
+    local map, above = {}, nil
+    local count = math.min(#sources - offset, cfg.rows * 3, FOLD_MAX)
+    local at = 0
+    for k = 1, count do
+        local index = offset + k
+        if index ~= skip then
+            at = at + 1
+            local i = (skip and at >= cfg.rows) and at + 1 or at
+            local r = Row(win, i)
+            local b = flow.bars[at]
+            if not b then
+                b = CreateFrame("StatusBar", nil, flow)
+                b:SetStatusBarTexture(FLAT)
+                b:SetOrientation("VERTICAL")
+                b:SetMinMaxValues(ALLY, ENEMY + 0.004) -- (never quite full: a frame without any height may not cut off its content)
+                b:SetAlpha(0)
+                flow.bars[at] = b
+            end
+            local fill = b:GetStatusBarTexture()
+            if not r.inFlow then -- hung up once; after that only the bars' values change
+                r.inFlow = true
+                b:ClearAllPoints()
+                b:SetPoint("TOPLEFT", above or flow, "TOPLEFT", 0, 0)
+                b:SetPoint("TOPRIGHT", above or flow, "TOPRIGHT", 0, 0)
+                b:SetHeight(step)
+                r:SetParent(flow)
+                r:SetClipsChildren(true)
+                r:ClearAllPoints()
+                r:SetPoint("TOPLEFT", above or flow, "TOPLEFT", 0, 0)
+                r:SetPoint("BOTTOMRIGHT", fill, "TOPRIGHT", 0, 0)
+                Dress(win, r)
+            end
+            b:SetValue(sources[index].sourceDisplayType or 0)
+            map[i] = index
+            above = fill
+        end
+    end
+    if skip then map[cfg.rows] = skip end
+    win.folded = true
+    return map
+end
+-- which entry each row shows: plain (1, 2, 3 ...) or folded. Returns the map and whether it is folded.
+local function Lines(win, entries, session, offset, mine)
+    local cfg = win.cfg
+    local rows = cfg.rows
+    if session and session.fold and not win.noFold and #entries > 0 then
+        local own
+        for i = 1, #entries do if entries[i].isLocalPlayer == true then own = i break end end
+        local skip = db.pinMe and own and (own <= offset or own > offset + rows) and own or nil
+        if win.folded and win.foldSkip ~= skip then Layout(win) end -- your own row moves between the list and the last line
+        win.foldSkip = skip
+        local ok, map = pcall(Fold, win, entries, offset, skip)
+        if ok then return map, max(rows, #win.rows), true end
+        win.noFold = true -- the game said no: the plain list, as before
+        Layout(win)
+    elseif win.folded then
+        Layout(win)
+    end
+    if win.flow and not win.folded then win.flow:Hide() end
+    local map = {}
+    for i = 1, rows do
+        local index = offset + i
+        if mine and i == rows then index = mine end
+        map[i] = index
+    end
+    return map, rows, false
 end
 
 local function SegmentLabel(win)
@@ -1428,6 +1622,7 @@ end
 -- game's own total is shown as it is; out of combat we can add it up ourselves if the game didn't hand one out.
 local function PaintFoot(win, mode, session, sources, n)
     if n == 0 then win.footR:SetText("") return end
+    if session and session.hidden then win.footR:SetText("|cFFA0A7B1after the fight|r") return end -- enemy players are still in it
     if mode.key == "deaths" then win.footR:SetText(n == 1 and "1 death" or (n .. " deaths")) return end
     local total = session and session.totalAmount
     if type(total) ~= "number" and not InCombatLockdown() then
@@ -1489,12 +1684,12 @@ local function StyleRow(r, src)
 end
 local function NameRow(r, src, index)
     local okN
-    if db.rank then
+    if db.rank and index then
         okN = pcall(r.name.SetFormattedText, r.name, "|cFFD8D8D8%d.|r %s", index, src.name)
     else
         okN = pcall(r.name.SetText, r.name, src.name)
     end
-    if not okN then r.name:SetText(tostring(index)) end
+    if not okN then r.name:SetText(index and tostring(index) or "") end
 end
 
 -- a player's name that doesn't fit beside the numbers shows as the first name ("Cys" instead of "Cys Val..."); point at
@@ -1513,7 +1708,7 @@ local function FitPlayer(r, src, index)
     local room = Read(r.name, "GetWidth")
     if room then r.nameRoom = room else room = r.nameRoom end -- locked numbers: the room it had last time
     local function Put(text)
-        if db.rank then r.name:SetFormattedText("|cFFD8D8D8%d.|r %s", index, text) else r.name:SetText(text) end
+        if db.rank and index then r.name:SetFormattedText("|cFFD8D8D8%d.|r %s", index, text) else r.name:SetText(text) end
     end
     Put(name)
     local need = Read(r.name, "GetUnboundedStringWidth")
@@ -1568,19 +1763,20 @@ function Paint(win)
         if mine and mine > offset and mine <= offset + cfg.rows then mine = nil end
     end
 
-    for i = 1, cfg.rows do
+    local map, lines, folded = Lines(win, type(sources) == "table" and sources or {}, session, offset, mine)
+    for i = 1, lines do
         local r = Row(win, i)
-        local index = offset + i
-        if mine and i == cfg.rows then index = mine end
-        local src = n > 0 and sources[index]
+        local index = map[i]
+        local src = n > 0 and index and sources[index]
         if src then
+            local rank = not folded and index or nil -- folded: the enemies between the rows can't be counted
             r.src = src
-            r.rank = index
+            r.rank = rank
             StyleRow(r, src)
             -- straight from the game into the bar: locked or not, the bar can show it
             if not pcall(r.bar.SetMinMaxValues, r.bar, 0, session.maxAmount) then r.bar:SetMinMaxValues(0, 1) end
             if not Fill(r.bar, src.totalAmount) then r.bar:SetValue(0) end
-            NameRow(r, src, index)
+            NameRow(r, src, rank)
             local total, fT = Num(src.totalAmount)
             local okV
             if mode.key == "deaths" then -- when they died, not a 0
@@ -1589,7 +1785,7 @@ function Paint(win)
             else
                 -- share of the group: only once the numbers are unlocked (an addon can't divide locked ones)
                 local pct = ""
-                if db.pct and Plain(src.totalAmount) and Plain(session.totalAmount) and session.totalAmount > 0 then
+                if db.pct and not session.hidden and Plain(src.totalAmount) and Plain(session.totalAmount) and session.totalAmount > 0 then
                     pct = string.format("  |cFFF0D48A%.1f%%%%|r", src.totalAmount / session.totalAmount * 100)
                 end
                 if mode.per and type(src.amountPerSecond) == "number" then
@@ -1602,7 +1798,7 @@ function Paint(win)
                 end
             end
             if not okV then r.value:SetText("") end
-            FitPlayer(r, src, index)
+            FitPlayer(r, src, rank)
             r.mark:SetShown(src.isLocalPlayer == true)
             r:Show()
         else
@@ -1724,14 +1920,17 @@ function PaintAio(win)
         if mine and mine > offset and mine <= offset + cfg.rows then mine = nil end
     end
 
-    for i = 1, cfg.rows do
+    local who = {}
+    for i = 1, n do who[i] = entries[i].any end
+    local map, lines, folded = Lines(win, who, session, offset, mine)
+    for i = 1, lines do
         local r = Row(win, i)
-        local index = offset + i
-        if mine and i == cfg.rows then index = mine end
-        local e = entries[index]
+        local index = map[i]
+        local e = index and entries[index]
         if e then
             local any = e.any
-            r.src, r.rank = any, index
+            local shown = not folded and index or nil
+            r.src, r.rank = any, shown
             StyleRow(r, any)
             if e.p and session and pcall(r.bar.SetMinMaxValues, r.bar, 0, session.maxAmount) then
                 if not Fill(r.bar, e.p.totalAmount) then r.bar:SetValue(0) end
@@ -1739,7 +1938,7 @@ function PaintAio(win)
                 r.bar:SetMinMaxValues(0, 1)
                 r.bar:SetValue(0)
             end
-            NameRow(r, any, index)
+            NameRow(r, any, shown)
             r.srcBy, r.rankBy = {}, {}
             for j, c in ipairs(cols) do
                 local fs = r.cells[j]
@@ -1757,7 +1956,7 @@ function PaintAio(win)
                             totalAmount = d.totalAmount }
                     end
                 end
-                r.srcBy[c.key], r.rankBy[c.key] = s, rank
+                r.srcBy[c.key], r.rankBy[c.key] = s, not folded and rank or nil
                 if fs then
                     local col = c.color or { 1, 1, 1 }
                     if c.field == "count" then
@@ -1785,7 +1984,7 @@ function PaintAio(win)
                     end
                 end
             end
-            FitPlayer(r, any, index)
+            FitPlayer(r, any, shown)
             r.mark:SetShown(any.isLocalPlayer == true)
             r:Show()
         else
@@ -2551,7 +2750,7 @@ end
 local wipeWin -- the window switched to Deaths after a wipe, and what it showed before
 if CUI.MeterReportBody then
     CUI.MeterReportBody({ db = db, DT = DT, ST = ST, Short = Short, Plain = Plain, PlainText = PlainText, IsTrue = IsTrue, Length = Length,
-        FixRates = FixRates, OwnSecs = OwnSecs, SetSecs = function(id, secs) clock.own[id] = secs end,
+        FixRates = FixRates, OwnSecs = OwnSecs, OurSide = OurSide, SetSecs = function(id, secs) clock.own[id] = secs end,
         NameKey = NameKey, Casters = Casters, Recap = Recap, RecapSpell = RecapSpell, BarTexture = BarTexture, CLASS_SHEET = CLASS_SHEET, SKULL = SKULL,
         OnWipe = function()
             local win = wins[1]
@@ -2662,12 +2861,13 @@ for _, event in ipairs({ "DAMAGE_METER_COMBAT_SESSION_UPDATED", "DAMAGE_METER_CU
     pcall(ev.RegisterEvent, ev, event)
 end
 ev:SetScript("OnEvent", function(_, event, ...)
+    if event == "DAMAGE_METER_COMBAT_SESSION_UPDATED" then MarkPvP((select(2, ...))) end
     if event == "ENCOUNTER_START" then -- remember the boss by name, for the BOSS tag in the fight menu
         local _, name = ...
         if type(name) == "string" and not Secret(name) and name ~= "" then db.bossNames[name] = true end
         return
     elseif event == "DAMAGE_METER_RESET" then
-        clock.own = {}
+        clock.own, pvp.ids = {}, {}
         for _, win in ipairs(wins) do win.segmentID = nil; win.offset = 0 end
     elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" or event == "GROUP_ROSTER_UPDATE"
         or event == "ZONE_CHANGED_NEW_AREA" then
@@ -2681,7 +2881,13 @@ ev:SetScript("OnEvent", function(_, event, ...)
                 fightEnd = GetTime(); TimerText(fightEnd - fightStart)
                 clock.stop = fightEnd
                 for _, wait in ipairs({ 0.2, 1.5, 4 }) do -- the numbers unlock a moment after the fight
-                    C_Timer.After(wait, function() if clock.stop and not InCombatLockdown() then ClockDone(); Queue() end end)
+                    C_Timer.After(wait, function()
+                        if not clock.stop or InCombatLockdown() then return end
+                        ClockDone()
+                        local id = ClockNewest()
+                        if id ~= clock.before then MarkPvP(id) end
+                        Queue()
+                    end)
                 end
             end
             if keysPending then ApplyKeys() end

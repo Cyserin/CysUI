@@ -597,6 +597,14 @@ if CysChangelog then
         db = function() return CysUIDB end,
         entries = {
             { version = "0.58.62", date = "2026-12-16",
+              improved = {
+                  "Professions window: the look of the character sheet. Near-black with thin dark edges, and your professions are words under the window instead of big icons on its side. The skill bar is flat with the numbers on it, the recipe list is quieter with the open recipe marked, and icons are square with an edge in the color of the item.",
+                  "Professions window: the Overview shows every profession on a card of its own. Buttons that other addons add (Mastercraft, TSM, ProfPlanner) go flat and stay where they are, and the Guild Hall button joins the words under the window. Switch: Skins > Professions window.",
+                  "Data bars (main bar, minimap bar and both bottom panels): the new near-black look. Grey labels, white numbers, a gold clock and no dividers. Other colors only show state: durability, full bags, high latency.",
+                  "Data bars: the first item starts at the left edge, the last one ends at the right edge, and the space between them is even. All items on a bar share one text size, and an item lights up under your mouse.",
+                  "Data bars: the combat timer is shorter (3:12), white during a fight and grey after it.",
+                  "Damage Meter: enemy players are left out in battlegrounds, from the rows, the ranks, the group total and the Fight Report. Enemy damage taken still lists them. Ranks and the group total can wait until the fight is over, because the game locks the numbers until then.",
+              },
               fixed = {
                   "Chat: replying to a whisper in a battleground, dungeon or raid no longer gives errors.",
               } },

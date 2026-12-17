@@ -570,9 +570,9 @@ function SHEET.PaintTab(t)
     t.cysLine:SetShown(on and true or false)
 end
 -- lays a window's word tabs edge to edge under it; `room` = the width they may take
-function SHEET.PlaceTabs(f, room)
+function SHEET.PlaceTabs(f, room, tabs)
     local shown, text = {}, 0
-    for _, t in ipairs(f.ModeTabs.Tabs) do
+    for _, t in ipairs(tabs or f.ModeTabs.Tabs) do
         if t.cysLabel and t:IsShown() then
             t.cysW = floor(t.cysLabel:GetStringWidth() + 0.5)
             text = text + t.cysW
@@ -620,7 +620,7 @@ function SHEET.TabLook(t, word)
         if t.SetChecked then hooksecurefunc(t, "SetChecked", Paint) end
         t:HookScript("OnEnter", function()
             t.cysHover = true; Paint()
-            if GameTooltip:GetOwner() == t then GameTooltip:Hide() end -- it would only repeat the word
+            if GameTooltip:GetOwner() == t and not t.cysKeepTip then GameTooltip:Hide() end -- it would only repeat the word
         end)
         t:HookScript("OnLeave", function() t.cysHover = false; Paint() end)
     end
@@ -3378,76 +3378,6 @@ local function SkinTrainer()
     end
 end
 
--- Profession (trade skill) window: Alchemy, Blacksmithing, Cooking...
-local function SkinTradeSkill()
-    local f = Get("TradeSkillFrame")
-    if not f then return end
-    Strip(f)
-    local panel = Panel(f, 11, -12, -32, 76)
-    SkinClose(Get("TradeSkillFrameCloseButton"), panel)
-    TitleText(Get("TradeSkillFrameTitleText"))
-    for _, n in ipairs({ "TradeSkillRankFrameBorder", "TradeSkillExpandButtonFrame", "TradeSkillListScrollFrame",
-        "TradeSkillDetailScrollFrame", "TradeSkillDetailScrollChildFrame" }) do
-        local x = Get(n)
-        if x then Blank(x) end
-    end
-    -- skill rank bar: flat, in the same gold-brown as the Skills tab
-    local rank = Get("TradeSkillRankFrame")
-    if rank and not rank.cysSkinned then
-        rank.cysSkinned = true
-        Box(rank, T.line, 0, 0)
-        rank:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-        rank:SetStatusBarColor(T.brand[1] * 0.55, T.brand[2] * 0.55, T.brand[3] * 0.55)
-        if hooksecurefunc then
-            hooksecurefunc(rank, "SetStatusBarColor", function(self, r, g, b)
-                if self.cysFix then return end
-                self.cysFix = true
-                self:SetStatusBarColor(T.brand[1] * 0.55, T.brand[2] * 0.55, T.brand[3] * 0.55)
-                self.cysFix = false
-            end)
-        end
-    end
-    SkinTree(f, 4)
-    SkinDropdown(f.InvSlotDropdown)
-    SkinDropdown(f.SubClassDropdown)
-    SkinDropdown(f.FilterDropdown)
-    -- the selected recipe's icon and reagent icons sit in small hairline boxes
-    local function IconBox(owner, target)
-        if not owner or owner.cysIconBox then return end
-        owner.cysIconBox = true
-        local box = Own(CreateFrame("Frame", nil, owner))
-        box:SetAllPoints(target or owner)
-        box:SetFrameLevel(max(owner:GetFrameLevel() - 1, 0))
-        W.Texture(box, "BACKGROUND", T.field):SetAllPoints()
-        box.edges = W.Border(box, 1, T.line, "BORDER")
-    end
-    local skillIcon = Get("TradeSkillSkillIcon")
-    if skillIcon then
-        local nt = skillIcon.GetNormalTexture and skillIcon:GetNormalTexture()
-        if nt then nt:SetAlpha(0) end
-        IconBox(skillIcon)
-    end
-    for i = 1, 8 do
-        local r = Get("TradeSkillReagent" .. i)
-        if r then
-            if r.NameFrame then r.NameFrame:SetAlpha(0) end
-            local nf = Get("TradeSkillReagent" .. i .. "NameFrame")
-            if nf then nf:SetAlpha(0) end
-            local icon = r.Icon or Get("TradeSkillReagent" .. i .. "IconTexture")
-            if icon and icon.SetTexCoord then icon:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
-            IconBox(r, icon)
-        end
-    end
-    local hl = Get("TradeSkillHighlight")
-    if hl and hl.SetColorTexture then hl:SetColorTexture(T.brand[1], T.brand[2], T.brand[3], 0.25) end
-    local input = Get("TradeSkillInputBox")
-    if input and not input.cysSkinned then
-        input.cysSkinned = true
-        Blank(input)
-        Box(input, T.line, -2, 0)
-    end
-end
-
 -- Fit a panel to a window's real contents: edges taken from the named frames, plus padding
 local function FitPanel(panel, f, left, right, top, bottom, pad)
     local function Fit()
@@ -3474,7 +3404,7 @@ local function IconBoxFor(owner, target, color)
     box.edges = W.Border(box, 1, color or T.line, "BORDER")
 end
 
--- Enchanting (and other "craft" windows): same layout as the profession window
+-- Enchanting (and other "craft" windows): same layout as the old profession window
 local function SkinCraft()
     local f = Get("CraftFrame")
     if not f then return end
@@ -5108,6 +5038,369 @@ local function SkinDropdowns()
     end
 end
 
+--------------------------------------------------------------------------------
+-- Professions window (WoW Forever), in the look of the character sheet: near-black with a thin dark edge, the side
+-- tabs as words under the window, a flat skill bar, a quiet recipe list, square icons with their item's color.
+-- Everything of Blizzard's stays and keeps working, it is only faded, sized and placed. Other addons hang their own
+-- buttons on this window: their red buttons go flat where they are, and the tab row leaves the ProfPlanner button its
+-- corner. The overview page holds secure spell buttons, so nothing of Blizzard's on that page is moved or sized.
+--------------------------------------------------------------------------------
+SHEET.prof = { bars = {}, text = { 0.80, 0.82, 0.85 }, card = { 0.060, 0.066, 0.078, 1 }, band = { 0.085, 0.092, 0.108, 1 } }
+
+-- A flat box around an icon whose edge takes the item's color (green and better); `at` = the icon
+function SHEET.ProfIcon(b, at)
+    local box = Box(b, SHEET.line, 0, 0)
+    box:ClearAllPoints()
+    box:SetPoint("TOPLEFT", at, "TOPLEFT", -1, 1)
+    box:SetPoint("BOTTOMRIGHT", at, "BOTTOMRIGHT", 1, -1)
+    b.cysProfBox = box
+    return box
+end
+function SHEET.ProfQuality(b, q)
+    local c = type(q) == "number" and q >= 2 and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+    W.SetBorder(b.cysProfBox.edges, c and { c.r, c.g, c.b } or SHEET.line)
+end
+
+-- small thin arrow in place of Blizzard's round ones
+function SHEET.ProfArrow(b, kind)
+    if not b or b.cysSkinned then return end
+    b.cysSkinned = true
+    BlankButtonArt(b)
+    local g = Own(W.Glyph(b, kind, 8, SHEET.grey, 1.5))
+    g:SetPoint("CENTER")
+    b:HookScript("OnEnter", function() g:SetColor(T.glow) end)
+    b:HookScript("OnLeave", function() g:SetColor(SHEET.grey) end)
+end
+
+-- Skill bar: name on the left, "285 / 300" on the right; on the overview cards only the number, in the middle
+function SHEET.ProfBar(rb, card)
+    if not rb or rb.cysBar or not rb.Update then return end
+    Blank(rb)
+    -- the game sets the alpha of these again by itself; without an anchor they can't be drawn
+    for _, k in ipairs({ "Flare", "Fill" }) do if rb[k] then rb[k]:ClearAllPoints() end end
+    if rb.Rank then rb.Rank:SetAlpha(0) end
+    local bar = Own(CreateFrame("StatusBar", nil, rb))
+    bar:SetPoint("TOPLEFT", 0, -3)
+    bar:SetPoint("BOTTOMRIGHT", 0, -3)
+    bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+    bar:SetMinMaxValues(0, 1)
+    bar:SetValue(0)
+    W.Texture(bar, "BACKGROUND", T.field):SetAllPoints()
+    W.Border(bar, 1, SHEET.line, "OVERLAY")
+    bar.num = W.Text(bar, 12, SHEET.white, card and "CENTER" or "RIGHT")
+    bar.num:SetPoint(card and "CENTER" or "RIGHT", card and 0 or -8, 0)
+    bar.name = W.Text(bar, 12, SHEET.white, "LEFT")
+    bar.name:SetPoint("LEFT", 8, 0)
+    for _, fs in ipairs({ bar.num, bar.name }) do fs:SetShadowColor(0, 0, 0, 1); fs:SetShadowOffset(1, -1) end
+    function bar:Paint() self:SetStatusBarColor(T.brand[1] * 0.58, T.brand[2] * 0.58, T.brand[3] * 0.58) end
+    bar:Paint()
+    rb.cysBar = bar
+    SHEET.prof.bars[#SHEET.prof.bars + 1] = bar
+    local function Fill(_, info)
+        if type(info) ~= "table" then return end
+        local have, most, extra = info.skillLevel or 0, info.maxSkillLevel or 0, info.skillModifier or 0
+        bar:SetValue(most > 0 and min(have / most, 1) or 0)
+        bar.num:SetText(have .. (extra > 0 and " |cFF6FDB68+" .. extra .. "|r" or "") .. " / " .. most)
+        bar.name:SetText(not card and info.professionName or "")
+    end
+    hooksecurefunc(rb, "Update", function(...) Safe(Fill, ...) end)
+end
+
+-- One row of the recipe list (the rows are recycled, so each is dressed once)
+function SHEET.ProfRow(row)
+    if not row or row.cysProfRow then return end
+    if row.SetLabelFontColors and row.SelectedOverlay then -- a recipe
+        row.cysProfRow = true
+        local sel, hover = row.SelectedOverlay, row.HighlightOverlay
+        for _, t in ipairs({ sel, hover }) do
+            t:SetColorTexture(1, 1, 1, t == sel and 0.07 or 0.035)
+            t:SetAlpha(1)
+            t:ClearAllPoints()
+            t:SetAllPoints(row)
+        end
+        sel:SetDrawLayer("BACKGROUND")
+        local mark = Own(W.Texture(row, "BORDER", T.glow))
+        mark:SetWidth(2)
+        mark:SetPoint("TOPLEFT"); mark:SetPoint("BOTTOMLEFT")
+        mark:SetShown(sel:IsShown())
+        hooksecurefunc(row, "SetSelected", function(_, on) mark:SetShown(on and true or false) end)
+        local function Color(self, color)
+            if self.learned and color ~= HIGHLIGHT_FONT_COLOR then
+                local c = SHEET.prof.text
+                self.Label:SetVertexColor(c[1], c[2], c[3])
+                self.Count:SetVertexColor(SHEET.white[1], SHEET.white[2], SHEET.white[3])
+            end
+        end
+        hooksecurefunc(row, "SetLabelFontColors", Color)
+        Color(row)
+    elseif row.CollapseButton and row.GetNormalTexture then -- a group
+        row.cysProfRow = true
+        BlankButtonArt(row)
+        local band = Own(W.Texture(row, "BACKGROUND", SHEET.prof.band))
+        band:SetPoint("TOPLEFT", 0, -1); band:SetPoint("BOTTOMRIGHT", 0, 1)
+        local line = Own(W.Texture(row, "BORDER", SHEET.line))
+        line:SetHeight(1)
+        line:SetPoint("BOTTOMLEFT", band); line:SetPoint("BOTTOMRIGHT", band)
+        local hover = Own(W.Texture(row, "HIGHLIGHT", { 1, 1, 1, 0.035 }))
+        hover:SetAllPoints(band)
+        local icon = row.CollapseButton.Icon
+        if icon then icon:SetDesaturated(true); icon:SetVertexColor(0.75, 0.76, 0.80) end
+    end
+end
+
+-- The recipe on the right: reagent icons (made as a recipe needs them, so this runs after every recipe)
+function SHEET.ProfReagents(form)
+    for _, slots in pairs(type(form.reagentSlots) == "table" and form.reagentSlots or {}) do
+        for _, slot in ipairs(slots) do
+            local b = slot.Button
+            if b and b.Icon then
+                if not b.cysProfBox then
+                    SHEET.ProfIcon(b, b.Icon)
+                    b.Icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+                    for _, k in ipairs({ "SlotBackground", "IconBorder", "CropFrame" }) do if b[k] then b[k]:SetAlpha(0) end end
+                    if b.SetSlotQuality then hooksecurefunc(b, "SetSlotQuality", function(_, q) Safe(SHEET.ProfQuality, b, q) end) end
+                    local okQ, q = pcall(function() return (select(2, b:GetItemInfo())) end)
+                    SHEET.ProfQuality(b, okQ and q or nil)
+                end
+                -- the stone slot comes back with every recipe; on a slot you have to fill it is the green plus
+                local nt = b.GetNormalTexture and b:GetNormalTexture()
+                if nt then nt:SetAlpha(b.showLargeAddIcon and 1 or 0) end
+                if not (b.GetReagent and b:GetReagent()) then W.SetBorder(b.cysProfBox.edges, SHEET.line) end
+            end
+        end
+    end
+end
+
+-- Overview page: a quiet card per profession
+function SHEET.ProfCard(card)
+    if not card or card.cysCard then return end
+    card.cysCard = true
+    if card.Background then card.Background:SetAlpha(0) end
+    local box = Box(card, SHEET.line, 6, 5)
+    W.Texture(box, "BACKGROUND", SHEET.prof.card, 1):SetAllPoints()
+    for _, k in ipairs({ "ProfessionName", "missingHeader" }) do
+        local fs = card[k]
+        if fs then fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(15), "") end
+    end
+    if card.missingText then card.missingText:SetTextColor(SHEET.grey[1], SHEET.grey[2], SHEET.grey[3]) end
+    SHEET.ProfBar(card.StatusBar, true)
+    for _, b in ipairs(card.spellButtons or {}) do
+        local icon = b.IconTexture
+        if icon then
+            if b.OutlineMask and icon.RemoveMaskTexture then pcall(icon.RemoveMaskTexture, icon, b.OutlineMask) end
+            icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+            icon:ClearAllPoints() -- as large as the game's frame let you see; two buttons on top of each other keep a gap
+            icon:SetPoint("TOPLEFT", 3, -3); icon:SetPoint("BOTTOMRIGHT", -3, 3)
+            for _, k in ipairs({ "IconTextureOverlay", "IconBorder" }) do if b[k] then b[k]:SetAlpha(0) end end
+            local edge = SHEET.ProfIcon(b, icon)
+            b:HookScript("OnEnter", function() W.SetBorder(edge.edges, T.glow) end)
+            b:HookScript("OnLeave", function() W.SetBorder(edge.edges, SHEET.line) end)
+        end
+    end
+    local x = card.UnlearnButton
+    if x then
+        for _, k in ipairs({ "Icon", "Overlay" }) do if x[k] then x[k]:SetAlpha(0) end end
+        local g = Own(W.CloseGlyph(x, SHEET.grey, true, true))
+        x:HookScript("OnEnter", function() g:SetColor(1, 0.3, 0.3) end)
+        x:HookScript("OnLeave", function() g:SetColor(SHEET.grey) end)
+    end
+end
+
+-- The words under the window: Overview, your professions, and the Guild Hall when that addon is on
+function SHEET.ProfTabs(f)
+    local tabs = { f.ProfessionsOverviewTab }
+    for _, t in ipairs(f.rightProfessionTabs or {}) do tabs[#tabs + 1] = t end
+    for i, t in ipairs(tabs) do
+        local word = i == 1 and "Overview" or t.tooltipText or ""
+        SHEET.TabLook(t, word)
+        t.cysLabel:SetText(word)
+    end
+    local gh = Get("CysGuildHallProfessionButton")
+    if gh and gh.GetParent and gh:GetParent() == f then
+        if not gh.cysLabel then
+            Blank(gh)
+            gh.cysKeepTip = true -- its tooltip says more than its name
+            -- Guild Hall docks itself under the last side tab each time the window opens
+            hooksecurefunc(gh, "SetPoint", function()
+                if not SHEET.prof.placing then Safe(SHEET.ProfTabs, f) end
+            end)
+        end
+        SHEET.TabLook(gh, "Guild Hall")
+        tabs[#tabs + 1] = gh
+    end
+    local room = f:GetWidth()
+    if CysUICompat.Secret(room) or not room or room < 100 then room = 673 end
+    local pp = Get("ProfPlannerToggleButton")
+    if pp and pp:IsShown() and pp:GetParent() == f then room = room - (pp:GetWidth() or 96) - 6 end
+    SHEET.prof.placing = true
+    local ok, err = pcall(SHEET.PlaceTabs, f, room, tabs)
+    SHEET.prof.placing = false
+    if not ok then error(err, 0) end
+end
+
+-- red stone buttons on the window go flat, other addons' (Mastercraft, TSM, ProfPlanner) included
+function SHEET.ProfButtons(f)
+    Walk(f, function(c)
+        if c:GetObjectType() == "Button" and not c.cysSkinned and HasStoneParts(c) then
+            local page = f.CraftingPage
+            FlatButton(c, page and c == page.CreateButton and T.tint or SHEET.line)
+        end
+    end, 3, function(c) return c == f.BookPage end)
+end
+
+function SHEET.Professions()
+    local f = Get("ProfessionsFrame")
+    if not f or f.cysForeverSkin then return end
+    f.cysForeverSkin = true
+    local P = SHEET.prof
+    Strip(f)
+    local panel = SHEET.Panel(f)
+    SkinClose(f.CloseButton, panel)
+    if f.TitleContainer then
+        Blank(f.TitleContainer)
+        TitleText(f.TitleContainer.TitleText)
+        f.TitleContainer:SetPoint("TOPLEFT", f, "TOPLEFT", 24, -1) -- no portrait: the name sits in the true middle
+    end
+
+    local page = f.CraftingPage
+    local function Page()
+        Blank(page)
+        local help = page.TutorialButton
+        if help then -- the big round "i": a small ? in the corner
+            for _, k in ipairs({ "I", "Ring" }) do if help[k] then help[k]:SetAlpha(0) end end
+            help:ClearAllPoints()
+            help:SetPoint("CENTER", f, "TOPLEFT", 16, -14)
+            local q = Own(W.Text(help, 13, SHEET.grey, "CENTER"))
+            q:SetPoint("CENTER"); q:SetText("?")
+            help:HookScript("OnEnter", function() q:SetTextColor(T.glow[1], T.glow[2], T.glow[3]) end)
+            help:HookScript("OnLeave", function() q:SetTextColor(SHEET.grey[1], SHEET.grey[2], SHEET.grey[3]) end)
+        end
+        local rb = page.RankBar
+        if rb then -- starts at the left edge now that the portrait is gone; its right end stays where it was
+            SHEET.ProfBar(rb)
+            rb:ClearAllPoints()
+            rb:SetPoint("TOPLEFT", 12, -40)
+            rb:SetWidth(549)
+        end
+        local link = page.LinkButton
+        if link then
+            if link.Background then link.Background:SetAlpha(0) end
+            if link.Icon then link.Icon:SetDesaturated(true) end
+            local box = Box(link, SHEET.line, 1, 1)
+            link:HookScript("OnEnter", function() W.SetBorder(box.edges, T.glow) end)
+            link:HookScript("OnLeave", function() W.SetBorder(box.edges, SHEET.line) end)
+        end
+        for _, b in ipairs(page.InventorySlots or {}) do -- profession tools, where the game has them
+            local icon = b.icon or b.Icon
+            if icon and not b.cysProfBox then
+                Blank(b, function(r) return r == icon end)
+                SHEET.ProfIcon(b, icon)
+            end
+        end
+        if page.GearSlotDivider then Blank(page.GearSlotDivider) end
+        local n = page.CreateMultipleInputBox
+        if n then
+            for _, k in ipairs({ "Left", "Middle", "Right" }) do if n[k] then n[k]:SetAlpha(0) end end
+            Box(n, SHEET.line, 0, 0):SetPoint("TOPLEFT", -5, 0)
+            SHEET.ProfArrow(n.IncrementButton, "right")
+            SHEET.ProfArrow(n.DecrementButton, "left")
+        end
+        -- hairlines: under the skill bar, and between the list and the recipe
+        local top, mid = Own(W.Texture(page, "ARTWORK", SHEET.line)), Own(W.Texture(page, "ARTWORK", SHEET.line))
+        top:SetHeight(1)
+        top:SetPoint("TOPLEFT", 12, -70); top:SetPoint("TOPRIGHT", -12, -70)
+        mid:SetWidth(1)
+        mid:SetPoint("TOPLEFT", 310, -78); mid:SetPoint("BOTTOMLEFT", 310, 44)
+    end
+
+    local function List()
+        local l = page.RecipeList
+        Blank(l)
+        if l.BackgroundNineSlice then l.BackgroundNineSlice:SetAlpha(0) end
+        local s = l.SearchBox
+        if s then
+            for _, k in ipairs({ "Left", "Middle", "Right" }) do if s[k] then s[k]:SetAlpha(0) end end
+            Box(s, SHEET.line, 0, 0):SetPoint("TOPLEFT", -5, 0)
+            if s.Instructions then s.Instructions:SetTextColor(0.50, 0.51, 0.55) end
+        end
+        local dd = l.FilterDropdown
+        if dd then
+            SkinDropdown(dd, SHEET.line)
+            Own(W.Glyph(dd, "down", 7, SHEET.grey, 1.5)):SetPoint("RIGHT", -8, 0)
+        end
+        SHEET.ScrollBar(l.ScrollBar)
+        local box = l.ScrollBox
+        if box and box.ForEachFrame then
+            box:ForEachFrame(function(row) Safe(SHEET.ProfRow, row) end)
+            if ScrollUtil and ScrollUtil.AddInitializedFrameCallback then
+                ScrollUtil.AddInitializedFrameCallback(box, function(_, row) Safe(SHEET.ProfRow, row) end, P)
+            end
+        end
+    end
+
+    local function Form()
+        local form = page.SchematicForm
+        Blank(form)
+        if form.NineSlice then form.NineSlice:SetAlpha(0) end
+        if form.Details then Blank(form.Details) end
+        local out = form.OutputIcon
+        if out and out.Icon then
+            if out.CircleMask and out.Icon.RemoveMaskTexture then pcall(out.Icon.RemoveMaskTexture, out.Icon, out.CircleMask) end
+            Blank(out, function(r) return r == out.Icon or r == out.IconOverlay or r == out.IconOverlay2 end)
+            local hl = out.GetHighlightTexture and out:GetHighlightTexture()
+            if hl then hl:SetAlpha(0) end
+            SHEET.ProfIcon(out, out.Icon)
+            if SetItemButtonQuality then
+                hooksecurefunc("SetItemButtonQuality", function(b, q) if b == out then Safe(SHEET.ProfQuality, b, q) end end)
+            end
+        end
+        for _, k in ipairs({ "Reagents", "OptionalReagents", "FinishingReagents" }) do
+            if form[k] and form[k].Label then TitleText(form[k].Label) end
+        end
+        SkinCheck(form.TrackRecipeCheckbox)
+        SkinCheck(form.AllocateBestQualityCheckbox)
+        if form.Init then hooksecurefunc(form, "Init", function(self) Safe(SHEET.ProfReagents, self) end) end
+        SHEET.ProfReagents(form)
+    end
+
+    local function Log() -- "Crafting results", beside the window while you make several
+        local log = page.CraftingOutputLog
+        if not log then return end
+        Strip(log)
+        local p = SHEET.Panel(log)
+        SkinClose(log.ClosePanelButton or log.CloseButton, p)
+        if log.TitleContainer then TitleText(log.TitleContainer.TitleText) end
+        SHEET.ScrollBar(log.ScrollBar)
+    end
+    if page then
+        Safe(Page)
+        if page.RecipeList then Safe(List) end
+        if page.SchematicForm then Safe(Form) end
+        Safe(Log)
+    end
+
+    local book = f.BookPage and f.BookPage.ProfessionsContentFrame
+    for _, k in ipairs({ "PrimaryProfession1", "PrimaryProfession2", "SecondaryProfession1", "SecondaryProfession2", "SecondaryProfession3" }) do
+        if book and book[k] then Safe(SHEET.ProfCard, book[k]) end
+    end
+
+    local function Refresh()
+        Safe(SHEET.ProfButtons, f)
+        Safe(SHEET.ProfTabs, f)
+    end
+    if f.RefreshRightTabs then hooksecurefunc(f, "RefreshRightTabs", function() Safe(SHEET.ProfTabs, f) end) end
+    f:HookScript("OnShow", function()
+        Refresh()
+        -- other addons add their buttons a moment after the window opens
+        if C_Timer and C_Timer.After then C_Timer.After(0.05, Refresh); C_Timer.After(0.5, Refresh) end
+    end)
+    W.OnBorderStyle(function()
+        for _, bar in ipairs(P.bars) do bar:Paint() end
+        Safe(SHEET.ProfTabs, f)
+    end)
+    Refresh()
+end
+
 Skins.list = {
     { key = "popups",    label = "Pop-up dialogs (logout, confirmations)", apply = SkinPopups },
     { key = "dropdowns", label = "Right-click menus and dropdown lists", apply = SkinDropdowns },
@@ -5129,7 +5422,7 @@ Skins.list = {
     { key = "questcolors", label = "Quest objectives colored by progress (tracker and tooltips)", apply = QuestColors },
     { key = "mail",      label = "Mailbox",   apply = SkinMail },
     { key = "trainer",   label = "Class trainer", apply = SkinTrainer, addon = "Blizzard_TrainerUI" },
-    { key = "tradeskill", label = "Profession windows (Alchemy, Cooking...)", apply = SkinTradeSkill, addon = "Blizzard_TradeSkillUI" },
+    { key = "tradeskill", label = "Professions window (clean sheet look, word tabs below)", apply = SHEET.Professions, addon = "Blizzard_Professions" },
     { key = "trade",     label = "Player trade window", apply = SkinTrade },
     { key = "craft",     label = "Enchanting window", apply = SkinCraft, addon = "Blizzard_CraftUI" },
     { key = "inspect",   label = "Inspect window (stats side with the clean sheet look)", apply = SkinInspect, addon = "Blizzard_InspectUI" },

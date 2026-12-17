@@ -6,6 +6,9 @@
 -- open the matching window. Pick which ones show (and their order) under /cui > Info Bar;
 -- move and resize the bar with /cui layout.
 --
+-- The look: near-black strip, thin dark edge, grey labels, white numbers, a soft gold clock and no dividers. Any
+-- other color means something needs a look (low durability, full bags, high latency).
+--
 -- Add a new readout by adding an entry to DT below: name, update() -> text, and
 -- optionally events, timed (refresh every second), tooltip(tip) and click().
 --------------------------------------------------------------------------------
@@ -13,15 +16,15 @@ local CUI = CysUI
 local W = CUI.W
 local T = W.T
 
-local format, floor, max, min = string.format, math.floor, math.max, math.min
+local format, floor, max, min, abs = string.format, math.floor, math.max, math.min, math.abs
 
 local IB = {}
 CUI.InfoBar = IB
 
-local GOLD, WHITE = "|cFFFFD100", "|cFFFFFFFF"
-local GREEN, ORANGE, RED = "|cFF4FD66B", "|cFFFF9F43", "|cFFFF4040"
+local GREY, WHITE, CLOCK = "|cFFA0A7B1", "|cFFF2F2F2", "|cFFE8B54A"
+local GREEN, YELLOW, ORANGE, RED = "|cFF3FB86A", "|cFFFFD84A", "|cFFFF9F43", "|cFFFF4040"
 
-local function Label(name, value) return GOLD .. name .. "|r " .. WHITE .. value .. "|r" end
+local function Label(name, value, color) return GREY .. name .. "|r " .. (color or WHITE) .. value .. "|r" end
 
 --------------------------------------------------------------------------------
 -- API compatibility
@@ -60,7 +63,9 @@ DT.combat = {
     timed = true,
     update = function()
         local d = IB.inCombat and (GetTime() - (IB.combatStart or GetTime())) or (IB.lastCombat or 0)
-        return Label("Combat:", format("%02d:%02d:%02d", floor(d / 3600), floor(d / 60) % 60, floor(d) % 60))
+        local text = d >= 3600 and format("%d:%02d:%02d", floor(d / 3600), floor(d / 60) % 60, floor(d) % 60)
+            or format("%d:%02d", floor(d / 60), floor(d) % 60)
+        return Label("Combat", text, not IB.inCombat and GREY or nil) -- white while the fight runs, grey after it
     end,
 }
 
@@ -69,9 +74,9 @@ DT.guild = {
     name = "Guild online",
     events = { "GUILD_ROSTER_UPDATE", "PLAYER_GUILD_UPDATE" },
     update = function()
-        if not IsInGuild() then return "|cFF777777No guild|r" end
+        if not IsInGuild() then return GREY .. "No guild|r" end
         local _, online = GetNumGuildMembers()
-        return Label("Guild:", tostring(online or 0))
+        return Label("Guild", tostring(online or 0))
     end,
     tooltip = function(tip)
         HeaderLine(tip, "Guild")
@@ -121,7 +126,7 @@ DT.friends = {
     events = { "FRIENDLIST_UPDATE" },
     update = function()
         local online = FriendCounts()
-        return Label("Friends:", tostring(online))
+        return Label("Friends", tostring(online))
     end,
     tooltip = function(tip)
         HeaderLine(tip, "Friends")
@@ -161,7 +166,7 @@ local SLOT_NAMES = { [1] = "Head", [3] = "Shoulders", [5] = "Chest", [6] = "Wais
                      [9] = "Wrists", [10] = "Hands", [16] = "Main Hand", [17] = "Off Hand", [18] = "Ranged" }
 
 local function PercentColor(p)
-    if p >= 75 then return GREEN elseif p >= 40 then return GOLD elseif p >= 20 then return ORANGE end
+    if p >= 75 then return GREEN elseif p >= 40 then return YELLOW elseif p >= 20 then return ORANGE end
     return RED
 end
 
@@ -183,8 +188,8 @@ DT.durability = {
     events = { "UPDATE_INVENTORY_DURABILITY", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_ENTERING_WORLD" },
     update = function()
         local avg = ReadDurability()
-        if not avg then return GOLD .. "Durability:|r |cFF777777-|r" end
-        return GOLD .. "Durability:|r " .. PercentColor(avg) .. floor(avg + 0.5) .. "%|r"
+        if not avg then return Label("Durability", "-", GREY) end
+        return Label("Durability", floor(avg + 0.5) .. "%", PercentColor(avg))
     end,
     tooltip = function(tip)
         HeaderLine(tip, "Durability")
@@ -213,8 +218,7 @@ DT.bags = {
     events = { "BAG_UPDATE_DELAYED", "PLAYER_ENTERING_WORLD" },
     update = function()
         local free, total = BagCounts()
-        local color = free <= 3 and RED or WHITE
-        return GOLD .. "Bags:|r " .. color .. free .. "|r" .. WHITE .. "/" .. total .. "|r"
+        return Label("Bags", tostring(free), free <= 3 and RED or WHITE) .. GREY .. "/" .. total .. "|r"
     end,
     tooltip = function(tip)
         HeaderLine(tip, "Bag slots")
@@ -235,7 +239,7 @@ DT.gold = {
     update = function()
         local m = GetMoney()
         if m >= 10000 then m = m - m % 100 end -- with gold in the pocket, copper is just noise on the bar
-        return GetCoinTextureString(m)
+        return WHITE .. GetCoinTextureString(m) .. "|r"
     end,
     tooltip = function(tip)
         HeaderLine(tip, "Gold")
@@ -252,8 +256,8 @@ DT.fps = {
     update = function()
         local _, _, home, world = GetNetStats()
         local ms = max(home or 0, world or 0)
-        local color = ms < 100 and GREEN or (ms < 250 and GOLD or RED)
-        return Label("FPS:", tostring(floor(GetFramerate() + 0.5))) .. "  " .. GOLD .. "MS:|r " .. color .. ms .. "|r"
+        local color = ms < 100 and WHITE or (ms < 250 and YELLOW or RED)
+        return Label("FPS", tostring(floor(GetFramerate() + 0.5))) .. "   " .. color .. ms .. "|r " .. GREY .. "ms|r"
     end,
     tooltip = function(tip)
         HeaderLine(tip, "Performance")
@@ -268,11 +272,12 @@ DT.fps = {
 DT.clock = {
     name = "Clock",
     timed = true,
+    big = true, -- a point larger than the rest
     update = function()
         local use24h = CysUIDB.infobar.use24h
         local text = date(use24h and "%H:%M" or "%I:%M %p")
         if not use24h then text = text:gsub("^0", "") end -- 8:46 AM, but keep 08:46 in 24-hour time
-        return WHITE .. text .. "|r"
+        return CLOCK .. text .. "|r"
     end,
     tooltip = function(tip)
         HeaderLine(tip, "Time")
@@ -293,7 +298,7 @@ DT.menu = {
     update = function()
         local mm = CUI.MicroMenu
         local open = mm and mm.holder and mm.holder:IsShown()
-        return (open and WHITE or GOLD) .. "Menu|r"
+        return (open and WHITE or GREY) .. "Menu|r"
     end,
     tooltip = function(tip)
         HeaderLine(tip, "Micro menu")
@@ -313,7 +318,6 @@ DT.menu = {
 -- left under the chat, right under the damage meter)
 local bars = {}
 local buttons = {}
-local seps = { {}, {}, {}, {} }
 local readoutEvents = {} -- event -> list of readout keys
 local NUM_SLOTS = 4
 local SLOT_NAMES = { "Main bar", "Minimap bar", "Left panel", "Right panel" }
@@ -376,6 +380,11 @@ local function GetButton(key)
     b.text = W.Text(b, 11, T.text, "CENTER")
     b.text:SetPoint("CENTER", 0, 0)
     b.text:SetWordWrap(false)
+    b.text:SetShadowOffset(1, -1)
+    b.text:SetShadowColor(0, 0, 0, 0.85)
+    b:SetHighlightTexture("Interface\\Buttons\\WHITE8X8", "BLEND") -- a faint light under the mouse
+    local hl = b:GetHighlightTexture()
+    if hl then hl:SetVertexColor(1, 1, 1, 0.06) end
     b:SetScript("OnEnter", function(self)
         local dt = DT[key]
         if dt.tooltip then
@@ -405,29 +414,58 @@ local function GetButton(key)
     return b
 end
 
--- text size: the Text size setting, or (Auto) it follows the bar's height; shrinks (down to 8) if a
--- readout would overflow its slot
+-- text size: the Text size setting, or (Auto) it follows the bar's height. All readouts on a bar share one size:
+-- Layout makes it smaller (down to 8) when they don't all fit.
+local MIN_SIZE = 8
 local function TextSize(barH)
     local want = DB().textSize
     if type(want) == "number" and want > 0 then return want end
     return max(10, min(13, floor(barH * 0.6 + 0.5)))
 end
-local function FitText(b)
-    local size = TextSize(b:GetHeight() + 2)
-    local room = max(b:GetWidth() - 8, 20)
-    b.text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(size), "")
-    while size > 8 and b.text:GetStringWidth() > room do
+local function SetSize(b, key, size)
+    if b.cysSize == size then return end
+    b.cysSize = size
+    b.text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(size) + (DT[key].big and 1 or 0), "")
+end
+local function TextWidth(b)
+    local fs = b.text
+    return (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth()) or fs:GetStringWidth() or 0
+end
+local function Read(key)
+    local ok, text = pcall(DT[key].update)
+    return ok and text or (RED .. "error|r")
+end
+-- keep a text inside its own room: smaller first, then cut off
+local function Squeeze(b, key, size)
+    while size > MIN_SIZE and TextWidth(b) > b.cysRoom + 1 do
         size = size - 1
-        b.text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(size), "")
+        SetSize(b, key, size)
     end
+    if TextWidth(b) > b.cysRoom + 1 then b.text:SetWidth(b.cysRoom) end
+end
+
+local layoutQueued
+local function QueueLayout()
+    if layoutQueued then return end
+    layoutQueued = true
+    C_Timer.After(0, function() layoutQueued = nil; IB:Layout() end)
 end
 
 function IB:UpdateItem(key)
     local b = buttons[key]
     if not (b and b:IsShown()) then return end
-    local ok, text = pcall(DT[key].update)
-    b.text:SetText(ok and text or (RED .. "error|r"))
-    FitText(b)
+    local bar = b:GetParent()
+    b.text:SetText(Read(key))
+    b.text:SetWidth(0)
+    if not b.cysRoom then return end
+    SetSize(b, key, bar.cysSize or TextSize(bar:GetHeight()))
+    local w = TextWidth(b)
+    -- clearly longer or shorter than when the bar was laid out (gold, guild members coming online): share the room anew
+    if not InCombatLockdown() and (abs(w - b.cysWas) > 12 or (w > b.cysRoom + 1 and not bar.cysTight)) then
+        QueueLayout()
+    elseif w > b.cysRoom + 1 then
+        Squeeze(b, key, b.cysSize)
+    end
 end
 
 -- secure readouts with a window of our own (Friends with Cys's Friends on) drop the secure click then
@@ -459,55 +497,59 @@ function IB:Layout()
     if InCombatLockdown() then IB.pendingLayout = true return end
     IB.pendingLayout = nil
     for _, b in pairs(buttons) do b:Hide() end
-    for slot = 1, NUM_SLOTS do for _, sep in ipairs(seps[slot]) do sep:Hide() end end
     for slot = 1, NUM_SLOTS do
         local bar = bars[slot]
         local keys = VisibleKeys(slot)
         local n = #keys
         if bar and n > 0 then
+            -- the first readout starts at the left edge, the last one ends at the right edge, and the space between
+            -- them is the same everywhere. It stands in for dividers, so it never gets smaller than GAP.
+            local PAD, GAP = 8, 10
             local barW, h = bar:GetWidth(), bar:GetHeight()
-            -- each readout gets room for its own text (a short "Menu" takes less than the gold), and what's left
-            -- over is shared evenly; if it doesn't all fit, everything shrinks by the same share
-            local size = TextSize(h)
-            local need, total = {}, 0
+            local room = barW - 2 * PAD
+            for _, key in ipairs(keys) do
+                local b = GetButton(key)
+                b.text:SetWidth(0)
+                b.text:SetText(Read(key))
+            end
+            local size, need, total = TextSize(h), {}, 0
+            while true do
+                total = 0
+                for i, key in ipairs(keys) do
+                    local b = GetButton(key)
+                    SetSize(b, key, size)
+                    b.cysWas = TextWidth(b)
+                    need[i] = b.cysWas + (DT[key].timed and 6 or 2) -- a little slack for numbers that grow
+                    total = total + need[i]
+                end
+                if size <= MIN_SIZE or total + GAP * (n - 1) <= room then break end
+                size = size - 1
+            end
+            bar.cysSize = size
+            bar.cysTight = total + GAP * (n - 1) > room
+            local gap = n > 1 and (room - total) / (n - 1) or 0
+            if bar.cysTight then -- too much for this bar even in small text: everyone gives up the same share
+                gap = 6
+                local k = max(room - gap * (n - 1), 20) / total
+                for i = 1, n do need[i] = need[i] * k end
+            end
+            local x, left = PAD, 0
             for i, key in ipairs(keys) do
                 local b = GetButton(key)
-                b.text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(size), "")
-                local ok, txt = pcall(DT[key].update)
-                b.text:SetText(ok and txt or "")
-                local fs = b.text
-                local tw = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth() or 0
-                need[i] = tw + 20 + (DT[key].timed and 8 or 0) -- a little slack for numbers that grow
-                total = total + need[i]
-            end
-            local extra = total < barW and (barW - total) / n or 0
-            local squeeze = total > barW and barW / total or 1
-            local edges, x = { 0 }, 0
-            for i = 1, n do
-                x = x + need[i] * squeeze + extra
-                edges[i + 1] = i == n and barW or floor(x + 0.5) -- whole pixels, so text and rules line up
-            end
-            local function Edge(i) return edges[i] end
-            for i, key in ipairs(keys) do
-                local b = GetButton(key)
+                x = x + need[i]
+                local right = i == n and barW or floor(x + gap / 2 + 0.5) -- whole pixels, so the text stays sharp
                 b:SetParent(bar)
                 b:ClearAllPoints()
-                b:SetSize(max(Edge(i + 1) - Edge(i), 4), max(h - 2, 4))
-                b:SetPoint("LEFT", bar, "LEFT", Edge(i), 0)
+                b:SetSize(max(right - left, 4), max(h - 2, 4))
+                b:SetPoint("LEFT", bar, "LEFT", left, 0)
+                b.cysRoom = need[i]
+                b.text:ClearAllPoints()
+                if n > 1 and i == 1 then b.text:SetPoint("LEFT", PAD, 0)
+                elseif n > 1 and i == n then b.text:SetPoint("RIGHT", -PAD, 0)
+                else b.text:SetPoint("CENTER", 0, 0) end
                 b:Show()
-                self:UpdateItem(key)
-                if i > 1 then
-                    local sep = seps[slot][i - 1]
-                    if not sep then
-                        sep = W.Texture(bar, "ARTWORK", T.tint) -- gold, like the micro menu's
-                        sep:SetWidth(1)
-                        seps[slot][i - 1] = sep
-                    end
-                    sep:ClearAllPoints()
-                    sep:SetHeight(max(h - 6, 4))
-                    sep:SetPoint("LEFT", bar, "LEFT", Edge(i), 0)
-                    sep:Show()
-                end
+                if bar.cysTight then Squeeze(b, key, size) end
+                left, x = right, x + gap
             end
         end
     end
@@ -631,7 +673,7 @@ function IB.Enable()
         bar:SetSize(width, opts.h or 24)
         opts.h = nil
         bar:SetFrameStrata("LOW")
-        W.Texture(bar, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.9 }):SetAllPoints()
+        W.Texture(bar, "BACKGROUND", T.bg):SetAllPoints()
         W.Border(bar, 1, T.border, "BORDER")
         opts.resizable = true
         opts.onResize = function() IB:Layout() end
