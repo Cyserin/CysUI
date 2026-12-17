@@ -593,9 +593,23 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.62",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.63",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.63", date = "2026-12-17",
+              added = {
+                  "Fight Report - Timeline: a tank view. Pick Tank in the new Show dropdown: the tank's damage taken on top with a strip for who had aggro, and everyone's threat as a line per player below it.",
+                  "Fight Report - Timeline: Threat in the same dropdown, for any player. Bright bars are the moments they had aggro, and a Had aggro number shows how much of the fight that was (kept with saved boss tries).",
+              },
+              improved = {
+                  "Fight Report - Timeline: a Show dropdown right on the page for damage, healing, damage taken, threat and tank. The second graph can also show group damage taken, group healing or another player next to the tank.",
+                  "Fight Report - Targets: a new column for how much of the group's damage to an enemy was that player's.",
+                  "The Details! Skin is gone, with its page and its switch. Cys's Damage Meter does that job now. Details! itself still works next to Cys's UI, in its own look.",
+              },
+              fixed = {
+                  "Fight Report - Targets: all damage was listed as Melee. The game gives one number per player and enemy without the spells, so now the spells only show when there was one enemy.",
+                  "Class Macros: no more asking at every login about Cys Bandage, Cys Drink, Cys HP Potion and the other macros Cys's UI writes itself. They follow each character's own bags, so they are no longer shared. The CT_ totem macros are left out too.",
+              } },
             { version = "0.58.62", date = "2026-12-16",
               improved = {
                   "Professions window: the look of the character sheet. Near-black with thin dark edges, and your professions are words under the window instead of big icons on its side. The skill bar is flat with the numbers on it, the recipe list is quieter with the open recipe marked, and icons are square with an edge in the color of the item.",
@@ -603,7 +617,6 @@ if CysChangelog then
                   "Data bars (main bar, minimap bar and both bottom panels): the new near-black look. Grey labels, white numbers, a gold clock and no dividers. Other colors only show state: durability, full bags, high latency.",
                   "Data bars: the first item starts at the left edge, the last one ends at the right edge, and the space between them is even. All items on a bar share one text size, and an item lights up under your mouse.",
                   "Data bars: the combat timer is shorter (3:12), white during a fight and grey after it.",
-                  "The Details! Skin is gone, with its page and its switch. Cys's Damage Meter does that job now. Details! itself still works next to Cys's UI, in its own look.",
                   "Damage Meter: enemy players are left out in battlegrounds, from the rows, the ranks, the group total and the Fight Report. Enemy damage taken still lists them. Ranks and the group total can wait until the fight is over, because the game locks the numbers until then.",
               },
               fixed = {

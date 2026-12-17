@@ -10,6 +10,9 @@
 -- newer one in the class list. General macros whose name starts with a class ("War Charge", "Pally Heal")
 -- join that class's list too. Macros are never deleted from a character; take one off the class list on
 -- the settings page.
+--
+-- Macros that Cys's UI writes itself (Consumables, Totems) are never shared: their text follows the bags and
+-- the totem picks of each character, so every character makes its own and two copies never match.
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
     key = "classmacros", name = "Class Macros",
@@ -25,6 +28,17 @@ CysUIDB.macros = CysUIDB.macros or {}
 local db = CysUIDB.macros
 db.classes = db.classes or {}
 if db.mode == nil then db.mode = "ask" end -- "sync", "ask" or "manual"
+
+-- names from CysConsumables.lua (KINDS) and CysTotems.lua (MACRO_NAMES, MACRO_DROPALL): keep in step
+local OWN = {
+    ["Cys Food"] = true, ["Cys Drink"] = true, ["Cys HP Potion"] = true, ["Cys MP Potion"] = true,
+    ["Cys Bandage"] = true, ["Cys Healthstone"] = true,
+    ["CT_Earth"] = true, ["CT_Fire"] = true, ["CT_Water"] = true, ["CT_Air"] = true, ["CT_DropAll"] = true,
+}
+-- they used to be shared: take them off every class list (the macros on your characters stay)
+for _, set in pairs(db.classes) do
+    for name in pairs(OWN) do set[name] = nil end
+end
 
 local _, CLASS = UnitClass("player")
 local className = UnitClass("player")
@@ -115,7 +129,7 @@ local function Read(general)
     for i = 1, n or 0 do
         local idx = first + i
         local name, icon, body = GetMacroInfo(idx)
-        if name and not out[name] then out[name] = { index = idx, icon = icon, body = body or "", dyn = Dynamic(idx, icon) } end
+        if name and not OWN[name] and not out[name] then out[name] = { index = idx, icon = icon, body = body or "", dyn = Dynamic(idx, icon) } end
         count = count + 1
     end
     return out, count
@@ -513,6 +527,7 @@ CUI:RegisterPage("Class Macros", function(page)
     W.Notes(page, 4, -158 - ROWS * 20 - 24, width, "", {
         "The Character tab of the macro window is shared, per class. General macros whose name starts with a class (War, Warr, Pally, Sham, Lock...) plus a space join that class's list too, marked from General.",
         "Not now is remembered per macro: you're only asked again when that macro changes. /cui macros debug shows why one is still waiting.",
+        "The macros Cys's UI writes itself (Cys Food, Cys Drink, potions, bandage, healthstone, and the CT_ totem macros) aren't shared. Every character makes its own from what is in its bags.",
         "Macros are matched by name. Rename one and it counts as a new macro.",
         "Deleting a macro on a character doesn't take it off the class list: use the x here, or it comes back on your next login.",
         "Put the macros on your action bars yourself on each character. /cuimacros save, load and list do the same from chat.",

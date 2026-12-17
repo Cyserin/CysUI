@@ -5,9 +5,10 @@
 --
 --   Overview   every player with DPS, damage, HPS, healing, absorbs, taken, avoidable, interrupts, dispels, deaths
 --   Spells     one player's spells (casts and average for your own), click a spell for who it hit
---   Targets    who a player hit (or who hit them), click for the spells
+--   Targets    who a player hit and how much of each enemy's damage was theirs (or who hit them, with the spells)
 --   Compare    two players side by side, or yourself against an earlier try on the same boss
---   Timeline   damage, healing or damage taken over the fight, with deaths and your big cooldowns marked
+--   Timeline   damage, healing, damage taken or threat over the fight, with deaths and your big cooldowns marked, and
+--              a tank view (damage taken with who had aggro, everyone's threat below it)
 --   Hits       every ability that hit the group, who took it and what was avoidable
 --   Enemies    every enemy and who damaged it
 --   Deaths     the last hits before each death
@@ -300,7 +301,7 @@ local function PackRows(list, fields, limit)
     return table.concat(rows, "^")
 end
 local NUMERIC = { id = true, a = true, ok = true, dt = true, hp = true, t = true, p = true, deaths = true, dps = true, hps = true,
-    dmg = true, heal = true, abs = true, taken = true, avoid = true, ints = true, disp = true }
+    dmg = true, heal = true, abs = true, taken = true, avoid = true, ints = true, disp = true, hold = true }
 local FLAG = { me = true, pet1 = true, av = true }
 local function UnpackRows(str, fields)
     local out = {}
@@ -318,7 +319,7 @@ local function UnpackRows(str, fields)
     end
     return out
 end
-local P_FIELDS = { "n", "c", "me", "dmg", "dps", "heal", "hps", "abs", "taken", "avoid", "ints", "disp", "deaths" }
+local P_FIELDS = { "n", "c", "me", "dmg", "dps", "heal", "hps", "abs", "taken", "avoid", "ints", "disp", "deaths", "hold" }
 local S_FIELDS = { "id", "a", "pet", "u", "av", "ok" }
 local B_FIELDS = { "p", "n", "c", "pet1", "id", "a" }
 local D_FIELDS = { "dt", "id", "n", "u", "a", "hp", "av", "ok" }
@@ -403,17 +404,61 @@ local function NewestID()
     local s = ok and type(list) == "table" and list[#list]
     return s and Plain(s.sessionID) and s.sessionID or 0, ok and type(list) == "table" and list or {}
 end
-local roster -- unit ids of the group, for the few cases where the game locks who a row belongs to
+local roster, unitOf -- ids of the group, for the few cases where the game locks who a row belongs to (and id -> unit)
 local function Roster()
     if roster then return roster end
-    roster = {}
+    roster, unitOf = {}, {}
     local function Add(unit)
         local ok, g = pcall(UnitGUID, unit)
-        if ok and PlainText(g) then roster[#roster + 1] = g end
+        if ok and PlainText(g) then roster[#roster + 1] = g; unitOf[g] = unit end
     end
     if IsInRaid and IsInRaid() then for i = 1, 40 do if UnitExists("raid" .. i) then Add("raid" .. i) end end
     else Add("player"); for i = 1, 4 do if UnitExists("party" .. i) then Add("party" .. i) end end end
     return roster
+end
+local function Yes(fn, ...) -- true only for a plain yes (a locked answer counts as no)
+    if not fn then return false end
+    local ok, v = pcall(fn, ...)
+    return ok and IsTrue(v)
+end
+local function IsTank(unit)
+    if not unit then return false end
+    local ok, role = pcall(UnitGroupRolesAssigned or function() end, unit)
+    return (ok and PlainText(role) == "TANK") or Yes(GetPartyAssignment, "MAINTANK", unit)
+end
+-- whose threat list to note: the boss, else what you are fighting, else what someone in your group is fighting
+local function Mob()
+    local function Good(u) return Yes(UnitExists, u) and Yes(UnitCanAttack, "player", u) and not Yes(UnitIsDead, u) end
+    for i = 1, 5 do if Good("boss" .. i) then return "boss" .. i end end
+    if Good("target") then return "target" end
+    for _, g in ipairs(Roster()) do if Good(unitOf[g] .. "target") then return unitOf[g] .. "target" end end
+end
+-- everyone's threat in % (100 = has the mob; on a boss the number is locked, so it is only kept and drawn, never read)
+-- and who had the mob, which the game does tell
+local function SampleThreat(n)
+    if not UnitDetailedThreatSituation then return end
+    local mob = Mob()
+    if not mob then return end
+    local th = rec.thr
+    local okN, name = pcall(UnitName, mob)
+    th.mob[n] = okN and PlainText(name) or nil
+    for _, g in ipairs(Roster()) do
+        local u = unitOf[g]
+        local ok, tanking, _, scaled = pcall(UnitDetailedThreatSituation, u, mob)
+        if ok and type(scaled) == "number" then
+            local d = th.by[g]
+            if not d then
+                d = {}
+                th.by[g] = d
+                local okU, un = pcall(UnitName, u)
+                un = okU and M.NameKey(un)
+                if un then th.names[un] = g end
+            end
+            d[n] = scaled
+            local okS, status = pcall(UnitThreatSituation or function() end, u, mob)
+            if (okS and Plain(status) and status >= 2) or IsTrue(tanking) then th.hold[n] = g end
+        end
+    end
 end
 local CUR = { kind = "current" }
 local function Sample()
@@ -424,6 +469,7 @@ local function Sample()
     if n > 0 and now - rec.times[n] < (n > 400 and 7.5 or n > 200 and 3.5 or 1.5) then return end
     n = n + 1
     rec.times[n] = now
+    SampleThreat(n)
     for _, k in ipairs(TL_KEYS) do
         local s = GetList(CUR, LIST[k].type)
         if s then
@@ -431,7 +477,7 @@ local function Sample()
             local data, unknown = rec.src[k], false
             for _, src in ipairs(type(s.combatSources) == "table" and s.combatSources or {}) do
                 local key = Key(src)
-                if not key and src.isLocalPlayer == true then key = UnitGUID("player") end
+                if not key then key = PlainText(M.WhoIs(src)) end
                 if key then
                     data[key] = data[key] or {}
                     data[key][n] = src.totalAmount
@@ -439,9 +485,11 @@ local function Sample()
                     unknown = true
                 end
             end
-            if unknown and k ~= "taken" and n % 2 == 1 then -- names locked: ask for each group member by id instead
+            if unknown and (n % 2 == 1 or #Roster() <= 5) then -- names locked: ask for each group member by id instead
+                local many = #Roster() > 5
                 for _, g in ipairs(Roster()) do
-                    if not (data[g] and data[g][n] ~= nil) then
+                    -- damage taken in a raid: only the tanks and whoever has the mob
+                    if not (data[g] and data[g][n] ~= nil) and (k ~= "taken" or not many or rec.thr.hold[n] == g or IsTank(unitOf[g])) then
                         local d = GetSource(CUR, LIST[k].type, g)
                         if d and d.totalAmount ~= nil then data[g] = data[g] or {}; data[g][n] = d.totalAmount end
                     end
@@ -452,7 +500,7 @@ local function Sample()
 end
 local function StartRec()
     rec = { start = GetTime(), times = {}, tot = { dmg = {}, heal = {}, taken = {} }, src = { dmg = {}, heal = {}, taken = {} },
-        casts = {}, log = {}, before = (NewestID()) }
+        thr = { by = {}, hold = {}, mob = {}, names = {} }, casts = {}, log = {}, before = (NewestID()) }
     lastTL = rec
 end
 local function StopRec()
@@ -491,6 +539,19 @@ end
 local function TimelineOf(sid)
     for i = #R.timelines, 1, -1 do if R.timelines[i].sid == sid then return R.timelines[i] end end
     return nil
+end
+-- a player's own list of threat samples, and how much of the fight they had the mob (0-100, nil = not known)
+local function ThreatKey(tl, p)
+    local th = tl and tl.thr
+    if not (th and p) then return nil end
+    return th.by[p.g] and p.g or th.names[p.n]
+end
+local function HoldOf(tl, p)
+    local key = ThreatKey(tl, p)
+    if not (tl and tl.thr and next(tl.thr.hold)) then return nil end
+    local all, mine = 0, 0
+    for _, g in pairs(tl.thr.hold) do all = all + 1; if g == key then mine = mine + 1 end end
+    return floor(mine / all * 100 + 0.5)
 end
 -- your casts for the fight a meter window shows (nil when not recorded)
 function R.CastsFor(segmentID, overall)
@@ -571,7 +632,7 @@ local function Pump() -- saves the waiting boss tries once their numbers are unl
             F.name, F.kill, F.t, F.zone, F.size, F.boss = p.name, p.kill, p.t, p.zone, p.size, true
             F.dur = F.dur or p.dur
             F.casts = p.tl and p.tl.casts
-            if p.tl then p.tl.keys = {}; for _, o in ipairs(F.players) do p.tl.keys[o.n] = o.g end end -- name -> id, for the saved copy
+            if p.tl then p.tl.keys = {}; for _, o in ipairs(F.players) do p.tl.keys[o.n] = o.g; o.hold = HoldOf(p.tl, o) end end -- name -> id, for the saved copy
             AfterBoss(F)
         elseif why ~= "locked" and p.tries > 12 then
             table.remove(pending, 1) -- the game has nothing for this one
@@ -944,6 +1005,7 @@ end
 -- The graph (see the note at the top): pts = { { t, v } ... } running totals, whole = the plain final total
 --------------------------------------------------------------------------------
 local MAXCOL = 110
+local WhoHad -- player of the fight on screen behind an id (set further down)
 local function NewGraph(parent)
     local f = CreateFrame("Frame", nil, parent)
     W.Texture(f, "BACKGROUND", T.field):SetAllPoints()
@@ -972,6 +1034,10 @@ local function NewGraph(parent)
     f.empty:SetPoint("LEFT", 20, 0); f.empty:SetPoint("RIGHT", -20, 0)
     f.empty:SetWordWrap(true)
     f.cols, f.marks, f.icons, f.ticks = {}, {}, {}, {}
+    f.segs, f.lines = {}, {} -- the aggro strip, and one list of bars per threat line
+    f.caps = CreateFrame("Frame", nil, f.canvas)
+    f.caps:SetAllPoints()
+    f.caps:SetFrameLevel(f.canvas:GetFrameLevel() + 10)
     return f
 end
 local function GraphCol(f, i)
@@ -989,11 +1055,101 @@ local function GraphCol(f, i)
     f.cols[i] = c
     return c
 end
+local function Ticks(f, dur, wd)
+    -- minutes along the bottom
+    local every = dur > 600 and 120 or dur > 150 and 60 or 30
+    local k = 0
+    for t = every, dur - every * 0.25, every do
+        k = k + 1
+        local m = f.ticks[k]
+        if not m then
+            m = CreateFrame("Frame", nil, f.over)
+            m:SetSize(1, 5)
+            W.Texture(m, "ARTWORK", { 1, 1, 1, 0.4 }):SetAllPoints()
+            m.text = W.Text(m, 10, WHITE)
+            m.text:SetPoint("BOTTOMLEFT", 3, 0)
+            f.ticks[k] = m
+        end
+        m:ClearAllPoints()
+        m:SetPoint("BOTTOMLEFT", 1 + t / dur * wd, 1)
+        m.text:SetText(string.format("%d:%02d", floor(t / 60), t % 60))
+        m:Show()
+    end
+end
+local function DeathMarks(f, list, dur, wd)
+    -- deaths: thin red lines (point at one for who)
+    for i, d in ipairs(list or {}) do
+        if d.t and d.t <= dur then
+            local m = f.marks[i]
+            if not m then
+                m = CreateFrame("Frame", nil, f.over)
+                m:SetWidth(7)
+                m.line = W.Texture(m, "ARTWORK", { 1, 0.3, 0.25, 0.9 })
+                m.line:SetPoint("TOP"); m.line:SetPoint("BOTTOM"); m.line:SetWidth(1)
+                m:EnableMouse(true)
+                m:SetScript("OnEnter", function(s)
+                    GameTooltip:SetOwner(s, "ANCHOR_TOP")
+                    GameTooltip:SetText(s.who, 1, 1, 1)
+                    GameTooltip:Show()
+                end)
+                m:SetScript("OnLeave", function() GameTooltip:Hide() end)
+                f.marks[i] = m
+            end
+            m.who = ClassText(d) .. " died at " .. (Length(d.t) or "0:00")
+            m:ClearAllPoints()
+            m:SetPoint("TOP", f, "TOPLEFT", 1 + d.t / dur * wd, -1)
+            m:SetPoint("BOTTOM", f, "BOTTOMLEFT", 1 + d.t / dur * wd, 1)
+            m:Show()
+        end
+    end
+end
+-- who had the mob: a thin strip along the top in their class color (point at it for who and when)
+local function AggroStrip(f, tl, dur, wd)
+    local hold, times, n = tl.thr.hold, tl.times, 0
+    local a = 1
+    while a <= #times do
+        local g, b = hold[a], a
+        while b < #times and hold[b + 1] == g do b = b + 1 end
+        local t0, t1 = a > 1 and times[a - 1] or 0, min(times[b], dur)
+        local p = g and WhoHad(tl, g)
+        if g and t1 > t0 then
+            n = n + 1
+            local m = f.segs[n]
+            if not m then
+                m = CreateFrame("Frame", nil, f.over)
+                m:SetHeight(9)
+                m.tex = W.Texture(m, "ARTWORK", WHITE)
+                m.tex:SetPoint("TOPLEFT"); m.tex:SetPoint("TOPRIGHT"); m.tex:SetHeight(5)
+                m:EnableMouse(true)
+                m:SetScript("OnEnter", function(s)
+                    GameTooltip:SetOwner(s, "ANCHOR_TOP")
+                    GameTooltip:SetText(s.who, 1, 1, 1)
+                    GameTooltip:Show()
+                end)
+                m:SetScript("OnLeave", function() GameTooltip:Hide() end)
+                f.segs[n] = m
+            end
+            local c = ClassColor(p and p.c)
+            m.tex:SetColorTexture(c[1], c[2], c[3], 1)
+            local function At(t) return string.format("%d:%02d", floor(t / 60), floor(t % 60)) end
+            m.who = (p and ClassText(p) or "Someone") .. " had " .. (tl.thr.mob[a] or "the mob") .. ", " .. At(t0) .. " to " .. At(t1)
+            m:ClearAllPoints()
+            m:SetPoint("TOPLEFT", 1 + t0 / dur * wd, -1)
+            m:SetWidth(max(1, (t1 - t0) / dur * wd))
+            m:Show()
+        end
+        a = b + 1
+    end
+end
+local function ClearGraph(f)
+    f.note:SetText("")
+    for _, list in ipairs({ f.marks, f.icons, f.ticks, f.segs }) do for _, m in ipairs(list) do m:Hide() end end
+    for _, l in ipairs(f.lines) do for _, c in ipairs(l) do c.bar:Hide(); c.cap:Hide() end end
+end
 local function DrawGraph(f, opt)
     local pts, whole, dur = opt.pts, opt.whole, opt.dur
     f.title:SetText(opt.title or "")
-    f.note:SetText("")
-    for _, list in ipairs({ f.marks, f.icons, f.ticks }) do for _, m in ipairs(list) do m:Hide() end end
+    ClearGraph(f)
     local has = pts and #pts > 1 and whole and whole > 0 and dur and dur > 4
     f.avg:SetShown(has and true or false)
     f.avgText:SetShown(has and true or false)
@@ -1014,6 +1170,7 @@ local function DrawGraph(f, opt)
         f.avgText:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 4, 2 + ht / room)
         f.avgText:SetText("average " .. Num(avg))
         f.topText:SetText(Num(ceiling) .. " per second")
+        f.topText:SetPoint("TOPLEFT", 4, opt.strip and -8 or -3)
         local step = max(1, ceil((#pts - 1) / MAXCOL))
         local a = 1
         while a < #pts do
@@ -1046,53 +1203,12 @@ local function DrawGraph(f, opt)
             end
             a = b
         end
-        -- minutes along the bottom
-        local every = dur > 600 and 120 or dur > 150 and 60 or 30
-        local k = 0
-        for t = every, dur - every * 0.25, every do
-            k = k + 1
-            local m = f.ticks[k]
-            if not m then
-                m = CreateFrame("Frame", nil, f.over)
-                m:SetSize(1, 5)
-                W.Texture(m, "ARTWORK", { 1, 1, 1, 0.4 }):SetAllPoints()
-                m.text = W.Text(m, 9, GREY)
-                m.text:SetPoint("BOTTOMLEFT", 3, 0)
-                f.ticks[k] = m
-            end
-            m:ClearAllPoints()
-            m:SetPoint("BOTTOMLEFT", 1 + t / dur * wd, 1)
-            m.text:SetText(string.format("%d:%02d", floor(t / 60), t % 60))
-            m:Show()
-        end
-        -- deaths: thin red lines (point at one for who)
-        for i, d in ipairs(opt.deaths or {}) do
-            if d.t and d.t <= dur then
-                local m = f.marks[i]
-                if not m then
-                    m = CreateFrame("Frame", nil, f.over)
-                    m:SetWidth(7)
-                    m.line = W.Texture(m, "ARTWORK", { 1, 0.3, 0.25, 0.9 })
-                    m.line:SetPoint("TOP"); m.line:SetPoint("BOTTOM"); m.line:SetWidth(1)
-                    m:EnableMouse(true)
-                    m:SetScript("OnEnter", function(s)
-                        GameTooltip:SetOwner(s, "ANCHOR_TOP")
-                        GameTooltip:SetText(s.who, 1, 1, 1)
-                        GameTooltip:Show()
-                    end)
-                    m:SetScript("OnLeave", function() GameTooltip:Hide() end)
-                    f.marks[i] = m
-                end
-                m.who = ClassText(d) .. " died at " .. (Length(d.t) or "0:00")
-                m:ClearAllPoints()
-                m:SetPoint("TOP", f, "TOPLEFT", 1 + d.t / dur * wd, -1)
-                m:SetPoint("BOTTOM", f, "BOTTOMLEFT", 1 + d.t / dur * wd, 1)
-                m:Show()
-            end
-        end
+        Ticks(f, dur, wd)
+        DeathMarks(f, opt.deaths, dur, wd)
+        if opt.strip then AggroStrip(f, opt.strip, dur, wd) end
         -- your big cooldowns along the top
         local lastX = -99
-        k = 0
+        local k = 0
         for _, e in ipairs(opt.log or {}) do
             local x = e.t / dur * wd
             if e.t <= dur and x - lastX >= 17 then
@@ -1124,6 +1240,68 @@ local function DrawGraph(f, opt)
     end
     for i = n + 1, #f.cols do f.cols[i].down:Hide(); f.cols[i].up:Hide() end
 end
+-- Threat: each sample is a bar the game fills (its number may be locked). One player (opt.fill) shows the bars,
+-- several show only the top edge of each bar, which makes a line per player.
+local THREAT_TOP = 116 -- % at the top edge of the graph
+local function DrawThreat(f, opt)
+    local tl, dur = opt.tl, opt.dur
+    f.title:SetText(opt.title or "")
+    ClearGraph(f)
+    for _, c in ipairs(f.cols) do c.down:Hide(); c.up:Hide() end
+    f.topText:Hide()
+    local has = #opt.list > 0 and tl and #tl.times > 1 and dur and dur > 4
+    f.avg:SetShown(has and true or false)
+    f.avgText:SetShown(has and true or false)
+    f.chip:SetShown(has and true or false)
+    f.empty:SetText(has and "" or (opt.empty or ""))
+    if not has then return end
+    f.note:SetText(opt.note or "")
+    local wd, ht = f:GetWidth() - 2, f:GetHeight() - 2
+    local full = ht * 100 / THREAT_TOP
+    f.avg:ClearAllPoints()
+    f.avg:SetPoint("BOTTOMLEFT", 1, 1 + full)
+    f.avg:SetPoint("BOTTOMRIGHT", -1, 1 + full)
+    f.avgText:ClearAllPoints()
+    f.avgText:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 4, -3 + full)
+    f.avgText:SetText("100% = has the mob")
+    local step = max(1, ceil(#tl.times / MAXCOL))
+    for i, e in ipairs(opt.list) do
+        local line = f.lines[i] or {}
+        f.lines[i] = line
+        local k, from = 0, 0
+        for n = min(step, #tl.times), #tl.times, step do
+            local v, t1 = e.data[n], min(tl.times[n], dur)
+            if v ~= nil and t1 > from then
+                k = k + 1
+                local c = line[k]
+                if not c then
+                    c = { bar = CreateFrame("StatusBar", nil, f.canvas) }
+                    c.bar:SetOrientation("VERTICAL")
+                    c.bar:SetStatusBarTexture(FLAT)
+                    c.bar:SetMinMaxValues(0, 100)
+                    c.cap = f.caps:CreateTexture(nil, "ARTWORK", nil, min(7, i - 1))
+                    c.cap:SetPoint("TOPLEFT", c.bar:GetStatusBarTexture(), "TOPLEFT", 0, 1)
+                    line[k] = c
+                end
+                local w = max(1, (t1 - from) / dur * wd)
+                c.bar:ClearAllPoints()
+                c.bar:SetPoint("BOTTOMLEFT", f.canvas, "BOTTOMLEFT", from / dur * wd, 0)
+                c.bar:SetSize(opt.fill and max(1, w - 1) or w, full)
+                c.bar:SetValue(v)
+                c.bar:SetAlpha(opt.fill and 1 or 0)
+                c.bar:SetStatusBarColor(e.color[1], e.color[2], e.color[3], tl.thr.hold[n] == e.key and 0.85 or 0.4)
+                c.bar:Show()
+                c.cap:SetSize(w, e.thick and 4 or 3)
+                c.cap:SetColorTexture(e.color[1], e.color[2], e.color[3], 1)
+                c.cap:SetShown(not opt.fill)
+            end
+            from = t1
+        end
+    end
+    Ticks(f, dur, wd)
+    DeathMarks(f, opt.deaths, dur, wd)
+    AggroStrip(f, tl, dur, wd)
+end
 -- the running totals of one player (or the group) as points
 local function Points(tl, list, key)
     if not tl then return nil end
@@ -1139,12 +1317,24 @@ end
 -- What the window shows
 --------------------------------------------------------------------------------
 local MODES = { "dmg", "heal", "taken", "abs", "ints", "disp" }
-local view = { tab = "overview", mode = "dmg", sel = { kind = "current" } }
+local view = { tab = "overview", mode = "dmg", sel = { kind = "current" } } -- tv = the timeline's own view: "threat" / "tank"
 R.view = view
 local F -- the fight on screen
 local ui
 local Open, Paint, Load
 
+WhoHad = function(tl, g)
+    for _, p in ipairs(F and F.players or {}) do if ThreatKey(tl, p) == g then return p end end
+end
+-- the fight's tank: who had the mob the longest, else who took the most
+local function TankOf()
+    local best, bh
+    for _, p in ipairs(F and F.players or {}) do
+        local h = p.hold or HoldOf(F.tl, p) or 0
+        if not best or h > bh or (h == bh and p.taken > best.taken) then best, bh = p, h end
+    end
+    return best
+end
 local function Picked()
     if not F then return nil end
     for _, p in ipairs(F.players) do if p.n == view.player then return p end end
@@ -1177,7 +1367,7 @@ local function GroupSpells(p, mode)
         for _, e in ipairs(F.enemies) do
             for _, b in ipairs(e.by) do
                 if (b.p == p or (not b.p and b.n == p.n)) and not b.pet then
-                    local g = by[b.id .. "|"]
+                    local g = b.id > 0 and by[b.id .. "|"] -- (no spell id: the game only gave one number for the player)
                     if g then
                         local at
                         for _, u in ipairs(g.units) do if u.n == e.n then at = u end end
@@ -1256,8 +1446,10 @@ Tab("spells", "Spells", false, function(g)
         rows[i] = row
     end
     g:Set("spells:" .. mode .. p.n, "Spell", cols, rows, { empty = "No " .. L.label:lower() .. " from " .. p.n .. " in this fight." })
-    local note = mode == "dmg" and "Click a spell for the enemies it hit." or mode == "taken" and "Click a spell for who cast it." or ""
-    if mine and mode == "dmg" then note = note .. " Casts are counted for you only; the game doesn't give crits or other players' casts." end
+    local under = false
+    for _, r in ipairs(rows) do if #r.sub > 0 then under = true end end
+    local note = mode == "dmg" and (under and "Click a spell for the enemies it hit." or "") or mode == "taken" and "Click a spell for who cast it." or ""
+    if mine and mode == "dmg" then note = (note ~= "" and note .. " " or "") .. "Casts are counted for you only; the game doesn't give crits or other players' casts." end
     return note
 end)
 
@@ -1274,9 +1466,18 @@ Tab("targets", "Targets", false, function(g)
         if not s then s = { id = id, a = 0 }; t.ids[id] = s; t.sp[#t.sp + 1] = s end
         s.a = s.a + a
     end
+    local all = {} -- [enemy] = everything the group did to it
     if mode == "dmg" then
         for _, e in ipairs(F.enemies) do
-            for _, b in ipairs(e.by) do if (b.p == p or (not b.p and b.n == p.n)) and not b.pet then Add(e.n, b.id, b.a) end end
+            all[e.n] = (all[e.n] or 0) + e.a
+            for _, b in ipairs(e.by) do if b.p == p or (not b.p and b.n == p.n) then Add(e.n, b.id, b.a) end end
+        end
+        -- The game gives one number per player and enemy, without the spells. They are only known when there was one enemy.
+        for _, t in ipairs(list) do
+            local known = {}
+            for _, s in ipairs(t.sp) do if s.id > 0 then known[#known + 1] = s end end
+            if #known == 0 and #list == 1 then known = GroupSpells(p, mode) end
+            t.sp = known
         end
     else
         for _, s in ipairs(p.sp[mode] or {}) do if s.u then Add(s.u, s.id, s.a) end end
@@ -1287,19 +1488,29 @@ Tab("targets", "Targets", false, function(g)
     for _, t in ipairs(list) do whole = whole + t.a; table.sort(t.sp, Big) end
     local cols = { { k = "a", label = L.count and "Count" or "Amount", w = 74, f = function(r) return Num(r.a) end } }
     if not L.count then cols[2] = { k = "per", label = "Per sec", w = 66, s = "a", f = function(r) return F.dur and Num(r.a / F.dur) or "", SOFT end } end
-    cols[#cols + 1] = { k = "pct", label = "Share", w = 60, s = "a", f = function(r) return Pct(r.a, r.whole or whole), T.accent end }
-    local rows, top = {}, list[1] and list[1].a or 0
+    cols[#cols + 1] = { k = "pct", label = "Share", w = 60, s = "a", tipText = mode == "dmg" and ("How much of " .. p.n .. "'s damage went into this enemy") or nil,
+        f = function(r) return Pct(r.a, r.whole or whole), T.accent end }
+    if mode == "dmg" then
+        cols[#cols + 1] = { k = "of", label = "Of group", w = 74, tipText = "How much of everything the group did to this enemy came from " .. p.n,
+            s = function(r) return r.of and r.of > 0 and r.a / r.of or 0 end, f = function(r) return r.of and Pct(r.a, r.of) or "", WHITE end }
+    end
+    local rows, top, under = {}, list[1] and list[1].a or 0, false
     for i, t in ipairs(list) do
-        local row = { name = t.n, a = t.a, bar = top > 0 and t.a / top or 0, color = { 0.62, 0.24, 0.21 }, key = "tg" .. t.n, sub = {} }
+        if #t.sp > 0 then under = true end
+        local row = { name = t.n, a = t.a, of = all[t.n], bar = top > 0 and t.a / top or 0, color = { 0.62, 0.24, 0.21 }, key = "tg" .. t.n, sub = {} }
         for j, s in ipairs(t.sp) do
-            row.sub[j] = { name = SpellName(s.id), icon = SpellIcon(s.id), tip = s.id > 0 and s.id or nil, a = s.a, whole = t.a, bar = t.a > 0 and s.a / t.a or 0, color = ClassColor(p.c) }
+            row.sub[j] = { name = SpellName(s.id) .. (s.pet and ("  |cFFB9AE99" .. s.pet .. "|r") or ""), icon = SpellIcon(s.id), tip = s.id > 0 and s.id or nil, a = s.a, whole = t.a,
+                bar = t.a > 0 and min(1, s.a / t.a) or 0, color = ClassColor(p.c) }
         end
         rows[i] = row
     end
     g:Set("targets:" .. mode .. p.n, mode == "taken" and "Hit by" or "Target", cols, rows,
         { empty = (mode == "heal" or mode == "abs") and "The game doesn't hand out who was healed, only the totals per spell."
             or "No targets for " .. p.n .. " in this fight." })
-    return #list > 0 and "Click a line for the spells." or ""
+    if mode == "dmg" and #list > 0 then
+        return "Who " .. p.n .. " hit. " .. (under and "Click a line for the spells." or "With several enemies the game doesn't say which spell hit which.")
+    end
+    return under and "Click a line for the spells." or ""
 end)
 
 -- Compare: the second player, or one of your earlier tries on this boss. view.cmp = "p:Name" / "t:<time of the try>"
@@ -1431,7 +1642,7 @@ Tab("hits", "Group hits", true, function(g)
         rows[i] = row
     end
     g:Set("hits", "Ability", cols, rows, { empty = "Nobody took damage in this fight." })
-    return "Everything that hit the group. Click one for who took it."
+    return "Damage the whole group took, by ability. Click one for who took it."
 end)
 
 Tab("enemies", "Enemies", true, function(g)
@@ -1463,7 +1674,7 @@ Tab("enemies", "Enemies", true, function(g)
         rows[i] = row
     end
     g:Set("enemies", "Enemy", cols, rows, { empty = "No enemies on record for this fight." })
-    return "Click an enemy for everyone who hit it."
+    return "Damage the group did to each enemy. Click an enemy for everyone who hit it."
 end)
 
 Tab("deaths", "Deaths", true, function(g)
@@ -1695,6 +1906,10 @@ local function PaintTiles(group)
         t = { { L.label, Num(p[mode]), ClassColor(p.c) }, { L.count and "Per minute" or (L.per == "per sec" and "Per second" or L.per), L.count and (d and string.format("%.1f", p[mode] / d * 60) or "-") or Num(per) },
             { "Group share", p[mode] > 0 and Pct(p[mode], F.tot[mode]) or "-", T.accent }, { "Rank", p[mode] > 0 and (Rank(F, p, mode) .. " of " .. #F.players) or "-" },
             { "Fight length", Length(F.dur) or "-" }, last }
+        if view.tab == "timeline" and view.tv then -- tanks care about this more than about their rank
+            local h = p.hold or HoldOf(F.tl, p)
+            t[4] = { "Had aggro", h and (h .. "%") or "-" }
+        end
     end
     for i, tile in ipairs(ui.tiles) do
         local v = t[i]
@@ -1705,37 +1920,84 @@ local function PaintTiles(group)
     end
 end
 
+local SUB = "  |cFFC7BDAB"
 local function PaintTimeline()
     local a, b = ui.graphs[1], ui.graphs[2]
-    local mode = view.mode
+    local mode, tv = view.mode, view.tv
     local p = Picked()
     if mode ~= "dmg" and mode ~= "heal" and mode ~= "taken" then mode = "dmg" end
-    local L = LIST[mode]
+    if tv == "tank" then mode = "taken" end
     local tl = F and F.tl
     local why = "No timeline for this fight. One is recorded for every fight from now on and kept until you log out or reload (the game doesn't let an addon save it)."
     if F and F.saved and not tl then why = "Saved boss tries keep every number, but not the timeline: the game doesn't let an addon save it." end
     if view.sel.kind == "overall" then why = "Overall has no timeline. Pick a single fight at the top." end
     if not db.timeline then why = "The timeline is switched off (Damage Meter settings: Record a timeline of every fight)." end
-    local unit = (L.per == "per sec" and (L.label:lower() .. " per second") or L.per)
-    local own = {}
-    for _, d in ipairs(F and F.deathList or {}) do if p and d.n == p.n then own[#own + 1] = d end end
-    DrawGraph(a, { title = p and (ClassText(p) .. "  |cFFC7BDAB" .. unit .. "|r") or "", pts = p and Points(tl, mode, p.g), whole = p and p[mode], dur = F and F.dur,
-        color = p and ClassColor(p.c) or WHITE, deaths = own, log = p and p.me and tl and tl.log or nil, empty = why,
-        note = p and p.me and tl and #tl.log > 0 and "Icons: your long cooldowns" or "" })
-    -- the second graph: the whole group, or another player
-    local pick = view.graph2 or "group"
-    local o
-    if pick ~= "group" then for _, q in ipairs(F and F.players or {}) do if q.n == pick then o = q end end end
-    if o then
-        local od = {}
-        for _, d in ipairs(F.deathList) do if d.n == o.n then od[#od + 1] = d end end
-        DrawGraph(b, { title = ClassText(o) .. "  |cFFC7BDAB" .. unit .. "|r", pts = Points(tl, mode, o.g), whole = o[mode], dur = F.dur, color = ClassColor(o.c), deaths = od, empty = why })
-    elseif F and F.noFoes then -- the recorded group line still has the enemy players in it (locked while it was recorded)
-        DrawGraph(b, { title = "Whole group  |cFFC7BDAB" .. unit .. "|r", empty = "No group line for a battleground: the game counts enemy players in it. Pick a player instead." })
-    else
-        DrawGraph(b, { title = "Whole group  |cFFC7BDAB" .. unit .. "|r", pts = Points(tl, mode), whole = F and F.tot[mode], dur = F and F.dur, color = { 0.72, 0.57, 0.24 }, room = 1.9,
+    local dur = F and F.dur
+    local held = tl and tl.thr and next(tl.thr.hold) and tl or nil
+    local function Unit(m) local L = LIST[m] return L.per == "per sec" and (L.label:lower() .. " per second") or L.per end
+    local function DeathsOf(q)
+        local own = {}
+        for _, d in ipairs(F and F.deathList or {}) do if q and d.n == q.n then own[#own + 1] = d end end
+        return own
+    end
+    local function One(g, q, m, extra) -- one player's bars
+        local log = q and q.me and tl and tl.log or nil
+        local note = "Line: the average"
+        if extra and held then note = note .. "   Strip on top: who had aggro" end
+        if log and #log > 0 then note = note .. "   Icons: your long cooldowns" end
+        DrawGraph(g, { title = q and (ClassText(q) .. SUB .. Unit(m) .. "|r") or "", pts = q and Points(tl, m, q.g), whole = q and q[m], dur = dur,
+            color = q and ClassColor(q.c) or WHITE, deaths = DeathsOf(q), log = log, strip = extra and held or nil, note = note,
+            empty = q and tl and q[m] == 0 and (q.n .. " has no " .. LIST[m].label:lower() .. " in this fight.") or why })
+    end
+    local function Group(g, m)
+        local title = "Whole group" .. SUB .. Unit(m) .. "|r"
+        if F and F.noFoes then -- the recorded group line still has the enemy players in it (locked while it was recorded)
+            DrawGraph(g, { title = title, empty = "No group line for a battleground: the game counts enemy players in it. Pick a player instead." })
+            return
+        end
+        DrawGraph(g, { title = title, pts = Points(tl, m), whole = F and F.tot[m], dur = dur, color = { 0.72, 0.57, 0.24 }, room = 1.9,
             deaths = F and F.deathList, empty = why, note = F and #F.deathList > 0 and "Red lines: deaths" or "" })
     end
+    local thrWhy = tl and "No threat on record for this fight. It is noted from the next fight on." or why
+    -- which enemy the threat is on (the boss, or what you were fighting)
+    local on
+    for _, n in pairs(tl and tl.thr and tl.thr.mob or {}) do if not on then on = n elseif on ~= n then on = "what you fought" break end end
+    on = " on " .. (on or "the boss")
+    local function ThreatOne(g, q)
+        local key = ThreatKey(tl, q)
+        DrawThreat(g, { title = q and (ClassText(q) .. SUB .. "threat" .. on .. "|r") or "", tl = tl, dur = dur, fill = true, deaths = DeathsOf(q),
+            list = key and { { data = tl.thr.by[key], key = key, color = ClassColor(q.c) } } or {},
+            note = "Bright bars: had aggro   Strip on top: who had it", empty = tl and tl.thr and next(tl.thr.by) and q and (q.n .. " was not on its threat list.") or thrWhy })
+    end
+    local function ThreatAll(g)
+        local list, names, seen = {}, {}, {}
+        local order = {}
+        for i, q in ipairs(F and F.players or {}) do order[i] = q end
+        local function W8(q) return (q == p and 1e15 or 0) + ((q.hold or HoldOf(tl, q) or 0) > 0 and 1e14 or 0) + q.dmg + q.heal * 0.5 end
+        table.sort(order, function(x, y) local u, v = W8(x), W8(y) if u ~= v then return u > v end return x.n < y.n end)
+        for _, q in ipairs(order) do
+            local key = ThreatKey(tl, q)
+            if key and #list < 8 then
+                local c = ClassColor(q.c)
+                local same = seen[q.c or ""] or 0 -- a second player of the same class gets a lighter shade
+                seen[q.c or ""] = same + 1
+                if same > 0 then local f = min(0.75, same * 0.45); c = { c[1] + (1 - c[1]) * f, c[2] + (1 - c[2]) * f, c[3] + (1 - c[3]) * f } end
+                table.insert(list, 1, { data = tl.thr.by[key], key = key, color = c, thick = q == p }) -- the picked player is drawn last, on top
+                names[#names + 1] = "|cFF" .. Hex(c) .. (q.n:match("^%S+") or q.n) .. "|r"
+            end
+        end
+        DrawThreat(g, { title = "Threat" .. SUB .. on:sub(2) .. "|r", tl = tl, dur = dur, list = list, deaths = F and F.deathList, note = table.concat(names, "   "), empty = thrWhy })
+    end
+    -- the upper graph is the picked player, the lower one whatever the second picker says
+    if tv == "threat" then ThreatOne(a, p) else One(a, p, mode, tv == "tank") end
+    local pick = view.graph2 or "group"
+    if tv then pick = view.graph2T or "threat" end
+    local o
+    for _, q in ipairs(F and F.players or {}) do if q.n == pick then o = q end end
+    if tv and (pick == "threat" or (not o and pick ~= "heal" and pick ~= "group")) then ThreatAll(b)
+    elseif tv and pick == "heal" then Group(b, "heal")
+    elseif o then if tv == "threat" then ThreatOne(b, o) else One(b, o, mode) end
+    else Group(b, tv and "taken" or mode) end
 end
 
 function Paint()
@@ -1748,6 +2010,8 @@ function Paint()
     ui.cmpLabel:SetShown(tab.key == "compare" and F ~= nil)
     ui.g2:SetShown(tab.key == "timeline" and F ~= nil)
     ui.g2Label:SetShown(tab.key == "timeline" and F ~= nil)
+    ui.tv:SetShown(tab.key == "timeline" and F ~= nil)
+    ui.tvLabel:SetShown(tab.key == "timeline" and F ~= nil)
     local isGraph = tab.key == "timeline" and F ~= nil
     for _, g in ipairs(ui.graphs) do g:SetShown(isGraph) end
     ui.grid.frame:SetShown(not isGraph)
@@ -1758,9 +2022,8 @@ function Paint()
     if not F and tab.key ~= "bosses" then
         ui.grid:Set("none", "", {}, {}, { empty = ui.message or "" })
     elseif isGraph then
-        ui.g2:Refresh()
+        ui.g2:Refresh(); ui.tv:Refresh()
         PaintTimeline()
-        note = "Each bar is a slice of the fight. The line is the average."
     else
         if tab.key == "compare" then Other(); ui.cmp:Refresh() end
         note = tab.build(ui.grid)
@@ -1877,7 +2140,7 @@ local function Build()
     f.share:SetPoint("RIGHT", close, "LEFT", -8, 0)
     local modes = {}
     for _, k in ipairs(MODES) do if LIST[k].type ~= nil then modes[#modes + 1] = { k, LIST[k].label } end end
-    f.mode = W.Dropdown(head, 128, modes, function() return view.mode end, function(v) view.mode = v; Paint() end)
+    f.mode = W.Dropdown(head, 128, modes, function() return view.mode end, function(v) view.mode, view.tv = v, nil; Paint() end)
     f.mode:SetPoint("RIGHT", f.share, "LEFT", -8, 0)
     f.fight = W.Dropdown(head, 236, FightOptions, FightValue, PickFight)
     f.fight:SetPoint("RIGHT", f.mode, "LEFT", -8, 0)
@@ -1969,11 +2232,34 @@ local function Build()
     end
     f.cmp, f.cmpLabel = Picker("Against", function() return F and CompareOptions() or {} end, function() return view.cmp end, function(v) view.cmp = v; Paint() end)
     f.g2, f.g2Label = Picker("Second graph", function()
-        local o = { { "group", "Whole group" } }
+        local o = view.tv and { { "threat", "Everyone's threat" }, { "group", "Group damage taken" }, { "heal", "Group healing" } } or { { "group", "Whole group" } }
         local p = F and Picked()
         for _, q in ipairs(F and Ordered(view.mode) or {}) do if q ~= p and #o < 24 then o[#o + 1] = { q.n, ClassText(q) } end end
         return o
-    end, function() return view.graph2 or "group" end, function(v) view.graph2 = v; Paint() end)
+    end, function()
+        if view.tv then return view.graph2T or "threat" end
+        return view.graph2 or "group"
+    end, function(v) if view.tv then view.graph2T = v else view.graph2 = v end Paint() end)
+    -- what the timeline shows: the lists that have one, or the two threat views
+    f.tv = W.Dropdown(f, 200, { { "dmg", LIST.dmg.label }, { "heal", LIST.heal.label }, { "taken", LIST.taken.label }, { "threat", "Threat" }, { "tank", "Tank: taken + threat" } },
+        function() return view.tv or ((view.mode == "heal" or view.mode == "taken") and view.mode or "dmg") end,
+        function(v)
+            if v == "tank" or v == "threat" then
+                view.tv = v
+                if v == "tank" then
+                    view.mode = "taken"
+                    local t = TankOf()
+                    if t then view.player = t.n end
+                end
+            else
+                view.tv, view.mode = nil, v
+            end
+            Paint()
+        end)
+    f.tvLabel = W.Text(f, 11, GREY)
+    f.tvLabel:SetPoint("BOTTOMLEFT", SIDE + 12, 10)
+    f.tvLabel:SetText("Show")
+    f.tv:SetPoint("LEFT", f.tvLabel, "RIGHT", 8, 0)
 
     f.grid = NewGrid(f)
     f.grid.frame:SetPoint("TOPLEFT", SIDE + 9, -112)
@@ -1994,7 +2280,10 @@ function Open(sel, player, mode, tab)
     if not ui then Build() end
     if sel then view.sel = sel; if sel.kind == "saved" then view.saved = sel.S end end
     if player then view.player = player end
-    if mode then view.mode = mode end
+    if mode then
+        if mode ~= view.mode then view.tv = nil end
+        view.mode = mode
+    end
     if tab then view.tab = tab end
     R.frame:Show()
     if R.frame.Raise then R.frame:Raise() end

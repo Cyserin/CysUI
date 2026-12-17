@@ -2751,7 +2751,7 @@ local wipeWin -- the window switched to Deaths after a wipe, and what it showed 
 if CUI.MeterReportBody then
     CUI.MeterReportBody({ db = db, DT = DT, ST = ST, Short = Short, Plain = Plain, PlainText = PlainText, IsTrue = IsTrue, Length = Length,
         FixRates = FixRates, OwnSecs = OwnSecs, OurSide = OurSide, SetSecs = function(id, secs) clock.own[id] = secs end,
-        NameKey = NameKey, Casters = Casters, Recap = Recap, RecapSpell = RecapSpell, BarTexture = BarTexture, CLASS_SHEET = CLASS_SHEET, SKULL = SKULL,
+        NameKey = NameKey, WhoIs = WhoIs, Casters = Casters, Recap = Recap, RecapSpell = RecapSpell, BarTexture = BarTexture, CLASS_SHEET = CLASS_SHEET, SKULL = SKULL,
         OnWipe = function()
             local win = wins[1]
             if not (db.wipeDeaths and win and ModeByKey("deaths")) or win.cfg.mode == "deaths" then return end
@@ -3084,7 +3084,7 @@ CUI:RegisterPage("Damage Meter", function(page)
 
     local note = W.Notes(page, 4, y, width, "", {
         { "On the window", "everything about a window is on its title strip. Click the title for what to show (grouped: damage, healing, utility), click the fight label beside it for which fight (bosses are tagged BOSS)." },
-        { "Fight report", "right-click a player (or a window's title) after a fight, or type /cysmeter. Every player and every number of the fight: spells with your casts and average per cast, targets, two players side by side (or you against an earlier try), a timeline, what hit the group, enemies, deaths, and your saved boss tries with your personal bests. Send any table to chat from its top right." },
+        { "Fight report", "right-click a player (or a window's title) after a fight, or type /cysmeter. Every player and every number of the fight: spells with your casts and average per cast, targets, two players side by side (or you against an earlier try), a timeline (damage, healing, damage taken, threat, or the tank view), what hit the group, enemies, deaths, and your saved boss tries with your personal bests. Send any table to chat from its top right." },
         { "What the game keeps to itself", "crits, hit counts and other players' casts are not given to any addon on WoW Forever, so no meter can show them. During a fight the amounts can be shown but not calculated with, so shares in % and the fight report come right after it." },
         { "Overview window", "pick Overview (all-in-one) in the what-to-show menu: one row per player with several columns side by side - DPS, damage, HPS, interrupts, deaths by default. Choose the columns (up to " .. AIO_MAXCOLS .. ") in the window menu. Point at a number for that column's breakdown." },
         { "More windows", "each window keeps its own choice - damage in one, HPS in another, the overall total in a third. Up to " .. MAX_WINDOWS .. ". Each has its own box in Layout mode." },
