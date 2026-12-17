@@ -593,9 +593,13 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.61",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.62",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.62", date = "2026-12-16",
+              fixed = {
+                  "Chat: replying to a whisper in a battleground, dungeon or raid no longer gives errors.",
+              } },
             { version = "0.58.61", date = "2026-12-16",
               added = {
                   "Warnings (Frames & Combat > Warnings): one spot and one look for everything that warns you. Big and orange means act now, everything else is a small line. At most three show, the most urgent on top. The thin line at the bottom runs down with the time left; a full line stays until the problem is gone.",

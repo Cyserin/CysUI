@@ -294,10 +294,12 @@ local function SkinWindow(i)
         for _, part in ipairs(EDIT_PARTS) do Kill(_G["ChatFrame" .. i .. "EditBox" .. part]) end
         eb.cysPanel = Panel(eb, eb, 2, T.field, 0.95)
         -- only while typing (on WoW Forever the input box stays on screen faded, which left a faint box)
-        local function ShowPanel() if eb.cysPanel then eb.cysPanel:SetShown(eb:HasFocus() and true or false) end end
-        eb:HookScript("OnEditFocusGained", ShowPanel)
-        eb:HookScript("OnEditFocusLost", ShowPanel)
-        ShowPanel()
+        -- the two events say it themselves; asking HasFocus() gives a locked answer while chat is locked (replying to a
+        -- whisper in a battleground, dungeon or raid)
+        local function ShowPanel(on) if eb.cysPanel then eb.cysPanel:SetShown(on) end end
+        eb:HookScript("OnEditFocusGained", function() ShowPanel(true) end)
+        eb:HookScript("OnEditFocusLost", function() ShowPanel(false) end)
+        ShowPanel(CysUICompat.Flag(eb:HasFocus()))
         if eb.SetAltArrowKeyMode then pcall(eb.SetAltArrowKeyMode, eb, false) end -- arrow keys walk chat history
     end
 
@@ -436,9 +438,16 @@ end
 -- the edit box sits under its window; when the window is at the bottom of the screen it goes on top instead
 local function PlaceEditBox(cf, eb)
     if not (cf and eb) then return end
-    local bottom = cf:GetBottom()
-    local scale = cf:GetEffectiveScale() / UIParent:GetEffectiveScale()
-    local above = bottom and (bottom * scale < (eb:GetHeight() + 10))
+    local bottom, height = cf:GetBottom(), eb:GetHeight()
+    local s1, s2 = cf:GetEffectiveScale(), UIParent:GetEffectiveScale()
+    local Secret = CysUICompat.Secret
+    -- replying to a whisper while chat is locked (battleground, dungeon, raid) locks these too: the box stays where it is
+    if Secret(bottom) or Secret(height) or Secret(s1) or Secret(s2) then
+        if eb:GetNumPoints() > 0 then return end
+        bottom, height, s1, s2 = nil, 0, 1, 1 -- no spot yet: under the window
+    end
+    local scale = s1 / s2
+    local above = bottom and (bottom * scale < (height + 10))
     eb:ClearAllPoints()
     if above then
         -- above the tab row, not on it: the box takes clicks even while it is faded, so sitting on the tabs
@@ -599,7 +608,7 @@ local function SetupMover()
                 local holder = CreateFrame("Frame", "CysUIToastHolder", UIParent)
                 holder:SetSize(250, 50)
                 local s = cf:GetEffectiveScale() / UIParent:GetEffectiveScale()
-                local l, t = cf:GetLeft(), cf:GetTop()
+                local l, t = CysUICompat.Plain(cf:GetLeft()), CysUICompat.Plain(cf:GetTop())
                 CUI:RegisterMovable(holder, "bntoast", "Battle.net pop-ups", {
                     point = "BOTTOMLEFT", x = floor(((l or 25) * s) - 5 + 0.5), y = floor(((t or 200) * s) + 34 + 0.5),
                     scalable = false,
