@@ -27,7 +27,7 @@ local GROUPS = {
     { "Interface",        { "Automation", "UI Scale", "Skins", "Tooltip", "Minimap", "Data Panels",
                             "Chat", "Friends", "Guild Recruiter", "Cys's UI Users" } },
     { "Frames & Combat",  { "Unit Frames", "Raid Frames", "Boss & Co-tank", "Cast Bar", "PlayerAuras", "Nameplates", "Raid Debuffs", "Action Bars", "Click-Casting",
-                            "Damage Meter", "Details Skin",
+                            "Damage Meter",
                             "Warnings", "Swing Timer", "Threat", "Buff Helper", "Mana Tick",
                             "Marker Wheel", "Weapon Swap", "Trinkets", "Flight Timer", "Quest Starter",
                             "Combat Text", "Cooldown Manager", "Resource Bar", "Interrupts", "PvP Timers", "Kill Streak" } },
@@ -43,7 +43,6 @@ local MERGED = {
     { "Social",         { "Chat", "Friends", "Guild Recruiter", "Cys's UI Users" } },
     { "Unit Frames",    { "Unit Frames", "Raid Frames", "Boss & Co-tank", "Cast Bar", "PlayerAuras" } },
     { "Nameplates",     { "Nameplates", "Raid Debuffs" } },
-    { "Damage Meter",   { "Damage Meter", "Details Skin" } },
     { "Combat Helpers", { "Swing Timer", "Threat", "Buff Helper", "Mana Tick" } },
     { "Handy Extras",   { "Marker Wheel", "Weapon Swap", "Trinkets", "Flight Timer", "Quest Starter" } },
     { "PvP",            { "PvP Timers", "Kill Streak" } },
@@ -430,7 +429,7 @@ end
 
 -- Modules page groups, most-used first. Modules not listed land in "Other".
 local MODULE_GROUPS = {
-    { "Frames & Combat",  { "unitframes", "raidframes", "bossframes", "actionbars", "castbar", "nameplates", "raiddebuffs", "playerAuras", "damagemeters", "meter", "swing", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "alerts", "missingbuffs", "buffhelper", "manatick", "combattext", "cooldowns", "resource", "interrupt", "pvptimers", "killstreak" } },
+    { "Frames & Combat",  { "unitframes", "raidframes", "bossframes", "actionbars", "castbar", "nameplates", "raiddebuffs", "playerAuras", "meter", "swing", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "alerts", "missingbuffs", "buffhelper", "manatick", "combattext", "cooldowns", "resource", "interrupt", "pvptimers", "killstreak" } },
     { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "xpbar", "characters", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight", "waypoints" } },
     { "Bags & Loot",      { "bags", "vendor", "consumables", "grouploot", "rolls", "upgrade", "crates", "recipes" } },
     { "Character & Class", { "skills", "totems", "healadvisor", "warrior", "classmacros" } },
@@ -479,7 +478,6 @@ local SHORT = {
     talentplan = "Plan your talents and have them learned as you level",
     healadvisor = "Which heal rank to use with your gear",
     warrior = "Battle Shout and Overpower alerts",
-    damagemeters = "The Cys look for Details!",
     meter = "Damage, healing and more from the game's own meter",
     rolls = "Tracks /roll for loot and announces the winner",
     missingbuffs = "What you are missing between pulls and on ready checks",

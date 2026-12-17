@@ -3094,7 +3094,6 @@ CUI:RegisterPage("Damage Meter", function(page)
         { "Spell breakdown", "point at a row and that player's breakdown opens beside the window: rank, spec, total, per second and share of the group on top, then each spell with its amount, per second and share. Pet spells sit under one pet line. Out of combat, damage windows also list who the player hit (Targets). Hold Shift for every spell; click a row to pin it open, click it again to close. Your own row works during a fight; for other players the game decides - if it keeps their list locked the panel says so and fills in after the fight." },
         { "Where the numbers come from", "WoW Forever counts everything itself; these windows only show it. Nothing reads a combat log, so it stays light even in a raid." },
         { "The game's own window", "is only faded out. You can also set it to Hidden in the game's Edit Mode." },
-        { "Details!", "its Cys skin has its own page (Details Skin), if you still use it." },
     })
     y = y - ((note and note.GetHeight and note:GetHeight() or 150) + 12)
     page.contentHeight = -y + 20

@@ -12,7 +12,7 @@ A light, flat, gold-and-dark UI for **WoW Forever**: one addon instead of a stac
 | --- | --- |
 | **ElvUI** | Action bars, unit frames, raid frames, chat, tooltips, minimap, data panels, XP bar, bags, nameplates, cast bars, group-loot boxes and skins for the Blizzard windows |
 | **Plater / Platynator** | Flat nameplates: class and reaction colors, "mob is on you" coloring, your debuffs, a cast bar that shows when your interrupt is ready, and a gold target frame |
-| **Details!** | A damage meter window fed by the game's own meter data (damage, healing, damage taken, interrupts, dispels) with a spell breakdown on hover. Prefer Details? There's a Cys skin for it too |
+| **Details!** | A damage meter window fed by the game's own meter data (damage, healing, damage taken, interrupts, dispels) with a spell breakdown on hover. |
 | **WeakAuras (cooldowns)** | The Cys look for the game's Cooldown Manager, plus your own cooldown bars that can show by stance or form, a resource bar and a swing timer |
 | **Postal** | Tick mails in the inbox (shift-click for a range), then Open or Return the ticked ones |
 | **Pawn** | Scores gear with stat weights you choose, shows Upgrade / Downgrade on item tooltips and marks bag items that beat what you wear |
