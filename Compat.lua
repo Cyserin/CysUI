@@ -195,10 +195,12 @@ end
 -- Like AuraData, but tells "no aura at this index" (nil) apart from "an aura whose details are locked"
 -- ({ locked = true, icon = <locked icon> }), so a list keeps going past a locked aura instead of stopping there.
 -- The locked icon can still go on a Texture as it is.
+-- nil, true = the game refused to read the list at all (raids and other restricted places, also between fights).
 function Compat.AuraEntry(unit, index, filter)
     if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
     local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, unit, index, filter)
-    if not ok or a == nil then return nil end
+    if not ok then return nil, true end
+    if a == nil then return nil end
     if Secret(a) then return { locked = true, applications = 0, duration = 0, expirationTime = 0 } end
     local name = Plain(a.name)
     if not name then
@@ -244,6 +246,81 @@ function Compat.PlayerBuff(name, ids)
     if not ok or Secret(a) then return nil end
     if not a then return false end
     return true, a
+end
+
+-- The class buffs that come in a single and a group version. All of a buff's names and every rank's spell ID count.
+Compat.BUFFS = {
+    fort = { names = { "Power Word: Fortitude", "Prayer of Fortitude" },
+             ids = { 1243, 1244, 1245, 2791, 10937, 10938, 21562, 21564 } },
+    motw = { names = { "Mark of the Wild", "Gift of the Wild" },
+             ids = { 1126, 5232, 6756, 5234, 8907, 9884, 9885, 21849, 21850 } },
+    int = { names = { "Arcane Intellect", "Arcane Brilliance" },
+            ids = { 1459, 1460, 1461, 10156, 10157, 23028 } },
+    spirit = { names = { "Divine Spirit", "Prayer of Spirit" },
+               ids = { 14752, 14818, 14819, 27841, 27681 } },
+}
+
+-- true only when the game says none of these spells is locked as a buff right now
+local function IdsReadable(ids)
+    if not ids or #ids == 0 then return false end
+    if not (C_Secrets and C_Secrets.ShouldSpellAuraBeSecret) then return false end
+    for i = 1, #ids do
+        local ok, locked = pcall(C_Secrets.ShouldSpellAuraBeSecret, ids[i])
+        if not ok or Secret(locked) or locked ~= false then return false end
+    end
+    return true
+end
+
+-- Does this unit have the buff under any of these names / spell IDs? true / false, or nil when the game won't say.
+-- A lookup of a locked buff answers with nothing, exactly like a buff that isn't there, and in a raid buffs can stay
+-- locked between fights too. So "no" only counts when the game says the buff can be read, or the whole list could be
+-- read. Callers must treat nil as "can't tell", never as "missing".
+function Compat.HasBuff(unit, names, ids)
+    local A = C_UnitAuras
+    if not A then return nil end
+    local function Found(fn, what, filter)
+        if not fn then return false end
+        local ok, a = pcall(fn, unit, what, filter)
+        return ok and (Secret(a) or a ~= nil)
+    end
+    for _, n in ipairs(names) do
+        if Found(A.GetAuraDataBySpellName, n, "HELPFUL") then return true end
+    end
+    for _, id in ipairs(ids or {}) do
+        if Found(A.GetUnitAuraBySpellID, id) then return true end
+    end
+    local unsure = Compat.AurasLocked()
+    for i = 1, unsure and 0 or 60 do -- locked: the list can't be read anyway
+        local a, refused = Compat.AuraEntry(unit, i, "HELPFUL")
+        if not a then unsure = unsure or refused or false; break end
+        if a.locked then
+            unsure = true
+        else
+            for _, n in ipairs(names) do if a.name == n then return true end end
+            for _, id in ipairs(ids or {}) do if a.spellId == id then return true end end
+        end
+    end
+    if unsure and not IdsReadable(ids) then return nil end
+    return false
+end
+
+-- /cui buffs: what the game lets us read, for when a buff shows as missing while you have it
+function Compat.BuffProbe()
+    local function Say(t) print("|cFFFFD100Cys's UI|r " .. t) end
+    Say("Buffs locked: " .. tostring(Compat.AurasLocked()) .. ", in combat: " .. tostring(InCombatLockdown() and true or false))
+    local open, shut, refused = 0, 0, false
+    for i = 1, 60 do
+        local a, no = Compat.AuraEntry("player", i, "HELPFUL")
+        if not a then refused = no or false; break end
+        if a.locked then shut = shut + 1 else open = open + 1 end
+    end
+    Say(open .. " buffs readable, " .. shut .. " locked, list refused: " .. tostring(refused))
+    for _, key in ipairs({ "fort", "motw", "int", "spirit" }) do
+        local b = Compat.BUFFS[key]
+        local has = Compat.HasBuff("player", b.names, b.ids)
+        Say(b.names[1] .. ": " .. (has and "on" or has == false and "missing" or "can't tell")
+            .. (IdsReadable(b.ids) and " (always readable)" or ""))
+    end
 end
 
 --------------------------------------------------------------------------------

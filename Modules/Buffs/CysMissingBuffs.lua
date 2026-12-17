@@ -21,16 +21,16 @@ local SPIRIT = { "DRUID", "MAGE", "PALADIN", "PRIEST", "SHAMAN", "WARLOCK" }
 
 local function Set(list) local s = {} for _, v in ipairs(list) do s[v] = true end return s end
 
--- key, label, icon spell id, aura names that count, who can cast it, who needs it
+-- key, label, icon spell id, who can cast it, who needs it (names and ranks: CysUICompat.BUFFS)
 local BUFFS = {
     { key = "fort", label = "Fortitude", icon = 1243,
-      auras = { "Power Word: Fortitude", "Prayer of Fortitude" }, casters = Set({ "PRIEST" }), needs = Set(ALL) },
+      casters = Set({ "PRIEST" }), needs = Set(ALL) },
     { key = "motw", label = "Mark", icon = 1126,
-      auras = { "Mark of the Wild", "Gift of the Wild" }, casters = Set({ "DRUID" }), needs = Set(ALL) },
+      casters = Set({ "DRUID" }), needs = Set(ALL) },
     { key = "int", label = "Intellect", icon = 1459,
-      auras = { "Arcane Intellect", "Arcane Brilliance" }, casters = Set({ "MAGE" }), needs = Set(CASTERS) },
+      casters = Set({ "MAGE" }), needs = Set(CASTERS) },
     { key = "spirit", label = "Spirit", icon = 14752,
-      auras = { "Divine Spirit", "Prayer of Spirit" }, casters = Set({ "PRIEST" }), needs = Set(SPIRIT) },
+      casters = Set({ "PRIEST" }), needs = Set(SPIRIT) },
 }
 
 -- reagents by class: item ids, what counts as low
@@ -57,37 +57,10 @@ local function DB()
 end
 CUI.MissingDB = DB
 
--- true = has it, false = doesn't, nil = can't tell (treated as "has it", so nobody is flagged by mistake).
--- On WoW Forever a single locked aura used to end the scan early, so anyone with one ended up "missing" every buff
--- after it: now the buff is looked up by name first, and the scan goes past locked auras.
-local function HasAuraForever(unit, names)
-    local unknown = false
-    if C_UnitAuras.GetAuraDataBySpellName then
-        for _, n in ipairs(names) do
-            local ok, found = pcall(function() return C_UnitAuras.GetAuraDataBySpellName(unit, n, "HELPFUL") ~= nil end)
-            if not ok then unknown = true elseif found then return true end
-        end
-    end
-    local Compat = CysUICompat
-    if Compat and Compat.AuraEntry then
-        for i = 1, 40 do
-            local a = Compat.AuraEntry(unit, i, "HELPFUL")
-            if not a then break end
-            if a.locked then
-                unknown = true
-            else
-                for _, n in ipairs(names) do
-                    if a.name == n then return true end
-                end
-            end
-        end
-    end
-    if unknown then return nil end
-    return false
-end
-
-local function HasAura(unit, names)
-    return HasAuraForever(unit, names)
+-- true = has it, false = doesn't, nil = the game won't say (treated as "has it", so nobody is flagged by mistake)
+local function HasBuff(unit, key)
+    local b = CysUICompat.BUFFS[key]
+    return CysUICompat.HasBuff(unit, b.names, b.ids)
 end
 
 local function GroupUnits()
@@ -129,9 +102,13 @@ function CUI.CountSupplies()
 end
 
 --------------------------------------------------------------------------------
--- What is missing right now: a list of { icon, label, detail, red, names }
+-- What is missing right now: a list of { icon, label, detail, red, names }, and whether a buff couldn't be read
 --------------------------------------------------------------------------------
-local function Collect()
+local SETTLE = 2        -- a buff has to be gone this long before it is listed (zoning, a buff being replaced)
+local goneSince = {}    -- [buff key] = when it was first seen missing
+local Soon
+local function Collect(now)
+    local unsure = false
     local db = DB()
     local out = {}
     local function Add(icon, label, detail, red, names)
@@ -140,7 +117,13 @@ local function Collect()
     local _, myClass = UnitClass("player")
 
     local units = GroupUnits()
+    local function Gone(b, ...)
+        local t = GetTime()
+        goneSince[b.key] = goneSince[b.key] or t
+        if now or t - goneSince[b.key] >= SETTLE then Add(...) else Soon(SETTLE) end
+    end
     for _, b in ipairs(BUFFS) do
+        local gone = false
         if db[b.key] then
             local anyCaster = false
             for _, u in ipairs(units) do
@@ -153,18 +136,32 @@ local function Collect()
                     local names, onlyMe = {}, true
                     for _, u in ipairs(units) do
                         local _, c = UnitClass(u)
-                        if c and b.needs[c] and UnitIsConnected(u) and not UnitIsDeadOrGhost(u)
-                            and UnitIsVisible(u) and HasAura(u, b.auras) == false then
-                            names[#names + 1] = UnitName(u)
-                            if not UnitIsUnit(u, "player") then onlyMe = false end
+                        if c and b.needs[c] and UnitIsConnected(u) and not UnitIsDeadOrGhost(u) and UnitIsVisible(u) then
+                            local has = HasBuff(u, b.key)
+                            if has == nil then
+                                unsure = true
+                            elseif has == false then
+                                names[#names + 1] = UnitName(u)
+                                if not UnitIsUnit(u, "player") then onlyMe = false end
+                            end
                         end
                     end
-                    if #names > 0 then Add(icon, b.label, onlyMe and "you" or #names == 1 and "1 misses it" or #names .. " miss it", nil, names) end
-                elseif b.needs[myClass] and HasAura("player", b.auras) == false then
-                    Add(icon, b.label, "you")
+                    if #names > 0 then
+                        gone = true
+                        Gone(b, icon, b.label, onlyMe and "you" or #names == 1 and "1 misses it" or #names .. " miss it", nil, names)
+                    end
+                elseif b.needs[myClass] then
+                    local has = HasBuff("player", b.key)
+                    if has == nil then
+                        unsure = true
+                    elseif has == false then
+                        gone = true
+                        Gone(b, icon, b.label, "you")
+                    end
                 end
             end
         end
+        if not gone then goneSince[b.key] = nil end
     end
 
     local CB = CUI.ConsumeBar
@@ -201,7 +198,7 @@ local function Collect()
                 g.pct == 0 and "broken" or g.pct .. "% left", true, g.all)
         end
     end
-    return out
+    return out, unsure
 end
 
 --------------------------------------------------------------------------------
@@ -339,12 +336,12 @@ local function Update()
         wasActive = on
         if CUI.Durability then CUI.Durability.Update() end
     end
-    if not on then if frame then frame:Hide() end return end
-    local list = Collect()
+    if not on then wipe(goneSince); if frame then frame:Hide() end return end
     local ready = GetTime() < readyUntil
+    local list, unsure = Collect(ready)
     if #list == 0 then
         if frame then frame:Hide() end
-        if ready and readyAsked then
+        if ready and readyAsked and not unsure then -- buffs it can't read: no "nothing missing" either
             CUI.Warn("ready", { size = "small", kind = "ready", color = "green", icon = "Interface\\Icons\\Spell_Holy_PowerWordShield", hold = 5, text = "Ready check, nothing missing" })
         end
         readyAsked = false
@@ -357,10 +354,10 @@ Update = CysUICompat.Guard("Missing list", Update)
 CUI.MissingRefresh = function() if started then Update() end end
 
 local pending
-local function Soon()
+function Soon(wait)
     if pending then return end
     pending = true
-    C_Timer.After(1, function() pending = false; Update() end)
+    C_Timer.After(wait or 1, function() pending = false; Update() end)
 end
 
 function CUI.MissingTest()

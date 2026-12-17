@@ -497,6 +497,8 @@ SlashCmdList["CYSUI"] = function(msg)
         if CUI.ClassMacrosDebug then CUI.ClassMacrosDebug() else CUI:Print("Class Macros is switched off.") end
     elseif msg == "ench" then
         if CUI.Skins and CUI.Skins.EnchantProbe then CUI.Skins.EnchantProbe() end
+    elseif msg == "buffs" then
+        CysUICompat.BuffProbe()
     elseif msg == "shout" then
         if CUI.ShoutProbe then CUI.ShoutProbe() else CUI:Print("The Battle Shout alert is not loaded (Warrior module off, or not a Warrior).") end
     elseif msg == "overpower" or msg == "op" then
@@ -610,6 +612,8 @@ if CysChangelog then
               fixed = {
                   "Fight Report - Targets: all damage was listed as Melee. The game gives one number per player and enemy without the spells, so now the spells only show when there was one enemy.",
                   "Class Macros: no more asking at every login about Cys Bandage, Cys Drink, Cys HP Potion and the other macros Cys's UI writes itself. They follow each character's own bags, so they are no longer shared. The CT_ totem macros are left out too.",
+                  "Trinkets: attached to the player frame (or any other element), the buttons now move with it every time: when you drag it, when it slides aside for the cooldown bars, and when its size or the UI scale changes.",
+                  "Missing list: no more flashing Fortitude and Mark of the Wild while you have Prayer of Fortitude or Gift of the Wild. In raids the game can hide buffs between fights too, and a hidden buff was read as a missing one. Now only buffs the game lets the UI read are called missing. The same goes for flask, food and the Buff Helper.",
               } },
             { version = "0.58.62", date = "2026-12-16",
               improved = {

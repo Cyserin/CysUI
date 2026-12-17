@@ -87,6 +87,7 @@ local function Knows(spell) return known[spell] end
 --------------------------------------------------------------------------------
 -- Auras: what does the unit have from this list?
 --   returns state ("none" / "mine" / "other" / "unknown"), seconds left (or nil), aura name
+--   "locked" = the game won't say (raids can keep buffs locked between fights): never offer a buff on that
 --------------------------------------------------------------------------------
 local function Mine(src)
     if src == nil or Secret(src) then return nil end
@@ -101,7 +102,7 @@ end
 local function AuraState(unit, names)
     local GetBy = C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName
     if GetBy then
-        local best, unknown
+        local best, unknown, ids
         for _, n in ipairs(names) do
             local ok, a = pcall(GetBy, unit, n, "HELPFUL")
             if not ok then
@@ -114,7 +115,14 @@ local function AuraState(unit, names)
             end
         end
         if best then return best[1], best[2], best[3] end
-        if not unknown then return "none" end
+        if not unknown and Compat.HasBuff then
+            for _, b in pairs(Compat.BUFFS) do -- the group buffs come with their spell IDs
+                if b.names[1] == names[1] then ids = b.ids end
+            end
+            local has = Compat.HasBuff(unit, names, ids)
+            if has == false then return "none" elseif has then return "unknown" end
+        end
+        return "locked"
     end
     -- older path: walk the buffs
     if UnitBuff then
@@ -144,7 +152,7 @@ end
 
 local function HasAny(unit, names)
     local st = AuraState(unit, names)
-    return st ~= "none"
+    return st ~= "none" and st ~= "locked"
 end
 
 --------------------------------------------------------------------------------
@@ -240,7 +248,7 @@ local function BlessFor(unit, class, tank)
             if left and db.early > 0 and left < db.early then return key, left end
             return nil
         end
-        if st == "unknown" then return nil end   -- can't tell whose it is: leave it alone
+        if st == "unknown" or st == "locked" then return nil end   -- can't tell whose it is: leave it alone
     end
     local tried = {}
     for _, key in ipairs(chain) do

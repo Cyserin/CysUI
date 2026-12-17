@@ -1635,6 +1635,7 @@ function UF.KeepClear()
         end
     end
     if UF.AttachStance then UF.AttachStance() end -- defined just below
+    if CUI.FollowPins then CUI:FollowPins() end -- the trinket buttons slide along when they are attached to a frame
 end
 
 -- the Cooldown Manager's stance icon pinned just left of the player frame, as tall as it (follows the frame)

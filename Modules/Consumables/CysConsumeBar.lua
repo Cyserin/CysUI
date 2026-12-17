@@ -348,13 +348,14 @@ end
 --------------------------------------------------------------------------------
 local byName, byId = {}, {} -- buff name / spell ID -> expiration time (0 = no end)
 local auraRead = false
+local auraShut = false     -- the last look found locked buffs: what is up can't be told for sure
 
 local function ReadAuras()
     local names, ids, locked = {}, {}, false
     if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex and CysUICompat and CysUICompat.AuraEntry then
         for i = 1, 40 do
-            local a = CysUICompat.AuraEntry("player", i, "HELPFUL")
-            if not a then break end
+            local a, refused = CysUICompat.AuraEntry("player", i, "HELPFUL")
+            if not a then locked = locked or refused or false; break end
             if a.locked then locked = true
             else
                 names[a.name] = a.expirationTime or 0
@@ -369,9 +370,10 @@ local function ReadAuras()
             if sid then ids[sid] = exp or 0 end
         end
     end
-    -- in combat Forever can lock your buffs: keep the last good read (times keep counting down)
+    -- Forever can lock your buffs, in combat and in raids: keep the last good read (times keep counting down)
+    auraShut = locked
     if locked and auraRead then return end
-    byName, byId, auraRead = names, ids, true
+    byName, byId, auraRead = names, ids, not locked
 end
 
 local function Live(exp)
@@ -514,7 +516,7 @@ function CB.Missing(key)
     local cat = CAT_BY_KEY[key]
     if not cat or InCombatLockdown() then return false end
     ReadAuras()
-    if (CategoryUp(cat)) then return false end
+    if auraShut or (CategoryUp(cat)) then return false end -- locked: can't tell, so it isn't called missing
     if not bar then ScanBags(); AutoSort(); Learn() end -- the bar does this itself when it is on
     for _, it in ipairs(cat.list) do
         local c = Fits(it, cat)

@@ -127,6 +127,36 @@ local function GapFromHere(m)
 end
 
 --------------------------------------------------------------------------------
+-- Following: an element placed on a spot (pinOutOfCombat) does not hang on the other one, so it has to be moved
+-- along whenever that one moves, whatever moved it: a drag, the player frame sliding clear of the cooldown bars,
+-- a new size, a new UI scale. Checked a few times a second out of combat, and straight away where we know.
+--------------------------------------------------------------------------------
+local pinned, pinTicker = {}, nil
+
+-- where a pinned element belongs right now (from the bottom left of the screen)
+local function PinSpot(m)
+    local target, spot = AttachTarget(m)
+    if not target then return nil end
+    local tx, ty = PointXY(target.mover, spot[4])
+    if not tx then return nil end
+    local e = Entry(m.key)
+    return tx + ((e and e.ax) or spot[5]), ty + ((e and e.ay) or spot[6])
+end
+
+function CUI:FollowPins()
+    if InCombatLockdown() then return end -- the next check after the fight catches up
+    for key, m in pairs(pinned) do
+        local x, y = PinSpot(m)
+        if x and not (m.pinX and abs(x - m.pinX) < 0.1 and abs(y - m.pinY) < 0.1) then self:ApplyLayout(key) end
+    end
+end
+
+local function WatchPin(key, m)
+    pinned[key] = m
+    if m and not pinTicker then pinTicker = C_Timer.NewTicker(0.2, function() CUI:FollowPins() end) end
+end
+
+--------------------------------------------------------------------------------
 -- Applying a saved layout
 --------------------------------------------------------------------------------
 function CUI:ApplyLayout(key)
@@ -150,12 +180,14 @@ function CUI:ApplyLayout(key)
 
     mover:SetSize(max(frame:GetWidth() * scale, 24), max(frame:GetHeight() * scale, 16))
     local target, spot = AttachTarget(m)
+    WatchPin(key, target and m.opts.pinOutOfCombat and m or nil)
     if target and m.opts.pinOutOfCombat then
         -- placed on the spot, not hung on the other element (see IsLocked)
-        local tx, ty = PointXY(target.mover, spot[4])
-        if tx then
+        local x, y = PinSpot(m)
+        if x then
+            m.pinX, m.pinY = x, y
             mover:ClearAllPoints()
-            mover:SetPoint(spot[3], UIParent, "BOTTOMLEFT", tx + ((e and e.ax) or spot[5]), ty + ((e and e.ay) or spot[6]))
+            mover:SetPoint(spot[3], UIParent, "BOTTOMLEFT", x, y)
         elseif not m.pinRetry then -- the other element has no place on screen yet (just logged in): try again
             m.pinRetry = true
             C_Timer.After(0.2, function() m.pinRetry = nil; CUI:ApplyLayout(key) end)
@@ -413,6 +445,7 @@ end
 
 -- while dragging: light up the lines the box is lining up with
 local function DragTick(m)
+    CUI:FollowPins() -- what is attached to this box comes along while it is dragged
     local g = guides
     if not g then return end
     local al = Snapping() and Align(m) or nil
