@@ -603,6 +603,7 @@ if CysChangelog then
               },
               improved = {
                   "Fight Report - Timeline: a Show dropdown right on the page for damage, healing, damage taken, threat and tank. The second graph can also show group damage taken, group healing or another player next to the tank.",
+                  "Fight Report - Compare: both players' bars show at once, each in their class color. A spell you both have splits the row, yours on top and theirs below. Two players of the same class get two shades.",
                   "Fight Report - Targets: a new column for how much of the group's damage to an enemy was that player's.",
                   "The Details! Skin is gone, with its page and its switch. Cys's Damage Meter does that job now. Details! itself still works next to Cys's UI, in its own look.",
               },

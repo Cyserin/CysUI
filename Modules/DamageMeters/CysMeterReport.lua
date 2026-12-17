@@ -918,7 +918,7 @@ function Grid:Draw()
         h:SetWidth(c.w - 6)
         local on = st and st.k == c.k
         h.text:SetText(c.label:upper())
-        local hc = on and T.accent or GREY
+        local hc = on and T.accent or c.color or GREY
         h.text:SetTextColor(hc[1], hc[2], hc[3])
         h:Show()
         x = x - c.w
@@ -950,6 +950,22 @@ function Grid:Draw()
             local c = d.color or T.brand
             r.bar:SetStatusBarColor(c[1], c[2], c[3], d.child and 0.32 or d.fade or 0.5)
             r.bar:SetValue(d.bar or 0)
+            -- two players in one row (Compare): the first one's bar is the upper half, the second one's the lower half
+            r.bar:SetPoint("BOTTOMRIGHT", 0, d.bar2 and floor(ROW / 2) or 0)
+            if d.bar2 and not r.bar2 then
+                r.bar2 = CreateFrame("StatusBar", nil, r)
+                r.bar2:SetFrameLevel(r.bar:GetFrameLevel())
+                r.bar2:SetStatusBarTexture(M.BarTexture())
+                r.bar2:SetMinMaxValues(0, 1)
+                r.bar2:SetPoint("TOPLEFT", r.bar, "BOTTOMLEFT", 0, -1)
+                r.bar2:SetPoint("BOTTOMRIGHT", 0, 0)
+            end
+            if r.bar2 then r.bar2:SetShown(d.bar2 and true or false) end
+            if d.bar2 then
+                r.bar2:SetStatusBarTexture(M.BarTexture())
+                r.bar2:SetStatusBarColor(d.color2[1], d.color2[2], d.color2[3], d.fade or 0.5)
+                r.bar2:SetValue(d.bar2)
+            end
             r.mark:SetShown(d.mark and true or false)
             local openable = d.sub and #d.sub > 0 and d.key
             r.arrow:SetShown(openable and true or false)
@@ -1589,16 +1605,24 @@ Tab("compare", "Compare", false, function(g)
     F = keep
     table.sort(rows, function(a, b) local x, y = max(a.A / dA, a.B / dB), max(b.A / dA, b.B / dB) if x ~= y then return x > y end return a.name < b.name end)
     local top = rows[1] and max(rows[1].A / dA, rows[1].B / dB) or 1
-    local ca = ClassColor(p.c)
-    for _, r in ipairs(rows) do r.bar, r.color = r.A / dA / top, ca end
-    table.insert(rows, 1, { name = "Everything", A = p[mode], B = o[mode], pin = 1, bar = 1, color = { 0.35, 0.3, 0.22 } })
+    if top <= 0 then top = 1 end
+    local ca, cb = ClassColor(p.c), ClassColor(o.c)
+    if p.c == o.c then for i = 1, 3 do cb[i] = cb[i] + (1 - cb[i]) * 0.5 end end -- the same class (or your earlier try): a lighter shade
+    for _, r in ipairs(rows) do -- a spell only one of them has: that player's bar takes the whole row
+        if r.A > 0 and r.B > 0 then r.bar, r.color, r.bar2, r.color2 = r.A / dA / top, ca, r.B / dB / top, cb
+        elseif r.B > 0 then r.bar, r.color = r.B / dB / top, cb
+        else r.bar, r.color = r.A / dA / top, ca end
+    end
+    local all = max(p[mode] / dA, o[mode] / dB, 0.001)
+    table.insert(rows, 1, { name = "Everything", A = p[mode], B = o[mode], pin = 1, bar = p[mode] / dA / all, color = ca, bar2 = o[mode] / dB / all, color2 = cb })
     local unit = L.count and "" or (L.per == "per sec" and "/s" or " " .. L.per)
+    local SHARE = { 0.9, 0.88, 0.83 } -- readable on both colors
     local function Short12(n) return #n > 12 and n:sub(1, 11) .. "." or n end
     local cols = {
-        { k = "A", label = Short12(p.n) .. unit, w = 112, s = function(r) return r.A / dA end, f = function(r) return r.A > 0 and Num(r.A / dA) or "-", r.A > 0 and WHITE or GREY end },
-        { k = "Ap", label = "Share", w = 54, s = "A", f = function(r) return r.A > 0 and Pct(r.A, p[mode], 0) or "", SOFT end },
-        { k = "B", label = Short12(label) .. unit, w = 112, s = function(r) return r.B / dB end, f = function(r) return r.B > 0 and Num(r.B / dB) or "-", r.B > 0 and WHITE or GREY end },
-        { k = "Bp", label = "Share", w = 54, s = "B", f = function(r) return r.B > 0 and Pct(r.B, o[mode], 0) or "", SOFT end },
+        { k = "A", label = Short12(p.n) .. unit, w = 112, color = ca, s = function(r) return r.A / dA end, f = function(r) return r.A > 0 and Num(r.A / dA) or "-", r.A > 0 and WHITE or GREY end },
+        { k = "Ap", label = "Share", w = 54, s = "A", f = function(r) return r.A > 0 and Pct(r.A, p[mode], 0) or "", SHARE end },
+        { k = "B", label = Short12(label) .. unit, w = 112, color = cb, s = function(r) return r.B / dB end, f = function(r) return r.B > 0 and Num(r.B / dB) or "-", r.B > 0 and WHITE or GREY end },
+        { k = "Bp", label = "Share", w = 54, s = "B", f = function(r) return r.B > 0 and Pct(r.B, o[mode], 0) or "", SHARE end },
         { k = "d", label = "Difference", w = 84, s = function(r) return r.A / dA - r.B / dB end, f = function(r)
             local d = r.A / dA - r.B / dB
             if abs(d) < 0.5 then return "0", GREY end
@@ -1608,7 +1632,7 @@ Tab("compare", "Compare", false, function(g)
         end },
     }
     g:Set("compare:" .. mode .. p.n .. view.cmp, "Spell", cols, rows)
-    return "Per second. Your earlier tries on this boss are in the list too."
+    return "Split rows: " .. p.n .. " on top, " .. label .. " below. Per second."
 end)
 
 Tab("timeline", "Timeline", false, nil) -- drawn in Paint
