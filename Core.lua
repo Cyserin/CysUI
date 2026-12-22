@@ -599,10 +599,21 @@ if CysChangelog then
         db = function() return CysUIDB end,
         entries = {
             { version = "0.58.64", date = "2026-12-22",
+              added = {
+                  "Roll Tracker: +1 switch on the roll window, for raids. Main spec winners go behind people who haven't won tonight. Right-click a row to correct someone's count.",
+                  "Roll Tracker: raid attendance. Every boss pull in a raid saves who was there. Open it with the people button in the window header or /crt att, and copy it as CSV.",
+              },
               improved = {
+                  "Roll Tracker: in raids the top roll now waits for your Award click. Click another row first to give it to them. Parties still announce by themselves.",
+                  "Roll Tracker: Re-roll takes the last award back and calls the item again.",
+                  "Roll Tracker: an item link in raid chat only starts a roll when the line also says roll (or MS / OS). Alt-click works as before.",
                   "XP / Reputation bar: at level 60 a click now opens the Character window, where Reputation is a tab. Opening the Reputation tab directly could cause blocked-action errors on the world map.",
               },
               fixed = {
+                  "Roll Tracker: a late /roll no longer starts the same item over after it was awarded. It's listed as too late.",
+                  "Roll Tracker: a /roll in a raid with no item called no longer opens the window or starts a timer.",
+                  "Roll Tracker: two players with the same first name no longer count as one.",
+                  "Roll Tracker: long soft res lists no longer make a chat line too long to send.",
                   "Game menu: pressing Esc in combat no longer gives a row of blocked-action errors about the Cys's UI button.",
                   "World map: closed a gap that could get quest pins blocked in combat (SetPassThroughButtons) after clicking the reputation bar.",
                   "Edit Mode: Blizzard's cast bar, durability figure and XP bars are now hidden in a way that doesn't interfere with the game's own layout, a likely cause of the Auras cannot be accessed warning.",
