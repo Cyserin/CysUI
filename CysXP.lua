@@ -206,7 +206,7 @@ local function RepTooltip(self)
         GameTooltip:AddLine("Nothing to show yet. Pick a faction in the Reputation window, or gain some.", 1, 1, 1, true)
     end
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("Click: Reputation window", 0.6, 0.6, 0.6)
+    GameTooltip:AddLine("Click: Character window (Reputation is a tab there)", 0.6, 0.6, 0.6)
     GameTooltip:Show()
 end
 
@@ -528,10 +528,51 @@ function XP.Enable()
     bar:SetScript("OnSizeChanged", SizeText)
     SizeText()
 
+    -- At 60 a click opens the Character window. Calling ToggleCharacter from here tainted the game's window manager
+    -- until a /reload, and the world map's quest pins then got blocked in combat (SetPassThroughButtons). So while
+    -- the mouse is on the bar, a secure button lies over it and clicks Blizzard's own Character micro button.
+    -- It is placed on UIParent, not anchored to the bar, so the bar itself never becomes protected.
+    local px
+    local function PlaceClick()
+        local micro = _G.CharacterMicroButton
+        if InCombatLockdown() or not micro or not AtCap() or CUI.layoutMode then return end
+        if not px then
+            px = CreateFrame("Button", "CysUIXPBarClick", UIParent, "SecureActionButtonTemplate, SecureHandlerStateTemplate")
+            px:RegisterForClicks("AnyUp")
+            px:SetAttribute("useOnKeyDown", false)
+            px:SetAttribute("*type1", "click")
+            px:SetAttribute("*clickbutton1", micro)
+            px:SetAttribute("_onstate-combat", [[ if newstate == "1" then self:Hide() end ]])
+            RegisterStateDriver(px, "combat", "[combat] 1; 0")
+            px:Hide()
+            px:SetScript("OnEnter", function()
+                bar.hovering = true
+                Refresh()
+                ShowTooltip(bar)
+            end)
+            px:SetScript("OnLeave", function(self)
+                bar.hovering = false
+                Refresh()
+                GameTooltip:Hide()
+                if not InCombatLockdown() then self:Hide() end
+            end)
+        end
+        local x, y, w, h = bar:GetLeft(), bar:GetBottom(), bar:GetWidth(), bar:GetHeight()
+        if not (x and y and w and h) then return end
+        local s = bar:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        px:ClearAllPoints()
+        px:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", x * s, y * s)
+        px:SetSize(w * s, h * s)
+        px:SetFrameStrata(bar:GetFrameStrata())
+        px:SetFrameLevel(bar:GetFrameLevel() + 20)
+        px:Show()
+    end
+
     bar:SetScript("OnEnter", function(self)
         self.hovering = true
         Refresh()
         ShowTooltip(self)
+        PlaceClick()
     end)
     bar:SetScript("OnLeave", function(self)
         self.hovering = false
@@ -541,8 +582,7 @@ function XP.Enable()
 
     bar:SetScript("OnClick", function()
         if not AtCap() then return end
-        if InCombatLockdown() then CUI:Print("Out of combat, please.") return end
-        if ToggleCharacter then ToggleCharacter("ReputationFrame") end
+        CUI:Print("The Character window opens from here after combat (or use its key).") -- see PlaceClick
     end)
 
     CUI:RegisterMovable(bar, "cys_xp_bar", "XP / Reputation Bar", {
@@ -666,5 +706,5 @@ CUI:RegisterPage("XP Bar", function(page)
     note:SetWidth(width)
     note:SetJustifyV("TOP")
     note:SetSpacing(3)
-    note:SetText("Watch a reputation in the Reputation window (click the bar at level 60 to open it): select the faction and tick the box that shows it as a bar. With none picked, the last one you gained shows. Width and height are set in layout mode. The Blizzard bars switch is the same one as on the Action Bars page.")
+    note:SetText("Watch a reputation in the Reputation window (a tab of the Character window; click the bar at level 60 to open that): select the faction and tick the box that shows it as a bar. With none picked, the last one you gained shows. Width and height are set in layout mode. The Blizzard bars switch is the same one as on the Action Bars page.")
 end)

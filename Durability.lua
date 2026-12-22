@@ -26,16 +26,16 @@ local SLOT_NAMES = {
 local SLOTS = { 1, 3, 5, 6, 7, 8, 9, 10, 16, 17, 18 }
 
 local started = false
-local hidden = CreateFrame("Frame")
-hidden:Hide()
 
 local function HideBlizzard()
     local f = _G.DurabilityFrame
     if not f or f.cysHidden then return end
     if not DB().hideBlizzard then return end
     f.cysHidden = true
-    f:SetParent(hidden)
-    f:Hide()
+    -- An Edit Mode piece in the game's right-side managed frames, next to the quest tracker: a plain Hide / SetParent
+    -- ran its OnHide as CysUI, which tainted that layout and the tracker with it ("Auras cannot be accessed").
+    if f.UnregisterAllEvents then pcall(f.UnregisterAllEvents, f) end
+    CysUICompat.HideEditModeFrame(f)
 end
 
 -- the worst piece at or under the warning level: { slot, name, pct, all = { "Chest 18%", ... } }, or nil

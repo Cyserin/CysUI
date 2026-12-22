@@ -94,8 +94,21 @@ local Secret = Compat.Secret
 --------------------------------------------------------------------------------
 function Compat.HideEditModeFrame(frame)
     if not frame then return false end
-    if InCombatLockdown() then return true end -- try again out of combat; never fall back to the tainting way
-    if frame.SetAlpha then frame:SetAlpha(0) end
+    if frame.SetAlpha then frame:SetAlpha(0) end -- allowed in combat too
+    if InCombatLockdown() then -- the rest waits for the end of combat; never fall back to the tainting way
+        Compat.hideLater = Compat.hideLater or {}
+        Compat.hideLater[frame] = true
+        if not Compat.hideWatch then
+            Compat.hideWatch = CreateFrame("Frame")
+            Compat.hideWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
+            Compat.hideWatch:SetScript("OnEvent", function()
+                local list = Compat.hideLater
+                Compat.hideLater = nil
+                for f in pairs(list or {}) do Compat.HideEditModeFrame(f) end
+            end)
+        end
+        return true
+    end
     if frame.EnableMouse then pcall(frame.EnableMouse, frame, false) end
     if RegisterStateDriver and not frame.cysVisDriver then
         if pcall(RegisterStateDriver, frame, "visibility", "hide") then frame.cysVisDriver = true end

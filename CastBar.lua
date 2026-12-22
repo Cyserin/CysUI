@@ -26,8 +26,6 @@ CB.bars = {}
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 local function DB() return CysUIDB.castbar end
 
-local hidden = CreateFrame("Frame")
-hidden:Hide()
 
 local COLOR_CAST = { T.accent[1], T.accent[2], T.accent[3] }
 local COLOR_CHANNEL = { 0.3, 0.6, 1 }
@@ -43,15 +41,26 @@ local function CastColor(f, channel)
     return channel and COLOR_CHANNEL or COLOR_CAST
 end
 
+-- Blizzard's cast bars. The player's is an Edit Mode piece that also belongs to the game's managed frames: a plain
+-- Hide / SetParent ran its OnHide as CysUI and tainted that layout, so it goes the same secure way as the unit
+-- frames (see Compat). Its alpha is held at 0, because the game fades the bar in again when it shows it.
+local blizzFaded = {}
 local function HideBlizzard(...)
     for _, name in ipairs({ ... }) do
         local fr = _G[name]
         if fr then
-            pcall(function()
-                if fr.UnregisterAllEvents then fr:UnregisterAllEvents() end
-                fr:SetParent(hidden)
-                fr:Hide()
-            end)
+            if fr.UnregisterAllEvents then pcall(fr.UnregisterAllEvents, fr) end
+            CysUICompat.HideEditModeFrame(fr)
+            if not blizzFaded[fr] then
+                blizzFaded[fr] = true
+                local fixing = false
+                hooksecurefunc(fr, "SetAlpha", function(self)
+                    if fixing then return end
+                    fixing = true
+                    self:SetAlpha(0)
+                    fixing = false
+                end)
+            end
         end
     end
 end

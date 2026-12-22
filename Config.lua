@@ -1985,6 +1985,24 @@ do
                 sec:SetScript("OnEnter", function() local f = btn:GetScript("OnEnter"); if f then f(btn) end end)
                 sec:SetScript("OnLeave", function() local f = btn:GetScript("OnLeave"); if f then f(btn) end end)
             end
+            -- The secure button is placed on UIParent by numbers, never anchored to ours: anchoring it made our
+            -- own button protected in combat (Show, Hide and SetWidth blocked when Esc was pressed in a fight).
+            local secX, secY, secW, secH
+            local function PlaceSecure()
+                if not sec or InCombatLockdown() then return end
+                local x, y, w, h = btn:GetLeft(), btn:GetBottom(), btn:GetWidth(), btn:GetHeight()
+                if not btn:IsShown() or not (x and y and w and h) then
+                    sec:Hide()
+                    return
+                end
+                if sec:IsShown() and x == secX and y == secY and w == secW and h == secH then return end
+                secX, secY, secW, secH = x, y, w, h
+                sec:ClearAllPoints()
+                sec:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", x, y)
+                sec:SetSize(w, h)
+                sec:SetFrameLevel(btn:GetFrameLevel() + 2)
+                sec:Show()
+            end
             local function Place()
                 local w, h
                 for b in gm.buttonPool:EnumerateActive() do
@@ -1997,12 +2015,19 @@ do
                 btn:SetPoint("TOP", gm, "BOTTOM", 0, -6)
                 btn:SetLabel(MenuLabel())
                 btn:Show()
-                if sec and not InCombatLockdown() then
-                    sec:ClearAllPoints()
-                    sec:SetAllPoints(btn)
-                    sec:SetFrameLevel(btn:GetFrameLevel() + 2)
-                    sec:Show()
-                end
+                PlaceSecure()
+            end
+            if sec then
+                -- the menu can settle a frame later: follow it (only runs while the menu is open)
+                btn:HookScript("OnUpdate", PlaceSecure)
+                -- a fight starting with the menu open: step away while that is still allowed, or an invisible
+                -- button would stay on the screen until the fight ends
+                local ev = CreateFrame("Frame")
+                ev:RegisterEvent("PLAYER_REGEN_DISABLED")
+                ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+                ev:SetScript("OnEvent", function(_, event)
+                    if event == "PLAYER_REGEN_ENABLED" then PlaceSecure() elseif not InCombatLockdown() then sec:Hide() end
+                end)
             end
             gm:HookScript("OnShow", function() pcall(Place) end)
             gm:HookScript("OnHide", function()

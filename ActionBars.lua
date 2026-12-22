@@ -507,7 +507,18 @@ local STATUS_BARS = { "MainMenuExpBar", "ReputationWatchBar", "MainMenuBarMaxLev
                       "StatusTrackingBarManager" }
 
 function AB:HideStatusBars()
-    for _, name in ipairs(STATUS_BARS) do Kill(_G[name]) end
+    for _, name in ipairs(STATUS_BARS) do
+        if name == "StatusTrackingBarManager" then
+            -- holds two Edit Mode pieces: hidden by the game's own state driver, never by our code (see Compat)
+            local m = _G[name]
+            if m then
+                if m.UnregisterAllEvents then pcall(m.UnregisterAllEvents, m) end
+                CysUICompat.HideEditModeFrame(m)
+            end
+        else
+            Kill(_G[name])
+        end
+    end
 end
 local BAG_BUTTONS = { "MainMenuBarBackpackButton", "CharacterBag0Slot", "CharacterBag1Slot", "CharacterBag2Slot",
                       "CharacterBag3Slot", "KeyRingButton", "CharacterReagentBag0Slot", "BagBarExpandToggle" }

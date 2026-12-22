@@ -595,9 +595,18 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.63",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.64",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.64", date = "2026-12-22",
+              improved = {
+                  "XP / Reputation bar: at level 60 a click now opens the Character window, where Reputation is a tab. Opening the Reputation tab directly could cause blocked-action errors on the world map.",
+              },
+              fixed = {
+                  "Game menu: pressing Esc in combat no longer gives a row of blocked-action errors about the Cys's UI button.",
+                  "World map: closed a gap that could get quest pins blocked in combat (SetPassThroughButtons) after clicking the reputation bar.",
+                  "Edit Mode: Blizzard's cast bar, durability figure and XP bars are now hidden in a way that doesn't interfere with the game's own layout, a likely cause of the Auras cannot be accessed warning.",
+              } },
             { version = "0.58.63", date = "2026-12-17",
               added = {
                   "Fight Report - Timeline: a tank view. Pick Tank in the new Show dropdown: the tank's damage taken on top with a strip for who had aggro, and everyone's threat as a line per player below it.",
