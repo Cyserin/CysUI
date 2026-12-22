@@ -602,8 +602,14 @@ if CysChangelog then
               added = {
                   "Roll Tracker: +1 switch on the roll window, for raids. Main spec winners go behind people who haven't won tonight. Right-click a row to correct someone's count.",
                   "Roll Tracker: raid attendance. Every boss pull in a raid saves who was there. Open it with the people button in the window header or /crt att, and copy it as CSV.",
+                  "Friends window: a Raids tab with the raids and dungeons this character is saved to, bosses down and when each one resets. Point at one for its boss list, Shift-click to link it in chat.",
+                  "Consumable Bar: on top of the bags, a small arrow at its left end folds the bar away and brings it back. It remembers how you left it.",
+                  "Talent Planner: knows the Talented legacy perk. Levels in the plan start one level earlier per rank (5/5 = first point at level 5). A Talented perk dropdown lets you plan for a character with a different rank.",
               },
               improved = {
+                  "Quest Tracker: with This zone only on, the XP line at the bottom counts just this zone's quests and says Zone instead of Tracked.",
+                  "Talent Planner: a plan stops at 51 points, the most you can have at 60.",
+                  "The gear picker is gone (the box at the mouse when you used a sharpening stone, armor kit or enchant), with its switch on the Automation page. Click the item in your character window as usual.",
                   "Roll Tracker: in raids the top roll now waits for your Award click. Click another row first to give it to them. Parties still announce by themselves.",
                   "Roll Tracker: Re-roll takes the last award back and calls the item again.",
                   "Roll Tracker: an item link in raid chat only starts a roll when the line also says roll (or MS / OS). Alt-click works as before.",

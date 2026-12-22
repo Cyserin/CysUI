@@ -3,7 +3,8 @@
 --
 -- A planner mode inside the talents window (Planner button next to Primary / Secondary) where you plan your whole leveling path: click a talent to add its
 -- next point, right-click to take one off. The Level plan underneath lists every pick with the level it
--- comes at (the first talent point arrives at level 10, then one per level). With "Learn these talents as
+-- comes at (the first talent point arrives at level 10, one level earlier per rank of the Talented legacy
+-- perk, then one per level, 51 in all). With "Learn these talents as
 -- I level" on, each new point is learned for you as you level, after a Learn / Not now question that names the
 -- spec (out of combat; in a fight it waits).
 --
@@ -32,7 +33,27 @@ CysUIDB.talentPlans = CysUIDB.talentPlans or {}
 CysUIDB.talentPlans[CLASS] = CysUIDB.talentPlans[CLASS] or {}
 local saved = CysUIDB.talentPlans[CLASS] -- [name] = { node IDs }
 
-local FIRST_LEVEL = 10 -- the first talent point
+-- The first talent point: level 10, one level earlier per rank of the Talented legacy perk (5/5 = level 5).
+-- plan.talented = a rank picked by hand (planning for a character without the perk), nil = read it from the game.
+local LC = Constants and Constants.LevelConstsExposed
+local BASE_LEVEL = LC and tonumber(LC.MIN_TALENT_LEVEL) or 10
+local MAX_POINTS = 51
+local TALENTED_MAX = 5
+local function TalentedRank()
+    local ok, rank = pcall(function()
+        local c = Constants.LegacyConsts
+        local cfg = C_Traits.GetConfigIDByTreeID(c.LEGACY_TREE_ADVENTURE_ID)
+        local info = cfg and C_Traits.GetNodeInfo(cfg, c.LEGACY_TREE_ADVENTURE_TALENTED_NODE_ID)
+        return info and CysUICompat.Plain(info.activeRank)
+    end)
+    rank = ok and tonumber(rank) or 0
+    return math.max(0, math.min(TALENTED_MAX, rank))
+end
+local function LevelForRank(rank) return math.max(1, BASE_LEVEL - rank) end
+local firstLevel = BASE_LEVEL -- kept up to date by ReadFirstLevel (every Paint)
+local function ReadFirstLevel()
+    firstLevel = LevelForRank(tonumber(plan.talented) or TalentedRank())
+end
 local WIN_W = 300 -- width used by the Save / Load / Export box
 
 local TP = {}
@@ -171,7 +192,7 @@ local function Simulate(points)
     local valid = 0
     for i, id in ipairs(points) do
         local n = Tree and Tree.nodes[id]
-        local ok = n ~= nil
+        local ok = n ~= nil and valid < MAX_POINTS
         if ok and (count[id] or 0) >= n.max then ok = false end
         if ok and (spent[n.group] or 0) < 5 * n.row then ok = false end
         if ok then
@@ -184,7 +205,7 @@ local function Simulate(points)
             count[id] = (count[id] or 0) + 1
             spent[n.group] = (spent[n.group] or 0) + 1
             valid = valid + 1
-            level[i] = FIRST_LEVEL + valid - 1
+            level[i] = firstLevel + valid - 1
         else
             bad[i] = true
         end
@@ -197,8 +218,9 @@ local function CanAdd(n)
     local test = {}
     for i, id in ipairs(plan.points) do test[i] = id end
     test[#test + 1] = n.id
-    local count, spent, bad = Simulate(test)
+    local count, spent, bad, _, valid = Simulate(test)
     if not bad[#test] then return nil end
+    if valid >= MAX_POINTS then return "All " .. MAX_POINTS .. " points are planned." end
     if (count[n.id] or 0) >= n.max then return "Already planned to its last rank." end
     if (spent[n.group] or 0) < 5 * n.row then
         return ("Needs %d points in %s first (planned: %d)."):format(5 * n.row, n.group.name, spent[n.group] or 0)
@@ -775,6 +797,7 @@ function Paint()
         win.summary:SetText("Talent data is not ready yet.")
         return
     end
+    ReadFirstLevel()
     local count, spent, bad, _, valid = Simulate(plan.points)
 
     -- the next point the plan learns (it glows on the tree)
@@ -851,7 +874,7 @@ function Paint()
     end
 
     -- progress: points of the plan learned so far
-    local needs = valid > 0 and (FIRST_LEVEL + valid - 1) or nil
+    local needs = valid > 0 and (firstLevel + valid - 1) or nil
     win.summary:SetText(("|cffffffff%d|r / %d points learned"):format(inPlan, valid))
     win.goal:SetText(needs and ("done at level " .. needs) or "")
     local frac = valid > 0 and math.min(1, inPlan / valid) or 0
@@ -882,6 +905,7 @@ function Paint()
     else win.listInfo:SetText("") end
     win.empty:SetShown(#items == 0)
     win.auto:Refresh()
+    win.talented:Refresh()
 end
 
 local box
@@ -1300,15 +1324,29 @@ local function BuildWindow()
 
     win.auto = AutoCheck(c)
     win.auto:SetPoint("TOPLEFT", 12, -95)
+    -- the Talented legacy perk moves every level in the list; Auto reads it from this character
+    local function RankLabel(rank) return ("%d/%d, first point at %d"):format(rank, TALENTED_MAX, LevelForRank(rank)) end
+    win.talented = W.Dropdown(c, 186, function()
+        local opts = { { "auto", "Auto: " .. RankLabel(TalentedRank()) } }
+        for rank = 0, TALENTED_MAX do opts[#opts + 1] = { rank, RankLabel(rank) } end
+        return opts
+    end, function() return plan.talented or "auto" end, function(v)
+        plan.talented = v ~= "auto" and v or nil
+        Paint()
+    end)
+    win.talented:SetPoint("TOPRIGHT", -12, -118)
+    local tl = W.Text(c, 12, T.text)
+    tl:SetPoint("LEFT", c, "TOPLEFT", 12, -129)
+    tl:SetText("Talented perk")
     local hl2 = c:CreateTexture(nil, "BORDER")
     hl2:SetColorTexture(1, 1, 1, 0.08)
-    hl2:SetPoint("TOPLEFT", 1, -121)
-    hl2:SetPoint("TOPRIGHT", -1, -121)
+    hl2:SetPoint("TOPLEFT", 1, -147)
+    hl2:SetPoint("TOPRIGHT", -1, -147)
     hl2:SetHeight(1)
 
     -- the list: no box of its own, rows straight on the card
     win.list = CreateFrame("Frame", nil, c)
-    win.list:SetPoint("TOPLEFT", 0, -122)
+    win.list:SetPoint("TOPLEFT", 0, -148)
     win.list:SetPoint("BOTTOMRIGHT", 0, 41)
     win.listInfo = W.Text(win.list, 10, T.dim, "CENTER")
     win.listInfo:SetPoint("BOTTOM", 0, 3)
@@ -1527,7 +1565,7 @@ CUI:RegisterPage("Talent Planner", function(page)
         function() return plan.open end, function(v) plan.open = v; Sync() end)
     show:SetPoint("TOPLEFT", 4, -62)
     W.Notes(page, 4, -98, width, "", {
-        "Open your talents (N) and click Planner (next to Primary / Secondary): the talents area turns into the planner, and clicking Planner again brings the normal talents back. Click a talent to plan its next point, right-click to take one off. Learned talents look normal, planned ones are faded with a gold edge, the next one to learn glows, and green means it can take a point now. The Level plan on the right shows your progress, folds the picks you have learned into one line, and shows the next pick as a gold card with the level it comes at (the first point at level 10, then one per level). The > button folds the plan into a thin strip so the trees get the room.",
+        "Open your talents (N) and click Planner (next to Primary / Secondary): the talents area turns into the planner, and clicking Planner again brings the normal talents back. Click a talent to plan its next point, right-click to take one off. Learned talents look normal, planned ones are faded with a gold edge, the next one to learn glows, and green means it can take a point now. The Level plan on the right shows your progress, folds the picks you have learned into one line, and shows the next pick as a gold card with the level it comes at (the first point at level 10, then one per level). The Talented legacy perk brings that forward by one level per rank: Auto reads your rank, or pick one in the Talented perk dropdown to plan for another character. The > button folds the plan into a thin strip so the trees get the room.",
         "With Learn these talents as I level on, a window asks before anything is learned when you level up (it names your Primary or Secondary talents, so a plan made for your other spec is never spent by mistake). Not now waits until your next level. In a fight it waits until the fight ends. Learn now uses any points you have left.",
         "From my talents starts a plan from what you have learned now. The Profiles menu has Save and Load (plans by name for every character of your class; Load shows the points per tree) and Export and Import (share a plan as text).",
         "A pick that breaks the rules (5 points per tier in that tree, or a talent its arrow comes from not filled yet) shows in red and is skipped until you fix the plan.",

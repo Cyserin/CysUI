@@ -115,7 +115,9 @@ head.zone = SmallButton("Zone", "This zone only: show just the quests for the zo
 head.zone:SetWidth(34)
 head.zone:SetPoint("RIGHT", head.fold, "LEFT", -2, 0)
 
--- footer: XP from every tracked quest, and whether doing them all levels you
+-- footer: XP from every tracked quest, and whether doing them all levels you.
+-- With "This zone only" on it counts just the quests listed for this zone (zoneIDs, filled by Collect).
+local zoneIDs = {}
 local xpLine = W.Text(content, 10, T.dim)
 xpLine:SetJustifyH("LEFT")
 xpLine:SetWordWrap(false)
@@ -123,11 +125,13 @@ xpLine:Hide()
 local function UpdateXPLine()
     local XPB = CUI.XPBar
     local total, n
-    if db.xpLine and XPB and XPB.TrackedQuestXP then total, n = XPB.TrackedQuestXP() end
+    if db.xpLine and XPB and XPB.QuestListXP then
+        if db.zoneOnly then total, n = XPB.QuestListXP(zoneIDs) else total, n = XPB.TrackedQuestXP() end
+    end
     if not total or not n or n == 0 or total <= 0 then xpLine:SetText(""); return false end
     Font(xpLine, 10)
     local gold = "|cFFFFD100"
-    local text = "Tracked: " .. gold .. XPB.Num(total) .. " XP|r"
+    local text = (db.zoneOnly and "Zone: " or "Tracked: ") .. gold .. XPB.Num(total) .. " XP|r"
     local lt, ups = XPB.LevelText(total)
     if lt then text = text .. "  " .. (ups and "|cFF4FD66B" or "|cFF9A9A9A") .. lt .. "|r" end
     xpLine:SetText(text)
@@ -630,6 +634,7 @@ local function Collect()
     local here = HereNames()
     local byZone = {}
     local shown, elsewhere, total = 0, 0, 0
+    wipe(zoneIDs)
     -- a tracked quest the log scan did not list (its log header is collapsed): add it with its remembered zone
     local listed = {}
     for _, q in ipairs(quests) do listed[q.id] = true end
@@ -659,6 +664,7 @@ local function Collect()
             local g = byZone[q.zone]
             if not g then g = { zone = q.zone, here = inHere, quests = {} }; byZone[q.zone] = g end
             g.quests[#g.quests + 1] = q
+            zoneIDs[#zoneIDs + 1] = q.id
             shown = shown + 1
         end
     end
@@ -1158,7 +1164,7 @@ CUI:RegisterPage("Quest Tracker", function(page)
     Check("Play a softer sound when an objective is done", "soundObj")
     Check("Hide grey quests (too low to give much XP)", "hideGrey")
     Check("Tell my party when an objective or quest is done", "announce")
-    Check("Show the XP of all tracked quests at the bottom (and if it levels you)", "xpLine")
+    Check("Show quest XP at the bottom: all tracked quests, or this zone's with This zone only on", "xpLine")
     Check("Quest item buttons beside their quest", "items")
     Check("Dark background with the border color", "bg")
     Check("Hide in raids", "hideRaid")

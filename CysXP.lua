@@ -306,24 +306,33 @@ local function QuestLogXP()
     return total
 end
 
+-- XP from a list of quest IDs, finished or not. Returns total XP and the number of quests.
+function XP.QuestListXP(ids)
+    if not GetQuestLogRewardXP then return nil end
+    local total = 0
+    for _, id in ipairs(ids) do
+        local ok, xp = pcall(GetQuestLogRewardXP, id)
+        if ok and type(xp) == "number" then total = total + xp end
+    end
+    return total, #ids
+end
+
 -- XP from every quest you are tracking (the game's watch list), finished or not.
 -- Returns total XP and the number of tracked quests (nil when the game has no watch list API).
 function XP.TrackedQuestXP()
     if not (C_QuestLog and C_QuestLog.GetNumQuestWatches and C_QuestLog.GetQuestIDForQuestWatchIndex and GetQuestLogRewardXP) then
         return nil
     end
-    local total, n, seen = 0, 0, {}
+    local ids, seen = {}, {}
     local okN, count = pcall(C_QuestLog.GetNumQuestWatches)
     for i = 1, (okN and type(count) == "number" and count or 0) do
         local ok, id = pcall(C_QuestLog.GetQuestIDForQuestWatchIndex, i)
         if ok and id and not seen[id] then
             seen[id] = true
-            n = n + 1
-            local okX, xp = pcall(GetQuestLogRewardXP, id)
-            if okX and type(xp) == "number" then total = total + xp end
+            ids[#ids + 1] = id
         end
     end
-    return total, n
+    return XP.QuestListXP(ids)
 end
 
 local function Num(v)

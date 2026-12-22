@@ -195,6 +195,75 @@ local function CollectGuild()
     return list, online
 end
 
+-- raids, dungeons and world bosses this character is saved to
+local function CollectLocks()
+    local Plain = CysUICompat.Plain
+    local list = {}
+    local okN, count = pcall(function() return GetNumSavedInstances and Plain(GetNumSavedInstances()) end)
+    for i = 1, (okN and tonumber(count) or 0) do
+        local name, id, reset, _, locked, extended, _, isRaid, size, diff, total, killed = GetSavedInstanceInfo(i)
+        name, reset = Plain(name), tonumber((Plain(reset)))
+        -- a lock that has run out stays in the game's list for a while: leave those out
+        if name and (CysUICompat.Flag(locked) or CysUICompat.Flag(extended)) then
+            local raid = CysUICompat.Flag(isRaid)
+            list[#list + 1] = { kind = "lock", key = "lock" .. i, index = i, name = name, id = Plain(id), reset = reset,
+                raid = raid, group = raid and "raids" or "dungeons", size = tonumber((Plain(size))), diff = Plain(diff),
+                total = tonumber((Plain(total))) or 0, killed = tonumber((Plain(killed))) or 0 }
+        end
+    end
+    local okW, bosses = pcall(function() return GetNumSavedWorldBosses and Plain(GetNumSavedWorldBosses()) end)
+    for i = 1, (okW and tonumber(bosses) or 0) do
+        local name, _, reset = GetSavedWorldBossInfo(i)
+        name = Plain(name)
+        if name then
+            list[#list + 1] = { kind = "lock", key = "boss" .. i, name = name, reset = tonumber((Plain(reset))), group = "world",
+                total = 0, killed = 0 }
+        end
+    end
+    return list
+end
+local function RequestLocks() if RequestRaidInfo then pcall(RequestRaidInfo) end end
+
+-- "3d 4h", and the day and time it falls on
+local function ResetIn(s)
+    if not s or s <= 0 then return "soon" end
+    if s >= 86400 then return format("%dd %dh", floor(s / 86400), floor(s % 86400 / 3600)) end
+    if s >= 3600 then return format("%dh %dm", floor(s / 3600), floor(s % 3600 / 60)) end
+    return format("%dm", max(1, floor(s / 60)))
+end
+local function ResetAt(s)
+    if not s or s <= 0 then return nil end
+    local military = GetCVarBool and GetCVarBool("timeMgrUseMilitaryTime")
+    return (date(military and "%a %H:%M" or "%a %I:%M %p", time() + s):gsub(" 0", " "))
+end
+local LOCK_ICONS = { raids = "Interface\\Icons\\INV_Misc_Head_Dragon_01", dungeons = "Interface\\Icons\\INV_Misc_Key_03",
+    world = "Interface\\Icons\\INV_Misc_Head_Dragon_Green" }
+
+local function LockTooltip(owner, e)
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:SetText(e.name, 1, 0.82, 0)
+    if e.diff and e.diff ~= "" then GameTooltip:AddLine(e.diff, 0.7, 0.7, 0.7)
+    elseif e.size and e.size > 0 then GameTooltip:AddLine(e.size .. " players", 0.7, 0.7, 0.7) end
+    if e.index and GetSavedInstanceEncounterInfo then
+        for i = 1, e.total do
+            local ok, boss, _, dead = pcall(GetSavedInstanceEncounterInfo, e.index, i)
+            boss = ok and CysUICompat.Plain(boss)
+            if boss then
+                if CysUICompat.Flag(dead) then GameTooltip:AddDoubleLine(boss, "Defeated", 0.55, 0.55, 0.55, 0.95, 0.35, 0.30)
+                else GameTooltip:AddDoubleLine(boss, "Available", 1, 1, 1, 0.30, 0.85, 0.40) end
+            end
+        end
+    end
+    GameTooltip:AddLine(" ")
+    local at = ResetAt(e.reset)
+    GameTooltip:AddDoubleLine("Resets in " .. ResetIn(e.reset), at or "", 1, 0.82, 0, 1, 1, 1)
+    if e.id then
+        GameTooltip:AddLine("Raid ID " .. tostring(e.id), 0.7, 0.7, 0.7)
+        GameTooltip:AddLine("Shift-click to link it in chat.", 0.7, 0.7, 0.7)
+    end
+    GameTooltip:Show()
+end
+
 local function SortName(a, b)
     return (a.name or ""):lower() < (b.name or ""):lower()
 end
@@ -280,7 +349,7 @@ end
 -- Window
 --------------------------------------------------------------------------------
 local f, list, rows, track, thumb, searchBox, searchHint
-local tabFriends, tabGuild, tabIgnore, footM, emptyText
+local tabFriends, tabGuild, tabRaids, tabIgnore, footM, emptyText
 local tabBar, tiles, me, statusDD, bcBox, bcHint, densityDD, addBtn, fline
 local Layout -- set further down
 local menu, catcher, popup
@@ -337,7 +406,12 @@ end
 local function SetIcon(r, kind, a, b, online, status)
     local ok = false
     if kind == "class" then ok = ClassIcon(r.icon, a, b)
-    elseif kind == "game" then ok = GameIcon(r.icon, a) end
+    elseif kind == "game" then ok = GameIcon(r.icon, a)
+    elseif kind == "file" then
+        r.icon:SetTexture(a)
+        r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        ok = true
+    end
     if not ok then
         -- nothing to show (offline, class unknown): a small quiet dot instead of an empty ring
         r.icon:SetTexture(CIRCLE)
@@ -448,7 +522,7 @@ end
 -- hover buttons on the row you point at: Whisper / Invite / ... (more), or Unignore on the Ignore tab
 local function ShowActs(r)
     local e = r.entry
-    if not e or e.kind == "header" or e.kind == "motd" then HideActs(r) return end
+    if not e or e.kind == "header" or e.kind == "motd" or e.kind == "lock" then HideActs(r) return end
     local a = r.acts
     local want = {}
     if e.kind == "ignore" then
@@ -520,6 +594,17 @@ local function ShowEntry(r, e)
         r.name:SetTextColor(T.text[1], T.text[2], T.text[3])
         r.name:SetText(e.name)
         sub, short = DIM .. "Ignored", DIM .. "Ignored"
+    elseif e.kind == "lock" then
+        -- a saved raid: bosses down (green dot = cleared, gold = part way) and when it resets
+        local st
+        if e.total > 0 then st = (e.killed >= e.total and STATUS_ON) or (e.killed > 0 and STATUS_AWAY) or nil end
+        SetIcon(r, "file", LOCK_ICONS[e.group], nil, true, st)
+        r.name:SetTextColor(T.text[1], T.text[2], T.text[3])
+        r.name:SetText(e.name)
+        local left, at = ResetIn(e.reset), ResetAt(e.reset)
+        local bosses = e.total > 0 and (LIGHT .. e.killed .. " / " .. e.total .. " bosses|r  |cFF555555\194\183|r  ") or ""
+        sub = bosses .. DIM .. "Resets in " .. left .. (at and (", " .. at) or "") .. "|r"
+        short = (e.total > 0 and (LIGHT .. e.killed .. "/" .. e.total .. "|r  ") or "") .. DIM .. left .. "|r"
     elseif e.kind == "motd" then
         r.icon:Hide(); r.iconBg:Hide(); r.status:Hide(); r.statusRing:Hide(); r.edge:Hide(); r.sel:Hide()
         r.name:SetTextColor(T.accent[1], T.accent[2], T.accent[3])
@@ -625,6 +710,8 @@ local function Update()
         if total == 0 then
             if mode == "ignore" then
                 emptyText:SetText("Nobody is ignored.")
+            elseif mode == "raids" then
+                emptyText:SetText(query ~= "" and "No matches." or "You are not saved to any raid or dungeon.")
             elseif mode == "guild" then
                 emptyText:SetText((IsInGuild and IsInGuild()) and "No members to show yet - the roster is loading." or "You are not in a guild.")
             else
@@ -702,6 +789,7 @@ local function UpdateHeader(all)
     tiles[3].value:SetText(gOn and (gOn .. "  |cFF8C8475on|r") or "|cFF8C8475No guild|r")
     tabFriends:SetCount(on)
     tabGuild:SetCount(gOn)
+    tabRaids:SetCount(#CollectLocks())
     UpdateSelf()
 end
 
@@ -800,6 +888,15 @@ local function Rebuild()
             AddGroup("gon", "Online", on, true)
             AddGroup("goff", "Offline", off, true)
         end
+        UpdateHeader()
+    elseif mode == "raids" then
+        local by = { raids = {}, dungeons = {}, world = {} }
+        for _, e in ipairs(CollectLocks()) do
+            if Matches(e, q) then local t = by[e.group]; t[#t + 1] = e end
+        end
+        AddGroup("lraid", "Raids", by.raids)
+        AddGroup("lworld", "World bosses", by.world)
+        AddGroup("ldung", "Dungeons", by.dungeons)
         UpdateHeader()
     else
         local items = {}
@@ -958,10 +1055,11 @@ local function FooterLayout()
     footM:SetShown(guild)
     if fline then fline:SetShown(guild) end
     if addBtn then
-        -- the gold button: add a friend / ignore a player; none on the Guild tab
-        addBtn:SetShown(not guild)
+        -- the gold button: add a friend / ignore a player; none on the Guild and Raids tabs
+        local noAdd = guild or mode == "raids"
+        addBtn:SetShown(not noAdd)
         densityDD:ClearAllPoints()
-        if guild then densityDD:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -SEARCH_Y)
+        if noAdd then densityDD:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -SEARCH_Y)
         else densityDD:SetPoint("TOPRIGHT", addBtn, "TOPLEFT", -6, 0) end
     end
     if list then
@@ -993,7 +1091,9 @@ local function SetMode(m)
     mode = m
     tabFriends:SetPrimary(m == "friends")
     tabGuild:SetPrimary(m == "guild")
+    tabRaids:SetPrimary(m == "raids")
     tabIgnore:SetPrimary(m == "ignore")
+    if m == "raids" then RequestLocks() end
     if m == "guild" then
         if savedShowOffline == nil and GetGuildRosterShowOffline then savedShowOffline = GetGuildRosterShowOffline() end
         if SetGuildRosterShowOffline then SetGuildRosterShowOffline(true) end -- we sort online / offline ourselves
@@ -1089,7 +1189,9 @@ local function MakeRow(i)
     r:SetScript("OnEnter", function(s)
         s.hl:Show()
         local e = s.entry
-        if e and e.kind == "motd" and GameTooltip then
+        if e and e.kind == "lock" and GameTooltip then
+            LockTooltip(s, e)
+        elseif e and e.kind == "motd" and GameTooltip then
             GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
             GameTooltip:SetText(e.guild or "Guild", 1, 0.82, 0)
             GameTooltip:AddLine(e.text or "", 1, 1, 1, true)
@@ -1122,6 +1224,14 @@ local function MakeRow(i)
             return
         end
         if e.kind == "motd" then return end
+        if e.kind == "lock" then
+            if e.index and IsModifiedClick("CHATLINK") and GetSavedInstanceChatLink then
+                local link = GetSavedInstanceChatLink(e.index)
+                local insert = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
+                if link and insert then insert(link) end
+            end
+            return
+        end
         Select(e)
         if button == "RightButton" then
             OpenMenu(s, e)
@@ -1149,7 +1259,7 @@ function Layout()
         end
     end
     local shown = {}
-    for _, b in ipairs({ tabFriends, tabGuild, tabIgnore }) do if b.usable then shown[#shown + 1] = b end end
+    for _, b in ipairs({ tabFriends, tabGuild, tabRaids, tabIgnore }) do if b.usable then shown[#shown + 1] = b end end
     local bw = (w - 6 - (#shown - 1) * 2) / max(1, #shown)
     for i, b in ipairs(shown) do
         b:ClearAllPoints()
@@ -1326,6 +1436,8 @@ local function BuildControls()
     tabFriends:SetScript("OnClick", function() SetMode("friends") end)
     tabGuild = Tab("Guild")
     tabGuild:SetScript("OnClick", function() SetMode("guild") end)
+    tabRaids = Tab("Raids")
+    tabRaids:SetScript("OnClick", function() SetMode("raids") end)
     tabIgnore = Tab("Ignore")
     tabIgnore:SetScript("OnClick", function() SetMode("ignore") end)
 
@@ -1501,7 +1613,7 @@ local function Build()
     -- events: refresh when the lists change (batched)
     for _, ev in ipairs({ "FRIENDLIST_UPDATE", "BN_FRIEND_LIST_SIZE_CHANGED", "BN_FRIEND_INFO_CHANGED",
         "BN_FRIEND_ACCOUNT_ONLINE", "BN_FRIEND_ACCOUNT_OFFLINE", "IGNORELIST_UPDATE", "GUILD_ROSTER_UPDATE", "GUILD_MOTD", "PLAYER_GUILD_UPDATE",
-        "BN_INFO_CHANGED", "PLAYER_LEVEL_UP", "GROUP_ROSTER_UPDATE" }) do
+        "BN_INFO_CHANGED", "PLAYER_LEVEL_UP", "GROUP_ROSTER_UPDATE", "UPDATE_INSTANCE_INFO" }) do
         pcall(f.RegisterEvent, f, ev)
     end
     f:SetScript("OnEvent", function() dirty = true end)
@@ -1517,6 +1629,7 @@ local function Build()
             RequestRoster()
         end
         if C_FriendList and C_FriendList.ShowFriends then C_FriendList.ShowFriends() elseif ShowFriends then ShowFriends() end
+        RequestLocks() -- answers with UPDATE_INSTANCE_INFO
         Rebuild()
     end)
     f:SetScript("OnHide", function()
@@ -1688,7 +1801,7 @@ CUI:RegisterModule({
     key = "friends",
     name = "Friends",
     addon = "CysUI",
-    desc = "A light friends window: game and Battle.net friends, ignore list. Opens with /cfriends or the Social key.",
+    desc = "A light friends window: game and Battle.net friends, guild, saved raids, ignore list. Opens with /cfriends or the Social key.",
     onEnable = F.Enable,
     open = function() CUI:OpenConfig("Friends") end,
 })
@@ -1714,6 +1827,7 @@ CUI:RegisterPage("Friends", function(page)
             "Right-click someone for Whisper / Invite / Remove; double-click a name to whisper.",
             "Row size (Comfortable or Compact) is the dropdown next to the search box.",
             "Your status (Online / Away / Busy) and Battle.net broadcast are at the top of the window.",
+            { "Raids", "lists what this character is saved to, the bosses down and when it resets. Point at a raid for its bosses, Shift-click to link it." },
             "/who stays in Blizzard's Looking For Group window.",
             "Blizzard's own friends window is untouched and still opens from the micro menu.",
         })

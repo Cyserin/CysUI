@@ -24,6 +24,7 @@ CUI.ConsumeBar = CB
 local DEFAULTS = {
     enabled = true,
     dock = "bags",       -- bags = sits on top of Cys's Bags and only shows while they're open; free = own spot
+    folded = false,      -- on the bags: put away with the small fold button at its left end
     show = "instance",   -- always / group / instance / raid (own spot only)
     empty = "hide",      -- hide / show: buttons for things you don't carry
     combatRow = "right", -- below / right / off (beside = one row)
@@ -532,6 +533,7 @@ local buttons = {}   -- [category key] = button
 local shown = {}     -- buttons on the bar now, in order
 local pending = false
 local menu
+local tab            -- the fold button (docked to the bags only)
 
 -- out of combat the bar can fade (full again on mouse-over and in combat)
 function CB.Fade()
@@ -542,6 +544,7 @@ function CB.Fade()
         a = db.fadeAlpha or 0.35
     end
     bar:SetAlpha(a)
+    if tab then tab:SetAlpha(a) end
 end
 
 local function TimeText(left)
@@ -811,6 +814,43 @@ end
 local function Bags() return _G.CysBagsFrame end
 local function DockedToBags() return DB().dock == "bags" and Bags() ~= nil end
 
+-- The fold button: a slim strip at the left end of the bar, on the bag window. It is not secure and belongs to
+-- the bags, so it stays in reach while the bar is folded away; the bar itself can't be folded in a fight.
+local TAB_W = 14
+local function PaintTab()
+    if not tab then return end
+    local db = DB()
+    tab:SetShown(db.enabled and #shown > 0 and DockedToBags())
+    tab.glyph:SetKind(bar:IsShown() and "left" or "right")
+    tab.glyph:SetColor(tab.hot and T.accent or T.dim)
+    W.SetBorder(tab.edges, tab.hot and T.glow or T.line)
+end
+local function TabTip()
+    GameTooltip:SetOwner(tab, "ANCHOR_TOP")
+    GameTooltip:SetText(DB().folded and "Show the consumable bar" or "Fold the consumable bar")
+    if InCombatLockdown() then GameTooltip:AddLine("After the fight.", 1, 1, 1) end
+    GameTooltip:Show()
+end
+local function MakeTab(bags)
+    tab = CreateFrame("Button", nil, bags)
+    tab.bg = W.Texture(tab, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.97 })
+    tab.bg:SetAllPoints()
+    tab.edges = W.Border(tab, 1, T.line, "BORDER")
+    tab.glyph = W.Glyph(tab, "left", 7, T.dim, 1.5)
+    tab.glyph:SetPoint("CENTER", 0, 0)
+    tab:SetScript("OnEnter", function(self) self.hot = true; bar.hover = true; CB.Fade(); PaintTab(); TabTip() end)
+    tab:SetScript("OnLeave", function(self) self.hot = false; bar.hover = false; CB.Fade(); PaintTab(); GameTooltip:Hide() end)
+    tab:SetScript("OnClick", function()
+        if InCombatLockdown() then
+            UIErrorsFrame:AddMessage("Consumable bar: folds after the fight", 1, 0.82, 0)
+            return
+        end
+        DB().folded = not DB().folded
+        CB.Rebuild()
+        TabTip()
+    end)
+end
+
 local function Place()
     if not bar or InCombatLockdown() then return end
     bar:ClearAllPoints()
@@ -825,8 +865,18 @@ local function Place()
         local top = bags:GetTop()
         local room = top and (UIParent:GetTop() - top * bags:GetEffectiveScale() / ui)
         local need = bar:GetHeight() * bar:GetEffectiveScale() / ui + 6
-        if room and room < need then bar:SetPoint("TOPLEFT", bags, "BOTTOMLEFT", 0, -4)
-        else bar:SetPoint("BOTTOMLEFT", bags, "TOPLEFT", 0, 4) end
+        if not tab then MakeTab(bags) end
+        tab:SetScale(bar:GetEffectiveScale() / bags:GetEffectiveScale())
+        tab:SetSize(TAB_W, bar:GetHeight())
+        tab:SetFrameLevel(bags:GetFrameLevel() + 10)
+        tab:ClearAllPoints()
+        if room and room < need then
+            tab:SetPoint("TOPLEFT", bags, "BOTTOMLEFT", 0, -4)
+            bar:SetPoint("TOPLEFT", bags, "BOTTOMLEFT", TAB_W - 1, -4)
+        else
+            tab:SetPoint("BOTTOMLEFT", bags, "TOPLEFT", 0, 4)
+            bar:SetPoint("BOTTOMLEFT", bags, "TOPLEFT", TAB_W - 1, 4)
+        end
     else
         bar:SetFrameStrata("MEDIUM")
         if bar.bg then bar.bg:SetColorTexture(T.bg[1], T.bg[2], T.bg[3], 0.75) end
@@ -839,7 +889,7 @@ end
 local function WantShown()
     local db = DB()
     if not db.enabled or #shown == 0 then return false end
-    if DockedToBags() then return Bags():IsShown() end
+    if DockedToBags() then return Bags():IsShown() and not db.folded end
     local s = db.show
     if s == "always" then return true end
     if s == "group" then return IsInGroup() end
@@ -904,9 +954,10 @@ local function HookBags()
     hookedBags = true
     bags:HookScript("OnShow", function()
         if not bar or DB().dock ~= "bags" then return end
-        if InCombatLockdown() then pending = true return end
+        if InCombatLockdown() then pending = true; PaintTab() return end
         Place()
         bar:SetShown(WantShown())
+        PaintTab()
         CB.Fade()
     end)
     bags:HookScript("OnHide", function()
@@ -961,6 +1012,7 @@ function CB.Rebuild()
     Layout()
     Place()
     bar:SetShown(WantShown())
+    PaintTab()
     CB.Fade()
     Paint()
 end
@@ -1080,7 +1132,7 @@ function CB.Settings(page, y, width)
         { "Combat items", "beside the buffs by default (one row): runes, rage potions, healthstone / tea / Whipper Root, utility potions and explosives, with their cooldowns." },
         { "Right-click", "a button to choose which item it uses (saved for this character). Auto goes back to the best one you carry." },
         { "Any potion", "items that aren't in the built-in list are sorted onto the right button by their \"Use:\" text (health / mana potions, regen, stat elixirs, buff food; resistance, speed and other potions go on Util)." },
-        { "On top of the bags", "the bar opens and closes with Cys's Bags (the Show setting is only for its own spot). Bags opened or closed in a fight update the bar when the fight ends." },
+        { "On top of the bags", "the bar opens and closes with Cys's Bags (the Show setting is only for its own spot). The small arrow at its left end folds it away and brings it back; it stays that way until you click it again. Bags opened or closed in a fight update the bar when the fight ends." },
         "Clicks work in combat; a button only switches to a different item out of combat. On its own spot, move the bar in /cui layout.",
     })
     y = y - ((notes and notes.GetHeight and notes:GetHeight()) or 120) - 16
