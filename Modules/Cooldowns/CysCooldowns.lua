@@ -685,6 +685,15 @@ local function LayoutBar(bar)
     CUI:ApplyLayout("cooldowns_" .. bar.def.key) -- the Layout mode box follows the bar's size
 end
 
+-- the Layout mode keys of the rows that show buffs (the Druid's bleed bars push these up)
+function CUI.CooldownBuffKeys()
+    local keys = { "cooldowns_buffs" }
+    for _, bar in ipairs(ownBars) do
+        if IsBuffBar(bar.def) then keys[#keys + 1] = "cooldowns_" .. bar.def.key end
+    end
+    return keys
+end
+
 function LayoutOwn()
     for _, bar in ipairs(ownBars) do LayoutBar(bar) end
     -- the player / target frames keep clear of these bars: have them look again (they wait out a fight themselves)

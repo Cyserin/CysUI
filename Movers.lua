@@ -517,6 +517,17 @@ function CUI:RegisterMovable(frame, key, label, opts)
     return m
 end
 
+-- Raise an element above its own spot for a while (0 = back down). Its box, and everything pinned to it, stays put.
+function CUI:LiftMovable(key, up)
+    local m = self.movers[key]
+    if not m or (m.lift or 0) == up or m.freeDrag then return end
+    if InCombatLockdown() and m.frame.IsProtected and m.frame:IsProtected() then return end
+    m.lift = up
+    local s = m.frame:GetScale() or 1
+    m.frame:ClearAllPoints()
+    m.frame:SetPoint("CENTER", m.mover, "CENTER", 0, up / (s > 0 and s or 1))
+end
+
 --------------------------------------------------------------------------------
 -- Free drag: windows (bags, bank, friends...) can also be dragged by their own title bar outside
 -- layout mode. The drop spot is saved as the layout position, so layout mode and the window agree.

@@ -833,7 +833,7 @@ local function TabTip()
     GameTooltip:Show()
 end
 local function MakeTab(bags)
-    tab = CreateFrame("Button", nil, bags)
+    tab = CreateFrame("Button", "CysConsumeBarTab", bags)
     tab.bg = W.Texture(tab, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.97 })
     tab.bg:SetAllPoints()
     tab.edges = W.Border(tab, 1, T.line, "BORDER")
