@@ -360,6 +360,43 @@ local query = ""
 local dirty = false
 local G = {} -- the raid groups on the Raids tab (functions further down)
 
+-- Main tank, main assist and focus can only be set by the game's own secure buttons. One of those sits exactly over
+-- its line in the right-click menu. They belong to UIParent and are placed by numbers, so our menu itself stays
+-- free to open and close in a fight; the secure buttons step away then.
+local proxies = {}
+function G.HideProxies()
+    if InCombatLockdown() then return end -- already hidden by their own combat driver
+    for _, p in pairs(proxies) do p:Hide() end
+end
+function G.PlaceProxy(kind, b, unit, action)
+    if InCombatLockdown() then return end
+    local p = proxies[kind]
+    if not p then
+        p = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate, SecureHandlerStateTemplate")
+        p:SetFrameStrata("DIALOG")
+        p:SetFrameLevel(60)
+        p:RegisterForClicks("AnyUp")
+        p:SetAttribute("useOnKeyDown", false)
+        p:SetAttribute("type", kind)
+        p:SetAttribute("_onstate-combat", [[ if newstate == "1" then self:Hide() end ]])
+        RegisterStateDriver(p, "combat", "[combat] 1; 0")
+        p:SetScript("OnEnter", function(self) local h = self.over:GetScript("OnEnter"); if h then h(self.over) end end)
+        p:SetScript("OnLeave", function(self) local h = self.over:GetScript("OnLeave"); if h then h(self.over) end end)
+        p:SetScript("PostClick", function() G.CloseMenu() end)
+        proxies[kind] = p
+    end
+    p.over = b
+    p:SetAttribute("unit", unit)
+    p:SetAttribute("action", action)
+    local x, y = b:GetLeft(), b:GetBottom()
+    if not (x and y) then p:Hide() return end
+    local k = b:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    p:ClearAllPoints()
+    p:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", x * k, y * k)
+    p:SetSize(b:GetWidth() * k, b:GetHeight() * k)
+    p:Show()
+end
+
 local function Visible() return max(1, floor((f:GetHeight() - TOP - BOTTOM) / ROW_H)) end
 
 -- Battle.net client codes -> readable game names
@@ -924,8 +961,11 @@ end
 
 local function CloseMenu()
     if menu then menu:Hide() end
+    G.HideProxies()
     if catcher then catcher:Hide() end
 end
+
+G.CloseMenu = CloseMenu
 
 local function OpenMenu(row, e)
     if not menu then
@@ -968,6 +1008,11 @@ local function OpenMenu(row, e)
         end)
         -- raid members: leader and assistant actions; giving away the lead and removing ask for a second click
         menu.assist = Item("Make assistant", function() G.Act("assist", menu.entry); CloseMenu() end)
+        local function Later() Print("That can be set after the fight."); CloseMenu() end -- the secure buttons do the work
+        menu.maintank = Item("Main tank", Later)
+        menu.mainassist = Item("Main assist", Later)
+        menu.focus = Item("Set focus", Later)
+        menu.looter = Item("Make master looter", function() G.Act("looter", menu.entry); CloseMenu() end)
         menu.lead = Item("Make leader", function(s)
             if s.armed then G.Act("lead", menu.entry); CloseMenu()
             else s.armed = true; s:SetLabel("Click again to confirm") end
@@ -992,7 +1037,20 @@ local function OpenMenu(row, e)
         local me = UnitIsUnit("raid" .. e.id, "player")
         local lead = UnitIsGroupLeader("player")
         if e.online and not me then show[#show + 1] = menu.whisper end
-        if lead and not me then show[#show + 1] = menu.assist; show[#show + 1] = menu.lead end
+        if lead and not me then show[#show + 1] = menu.lead; show[#show + 1] = menu.assist end
+        if not InCombatLockdown() then
+            if G.CanMove() then
+                menu.maintank:SetLabel(e.part == "MAINTANK" and "Remove main tank" or "Make main tank")
+                menu.mainassist:SetLabel(e.part == "MAINASSIST" and "Remove main assist" or "Make main assist")
+                show[#show + 1] = menu.maintank
+                show[#show + 1] = menu.mainassist
+            end
+        end
+        if lead and G.CanLoot("Masterlooter") then
+            menu.looter:SetLabel(e.looter and "Stop master loot" or "Make master looter")
+            show[#show + 1] = menu.looter
+        end
+        if not InCombatLockdown() then show[#show + 1] = menu.focus end
         if not me and e.rank < 2 and (lead or (UnitIsGroupAssistant("player") and e.rank == 0)) then show[#show + 1] = menu.kick end
         if #show == 0 then return end
     else
@@ -1013,9 +1071,18 @@ local function OpenMenu(row, e)
     menu:ClearAllPoints()
     local x, y = GetCursorPosition()
     local s = UIParent:GetEffectiveScale()
-    menu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / s + 4, y / s - 4)
+    menu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / s + 4, max(y / s - 4, menu:GetHeight() + 6)) -- never off the bottom
     catcher:Show()
     menu:Show()
+    G.HideProxies()
+    if e.kind == "raider" and not InCombatLockdown() then
+        local unit = "raid" .. e.id
+        if menu.maintank:IsShown() then
+            G.PlaceProxy("maintank", menu.maintank, unit, e.part == "MAINTANK" and "clear" or "set")
+            G.PlaceProxy("mainassist", menu.mainassist, unit, e.part == "MAINASSIST" and "clear" or "set")
+        end
+        G.PlaceProxy("focus", menu.focus, unit)
+    end
 end
 G.OpenMenu = OpenMenu
 
@@ -1112,7 +1179,8 @@ end
 
 --------------------------------------------------------------------------------
 -- Raid groups: eight groups, two across. The leader and assistants drag a player onto another group (move) or onto
--- a player in another group (swap). Right-click = whisper, assistant, leader, remove. Not during a fight.
+-- a player in another group (swap). Right-click = whisper, leader, assistant, main tank / assist, master
+-- looter, focus, remove. Moving is not possible during a fight.
 --------------------------------------------------------------------------------
 do
     local PER, GROUPS = 5, 8
@@ -1132,13 +1200,13 @@ do
     local function Read()
         local out = {}
         for i = 1, GetNumGroupMembers() or 0 do
-            local name, rank, sub, level, class, file, zone, online, dead, part = GetRaidRosterInfo(i)
+            local name, rank, sub, level, class, file, zone, online, dead, part, looter = GetRaidRosterInfo(i)
             if CysUICompat.Secret(name) or CysUICompat.Secret(sub) then return end
             if name and sub then
                 local okR, role = pcall(UnitGroupRolesAssigned, "raid" .. i)
                 out[#out + 1] = { kind = "raider", key = "raid:" .. name, id = i, name = name, rank = Plain(rank) or 0, sub = sub,
                     level = Plain(level), class = Plain(class), file = Plain(file), area = Plain(zone), online = Flag(online),
-                    dead = Flag(dead), part = Plain(part), role = okR and Plain(role) or nil }
+                    dead = Flag(dead), part = Plain(part), looter = Flag(looter), role = okR and Plain(role) or nil }
             end
         end
         roster = out
@@ -1237,7 +1305,11 @@ do
         GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
         local cr, cg, cb = ClassColor(e.class, e.file)
         GameTooltip:SetText(e.name, cr, cg, cb)
-        if e.rank > 0 then GameTooltip:AddLine(e.rank == 2 and "Raid leader" or "Assistant", 1, 0.82, 0) end
+        local jobs = {}
+        if e.rank > 0 then jobs[1] = e.rank == 2 and "Raid leader" or "Assistant" end
+        if e.part == "MAINTANK" then jobs[#jobs + 1] = "Main tank" elseif e.part == "MAINASSIST" then jobs[#jobs + 1] = "Main assist" end
+        if e.looter then jobs[#jobs + 1] = "Master looter" end
+        if #jobs > 0 then GameTooltip:AddLine(table.concat(jobs, ", "), 1, 0.82, 0) end
         GameTooltip:AddLine(format("Level %s %s", tostring(e.level or "?"), e.class or ""), 1, 1, 1)
         if not e.online then GameTooltip:AddLine("Offline", 0.7, 0.7, 0.7)
         elseif e.dead then GameTooltip:AddLine("Dead", 0.95, 0.35, 0.30) end
@@ -1295,6 +1367,7 @@ do
         row.name:SetText(e.name)
         if e.online then row.name:SetTextColor(ClassColor(e.class, e.file)) else row.name:SetTextColor(T.dim[1], T.dim[2], T.dim[3]) end
         row.tag:SetText(((not e.online and "|cFF9A9A9AOff|r ") or (e.dead and "|cFFF25A4DDead|r ") or "")
+            .. ((e.part == "MAINTANK" and "MT ") or (e.part == "MAINASSIST" and "MA ") or "") .. (e.looter and "ML " or "")
             .. ((e.rank == 2 and "L") or (e.rank == 1 and "A") or ""))
         local rc = ready[e.name]
         if rc and READY_ART[rc] then
@@ -1314,7 +1387,9 @@ do
     function G.Layout()
         if not G.frame then return end
         local w = (f:GetWidth() - 24 - 6) / 2
-        local h = f:GetHeight() - TOP - 10
+        local h = f:GetHeight() - TOP - 10 - 28 -- 28 = the loot row at the bottom
+        G.loot:SetWidth((f:GetWidth() - 24 - 6) / 2)
+        G.quality:SetWidth((f:GetWidth() - 24 - 6) / 2)
         local rowH = max(10, min(20, floor((h - 4 * 17 - 3 * 4) / (4 * PER))))
         for g, box in ipairs(boxes) do
             local col, line = (g - 1) % 2, floor((g - 1) / 2)
@@ -1335,6 +1410,14 @@ do
         if not (G.frame and G.frame:IsShown()) then return end
         Read()
         if dragName and not Find(dragName) then StopDrag() end -- they left the raid
+        if menu and menu:IsShown() and menu.entry and menu.entry.kind == "raider" then
+            local now = Find(menu.entry.name)
+            if not now or now.id ~= menu.entry.id then CloseMenu() end -- raid numbers moved: the menu's target is stale
+        end
+        local lead = UnitIsGroupLeader("player") and true or false
+        local personal = G.LootMethod() == Enum.LootMethod.Personal
+        G.loot:Refresh(); G.loot:SetActive(lead)
+        G.quality:Refresh(); G.quality:SetActive(lead and not personal)
         local by = {}
         for g = 1, GROUPS do by[g] = {} end
         for _, e in ipairs(roster) do local t = by[e.sub]; if t then t[#t + 1] = e end end
@@ -1367,8 +1450,33 @@ do
         return true
     end
 
+    -- loot rules (the leader changes them, everyone sees them)
+    function G.LootMethod() return Plain((C_PartyInfo.GetLootMethod())) end
+    function G.CanLoot(key)
+        local ok, yes = pcall(C_PartyInfo.IsLootMethodAvailable, Enum.LootMethod[key])
+        return ok and Flag(yes)
+    end
+    local METHODS = { { "Group", "Group loot" }, { "Masterlooter", "Master looter" }, { "Needbeforegreed", "Need before greed" },
+        { "Roundrobin", "Round robin" }, { "Freeforall", "Free for all" }, { "Personal", "Default" } }
+    local function LootOptions()
+        local out, now = {}, G.LootMethod()
+        for _, m in ipairs(METHODS) do
+            local id = Enum.LootMethod[m[1]]
+            if id == now or G.CanLoot(m[1]) then out[#out + 1] = { id, m[2] } end
+        end
+        return out
+    end
+    local function SetLoot(method, name)
+        if method == Enum.LootMethod.Masterlooter then C_PartyInfo.SetLootMethod(method, name)
+        else C_PartyInfo.SetLootMethod(method) end
+    end
+
     function G.Act(what, e)
         local P = C_PartyInfo or {}
+        if what == "looter" then
+            SetLoot(e.looter and Enum.LootMethod.Group or Enum.LootMethod.Masterlooter, e.name)
+            return
+        end
         if what == "assist" then
             if e.rank == 1 then (P.DemoteAssistant or DemoteAssistant)(e.name, true)
             else (P.PromoteToAssistant or PromoteToAssistant)(e.name, true) end
@@ -1395,6 +1503,21 @@ do
         G.ready = W.Button(f, 100, SEARCH_H, "Ready check")
         G.ready:SetPoint("TOPRIGHT", -12, -SEARCH_Y)
         G.ready:SetScript("OnClick", function() ((C_PartyInfo and C_PartyInfo.DoReadyCheck) or DoReadyCheck)() end)
+        G.loot = W.Dropdown(G.frame, 165, LootOptions, G.LootMethod, function(v)
+            local me -- master looter from here = you; right-click someone to give it to them
+            for _, e in ipairs(roster) do if UnitIsUnit("raid" .. e.id, "player") then me = e.name end end
+            SetLoot(v, me or UnitName("player"))
+        end, "Loot: ")
+        G.loot:SetHeight(SEARCH_H)
+        G.loot:SetPoint("BOTTOMLEFT", 0, 0)
+        local function Quality(q, name)
+            local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+            return { q, c and c.hex and (c.hex .. name .. "|r") or name }
+        end
+        G.quality = W.Dropdown(G.frame, 165, { Quality(2, "Uncommon"), Quality(3, "Rare"), Quality(4, "Epic") },
+            function() return Plain(GetLootThreshold()) end, function(v) SetLootThreshold(v) end, "From: ")
+        G.quality:SetHeight(SEARCH_H)
+        G.quality:SetPoint("BOTTOMRIGHT", 0, 0)
         G.convert = W.Button(f, 130, SEARCH_H, "Convert to raid")
         G.convert:SetPoint("TOPLEFT", 12, -SEARCH_Y)
         G.convert:SetScript("OnClick", function() ((C_PartyInfo and C_PartyInfo.ConvertToRaid) or ConvertToRaid)() end)
@@ -1947,7 +2070,7 @@ local function Build()
     for _, ev in ipairs({ "FRIENDLIST_UPDATE", "BN_FRIEND_LIST_SIZE_CHANGED", "BN_FRIEND_INFO_CHANGED",
         "BN_FRIEND_ACCOUNT_ONLINE", "BN_FRIEND_ACCOUNT_OFFLINE", "IGNORELIST_UPDATE", "GUILD_ROSTER_UPDATE", "GUILD_MOTD", "PLAYER_GUILD_UPDATE",
         "BN_INFO_CHANGED", "PLAYER_LEVEL_UP", "GROUP_ROSTER_UPDATE", "UPDATE_INSTANCE_INFO",
-        "PARTY_LEADER_CHANGED", "PLAYER_ROLES_ASSIGNED", "READY_CHECK", "READY_CHECK_CONFIRM", "READY_CHECK_FINISHED" }) do
+        "PARTY_LEADER_CHANGED", "PLAYER_ROLES_ASSIGNED", "PARTY_LOOT_METHOD_CHANGED", "READY_CHECK", "READY_CHECK_CONFIRM", "READY_CHECK_FINISHED" }) do
         pcall(f.RegisterEvent, f, ev)
     end
     f:SetScript("OnEvent", function(_, event) if not G.OnEvent(event) then dirty = true end end)
@@ -1979,7 +2102,7 @@ local function Build()
 
     CUI:RegisterMovable(f, "friends", "Friends Window", {
         point = "LEFT", x = 40, y = 0,
-        resizable = true, minW = 320, maxW = 600, minH = 470, maxH = 900,
+        resizable = true, minW = 320, maxW = 600, minH = 500, maxH = 900,
         onResize = function() Layout() end,
         freeMove = true, -- dragged by the title strip, resized by the corner grip
     })
@@ -2162,7 +2285,7 @@ CUI:RegisterPage("Friends", function(page)
             "Right-click someone for Whisper / Invite / Remove; double-click a name to whisper.",
             "Row size (Comfortable or Compact) is the dropdown next to the search box.",
             "Your status (Online / Away / Busy) and Battle.net broadcast are at the top of the window.",
-            { "Raids", "in a raid, shows the eight groups. The leader and assistants drag players between groups or onto each other to swap, not during a fight; right-click for more. The dropdown switches to Saved raids." },
+            { "Raids", "in a raid, shows the eight groups. The leader and assistants drag players between groups or onto each other to swap, not during a fight; right-click for leader, assistant, main tank, main assist, master looter, focus and remove. Loot rules are at the bottom. The dropdown switches to Saved raids." },
             { "Saved raids", "lists what this character is saved to, the bosses down and when it resets. Point at a raid for its bosses, Shift-click to link it." },
             "/who stays in Blizzard's Looking For Group window.",
             "Blizzard's own friends window is untouched and still opens from the micro menu.",
