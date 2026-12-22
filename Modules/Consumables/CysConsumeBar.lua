@@ -24,7 +24,7 @@ CUI.ConsumeBar = CB
 local DEFAULTS = {
     enabled = true,
     dock = "bags",       -- bags = sits on top of Cys's Bags and only shows while they're open; free = own spot
-    folded = false,      -- on the bags: put away with the small fold button at its left end
+    folded = false,      -- on the bags: put away with the small fold strip between it and the bags
     show = "instance",   -- always / group / instance / raid (own spot only)
     empty = "hide",      -- hide / show: buttons for things you don't carry
     combatRow = "right", -- below / right / off (beside = one row)
@@ -814,14 +814,15 @@ end
 local function Bags() return _G.CysBagsFrame end
 local function DockedToBags() return DB().dock == "bags" and Bags() ~= nil end
 
--- The fold button: a slim strip at the left end of the bar, on the bag window. It is not secure and belongs to
+-- The fold button: a flat strip as wide as the bag window, between it and the bar, which folds down into it. It is not secure and belongs to
 -- the bags, so it stays in reach while the bar is folded away; the bar itself can't be folded in a fight.
-local TAB_W = 14
+local TAB_H = 12
+local tabUnder = false -- the bags reach the top of the screen: strip and bar hang under them
 local function PaintTab()
     if not tab then return end
     local db = DB()
     tab:SetShown(db.enabled and #shown > 0 and DockedToBags())
-    tab.glyph:SetKind(bar:IsShown() and "left" or "right")
+    tab.glyph:SetKind((bar:IsShown() ~= tabUnder) and "down" or "up") -- where a click sends the bar
     tab.glyph:SetColor(tab.hot and T.accent or T.dim)
     W.SetBorder(tab.edges, tab.hot and T.glow or T.line)
 end
@@ -836,7 +837,7 @@ local function MakeTab(bags)
     tab.bg = W.Texture(tab, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.97 })
     tab.bg:SetAllPoints()
     tab.edges = W.Border(tab, 1, T.line, "BORDER")
-    tab.glyph = W.Glyph(tab, "left", 7, T.dim, 1.5)
+    tab.glyph = W.Glyph(tab, "down", 7, T.dim, 1.5)
     tab.glyph:SetPoint("CENTER", 0, 0)
     tab:SetScript("OnEnter", function(self) self.hot = true; bar.hover = true; CB.Fade(); PaintTab(); TabTip() end)
     tab:SetScript("OnLeave", function(self) self.hot = false; bar.hover = false; CB.Fade(); PaintTab(); GameTooltip:Hide() end)
@@ -865,17 +866,21 @@ local function Place()
         local top = bags:GetTop()
         local room = top and (UIParent:GetTop() - top * bags:GetEffectiveScale() / ui)
         local need = bar:GetHeight() * bar:GetEffectiveScale() / ui + 6
+        need = need + TAB_H * bar:GetEffectiveScale() / ui
         if not tab then MakeTab(bags) end
         tab:SetScale(bar:GetEffectiveScale() / bags:GetEffectiveScale())
-        tab:SetSize(TAB_W, bar:GetHeight())
+        tab:SetHeight(TAB_H)
+        tabUnder = (room and room < need) and true or false
         tab:SetFrameLevel(bags:GetFrameLevel() + 10)
         tab:ClearAllPoints()
-        if room and room < need then
-            tab:SetPoint("TOPLEFT", bags, "BOTTOMLEFT", 0, -4)
-            bar:SetPoint("TOPLEFT", bags, "BOTTOMLEFT", TAB_W - 1, -4)
+        if tabUnder then
+            tab:SetPoint("TOPLEFT", bags, "BOTTOMLEFT", 0, -2)
+            tab:SetPoint("TOPRIGHT", bags, "BOTTOMRIGHT", 0, -2)
+            bar:SetPoint("TOPLEFT", bags, "BOTTOMLEFT", 0, -1 - TAB_H)
         else
-            tab:SetPoint("BOTTOMLEFT", bags, "TOPLEFT", 0, 4)
-            bar:SetPoint("BOTTOMLEFT", bags, "TOPLEFT", TAB_W - 1, 4)
+            tab:SetPoint("BOTTOMLEFT", bags, "TOPLEFT", 0, 2)
+            tab:SetPoint("BOTTOMRIGHT", bags, "TOPRIGHT", 0, 2)
+            bar:SetPoint("BOTTOMLEFT", bags, "TOPLEFT", 0, 1 + TAB_H)
         end
     else
         bar:SetFrameStrata("MEDIUM")
@@ -1132,7 +1137,7 @@ function CB.Settings(page, y, width)
         { "Combat items", "beside the buffs by default (one row): runes, rage potions, healthstone / tea / Whipper Root, utility potions and explosives, with their cooldowns." },
         { "Right-click", "a button to choose which item it uses (saved for this character). Auto goes back to the best one you carry." },
         { "Any potion", "items that aren't in the built-in list are sorted onto the right button by their \"Use:\" text (health / mana potions, regen, stat elixirs, buff food; resistance, speed and other potions go on Util)." },
-        { "On top of the bags", "the bar opens and closes with Cys's Bags (the Show setting is only for its own spot). The small arrow at its left end folds it away and brings it back; it stays that way until you click it again. Bags opened or closed in a fight update the bar when the fight ends." },
+        { "On top of the bags", "the bar opens and closes with Cys's Bags (the Show setting is only for its own spot). The thin strip with the arrow on the edge of the bags folds it away and brings it back; it stays that way until you click it again. Bags opened or closed in a fight update the bar when the fight ends." },
         "Clicks work in combat; a button only switches to a different item out of combat. On its own spot, move the bar in /cui layout.",
     })
     y = y - ((notes and notes.GetHeight and notes:GetHeight()) or 120) - 16
