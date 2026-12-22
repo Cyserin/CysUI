@@ -27,7 +27,7 @@ Every item below has its own switch in `/cui`. Anything marked *(layout)* can be
 - **Your Characters**: a minimap button (or `/cuichars`) opens a window with three tabs: rested XP of all your characters (worked out while they are logged out) and when each will be full; gold on every character with the total; and the currencies each character holds.
 - **Cys's UI Users**: other players in your group or guild who run Cys's UI get a Cys's UI line (with their version) on their tooltip and a small Cys mark on your target, focus and party frames. Hidden addon messages, version only, never in combat; optional chat note when one joins your group. `/cuiusers`.
 - **UI scale**: pixel-perfect scale for your resolution.
-- **Friends window** *(layout)*: game and Battle.net friends grouped by what they're playing, Guild, Raids (what you are saved to, bosses down, reset time) and Ignore, search, whisper and invite. `/cfriends`. Adds **Guild invite** to the right-click menu of players without a guild (for ranks that can invite).
+- **Friends window** *(layout)*: game and Battle.net friends grouped by what they're playing, Guild, Raids (move and swap players between raid groups, ready check, plus what you are saved to, bosses down, reset time) and Ignore, search, whisper and invite. `/cfriends`. Adds **Guild invite** to the right-click menu of players without a guild (for ranks that can invite).
 - **Layout mode**: drag and resize everything, snap to lines and other boxes, move by single pixels with the arrow keys, reset one or all.
 
 ## Cys's modules

@@ -358,6 +358,7 @@ local view, offset = {}, 0
 local selected
 local query = ""
 local dirty = false
+local G = {} -- the raid groups on the Raids tab (functions further down)
 
 local function Visible() return max(1, floor((f:GetHeight() - TOP - BOTTOM) / ROW_H)) end
 
@@ -802,6 +803,7 @@ local function InMyGroup(name)
     return (ok2 and b) and true or false
 end
 
+local FooterLayout -- set further down
 local function Rebuild()
     if not f then return end
     view = {}
@@ -890,6 +892,8 @@ local function Rebuild()
         end
         UpdateHeader()
     elseif mode == "raids" then
+        FooterLayout() -- joining or leaving a raid changes what this tab shows
+        G.Paint()
         local by = { raids = {}, dungeons = {}, world = {} }
         for _, e in ipairs(CollectLocks()) do
             if Matches(e, q) then local t = by[e.group]; t[#t + 1] = e end
@@ -962,14 +966,35 @@ local function OpenMenu(row, e)
             if s.armed then Remove(menu.entry); CloseMenu(); dirty = true
             else s.armed = true; s:SetLabel("Click again to confirm") end
         end)
+        -- raid members: leader and assistant actions; giving away the lead and removing ask for a second click
+        menu.assist = Item("Make assistant", function() G.Act("assist", menu.entry); CloseMenu() end)
+        menu.lead = Item("Make leader", function(s)
+            if s.armed then G.Act("lead", menu.entry); CloseMenu()
+            else s.armed = true; s:SetLabel("Click again to confirm") end
+        end)
+        menu.kick = Item("Remove from raid", function(s)
+            if s.armed then G.Act("kick", menu.entry); CloseMenu()
+            else s.armed = true; s:SetLabel("Click again to confirm") end
+        end)
         menu:Hide()
     end
     menu.entry = e
+    menu.lead.armed, menu.kick.armed = false, false
+    menu.lead:SetLabel("Make leader")
+    menu.kick:SetLabel("Remove from raid")
+    menu.assist:SetLabel(e.rank == 1 and "Remove assistant" or "Make assistant")
     menu.remove.armed = false
     menu.remove:SetLabel(e.kind == "ignore" and "Unignore" or "Remove")
     local show = {}
     if e.kind == "ignore" then
         show[1] = menu.remove
+    elseif e.kind == "raider" then
+        local me = UnitIsUnit("raid" .. e.id, "player")
+        local lead = UnitIsGroupLeader("player")
+        if e.online and not me then show[#show + 1] = menu.whisper end
+        if lead and not me then show[#show + 1] = menu.assist; show[#show + 1] = menu.lead end
+        if not me and e.rank < 2 and (lead or (UnitIsGroupAssistant("player") and e.rank == 0)) then show[#show + 1] = menu.kick end
+        if #show == 0 then return end
     else
         if e.online then show[#show + 1] = menu.whisper end
         if e.online and e.sameGame and e.char then show[#show + 1] = menu.invite end
@@ -992,6 +1017,7 @@ local function OpenMenu(row, e)
     catcher:Show()
     menu:Show()
 end
+G.OpenMenu = OpenMenu
 
 local function OpenPopup(title, hint, onOk)
     if not popup then
@@ -1045,9 +1071,10 @@ local function OpenPopup(title, hint, onOk)
 end
 
 -- the Guild tab gets one button at the bottom (Blizzard's Guild & Communities window); the other tabs use the full height
-local function FooterLayout()
+function FooterLayout()
     if not (f and footM) then return end
     local guild = mode == "guild"
+    local raids = mode == "raids"
     BOTTOM = guild and 42 or 10
     footM:ClearAllPoints()
     footM:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 10)
@@ -1056,7 +1083,7 @@ local function FooterLayout()
     if fline then fline:SetShown(guild) end
     if addBtn then
         -- the gold button: add a friend / ignore a player; none on the Guild and Raids tabs
-        local noAdd = guild or mode == "raids"
+        local noAdd = guild or raids
         addBtn:SetShown(not noAdd)
         densityDD:ClearAllPoints()
         if noAdd then densityDD:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -SEARCH_Y)
@@ -1066,6 +1093,311 @@ local function FooterLayout()
         list:ClearAllPoints()
         list:SetPoint("TOPLEFT", 12, -TOP)
         list:SetPoint("BOTTOMRIGHT", -12, BOTTOM)
+    end
+    if G.frame then
+        -- Raids tab: in a raid the row above the list is a Raid groups / Saved raids dropdown and Ready check;
+        -- a party leader gets Convert to raid there; alone it stays the search box
+        local inRaid = raids and G.InRaid()
+        local lead = raids and not inRaid and IsInGroup and IsInGroup() and UnitIsGroupLeader("player") and true or false
+        local groups = inRaid and G.View() == "groups"
+        searchBox:GetParent():SetShown(not (inRaid or lead))
+        densityDD:SetShown(not groups)
+        G.viewDD:SetShown(inRaid and true or false)
+        G.ready:SetShown(groups and G.CanMove() and true or false)
+        G.convert:SetShown(lead)
+        G.frame:SetShown(groups and true or false)
+        list:SetShown(not groups)
+    end
+end
+
+--------------------------------------------------------------------------------
+-- Raid groups: eight groups, two across. The leader and assistants drag a player onto another group (move) or onto
+-- a player in another group (swap). Right-click = whisper, assistant, leader, remove. Not during a fight.
+--------------------------------------------------------------------------------
+do
+    local PER, GROUPS = 5, 8
+    local ROLE_ART = { TANK = "roleicon-tiny-tank", HEALER = "roleicon-tiny-healer" }
+    local READY_ART = { ready = "Interface\\RaidFrame\\ReadyCheck-Ready", notready = "Interface\\RaidFrame\\ReadyCheck-NotReady",
+        waiting = "Interface\\RaidFrame\\ReadyCheck-Waiting" }
+    local Plain, Flag = CysUICompat.Plain, CysUICompat.Flag
+    local boxes, roster, ready = {}, {}, {}
+    local readyRun = 0
+    local ghost, dragName
+
+    function G.InRaid() return IsInRaid and IsInRaid() and true or false end
+    function G.View() return DB().raidView == "saved" and "saved" or "groups" end
+    function G.CanMove() return UnitIsGroupLeader("player") or UnitIsGroupAssistant("player") or false end
+
+    -- the game can lock names in a fight: the last list that could be read is kept then
+    local function Read()
+        local out = {}
+        for i = 1, GetNumGroupMembers() or 0 do
+            local name, rank, sub, level, class, file, zone, online, dead, part = GetRaidRosterInfo(i)
+            if CysUICompat.Secret(name) or CysUICompat.Secret(sub) then return end
+            if name and sub then
+                local okR, role = pcall(UnitGroupRolesAssigned, "raid" .. i)
+                out[#out + 1] = { kind = "raider", key = "raid:" .. name, id = i, name = name, rank = Plain(rank) or 0, sub = sub,
+                    level = Plain(level), class = Plain(class), file = Plain(file), area = Plain(zone), online = Flag(online),
+                    dead = Flag(dead), part = Plain(part), role = okR and Plain(role) or nil }
+            end
+        end
+        roster = out
+    end
+    local function Find(name)
+        for _, e in ipairs(roster) do if e.name == name then return e end end
+    end
+    local function Count(g)
+        local n = 0
+        for _, e in ipairs(roster) do if e.sub == g then n = n + 1 end end
+        return n
+    end
+
+    -- what is under the mouse: group number, player there (or nil)
+    local function Under()
+        for g, box in ipairs(boxes) do
+            if box:IsMouseOver() then
+                for _, row in ipairs(box.rows) do
+                    if row:IsMouseOver() then return g, row.entry end
+                end
+                return g
+            end
+        end
+    end
+    -- "swap", other player / "move", group / nil, reason
+    local function DropAction(e, g, other)
+        if not (e and g) or g == e.sub then return nil end
+        if other and other.name ~= e.name then return "swap", other end
+        if Count(g) < PER then return "move", g end
+        return nil, "Group " .. g .. " is full. Drop on a player to swap."
+    end
+    local function StopDrag()
+        dragName = nil
+        if ghost then ghost:Hide() end
+        for _, box in ipairs(boxes) do
+            W.SetBorder(box.edges, T.line)
+            for _, row in ipairs(box.rows) do row.drop:Hide(); row:SetAlpha(1) end
+        end
+    end
+    local function DragOver()
+        local x, y = GetCursorPosition()
+        local s = UIParent:GetEffectiveScale()
+        ghost:ClearAllPoints()
+        ghost:SetPoint("LEFT", UIParent, "BOTTOMLEFT", x / s + 10, y / s)
+        local g, other = Under()
+        local act = DropAction(Find(dragName), g, other)
+        for i, box in ipairs(boxes) do
+            W.SetBorder(box.edges, (act == "move" and i == g) and T.glow or T.line)
+            for _, row in ipairs(box.rows) do
+                row.drop:SetShown(act == "swap" and row.entry == other)
+            end
+        end
+    end
+    local function StartDrag(row)
+        local e = row.entry
+        if not e then return end
+        if not G.CanMove() then Print("Only the raid leader and assistants can move players.") return end
+        if InCombatLockdown() then Print("Players can be moved after the fight.") return end
+        if not ghost then
+            ghost = CreateFrame("Frame", nil, UIParent)
+            ghost:SetFrameStrata("TOOLTIP")
+            ghost:SetHeight(20)
+            W.Texture(ghost, "BACKGROUND", T.bg):SetAllPoints()
+            W.Border(ghost, 1, T.glow, "BORDER")
+            ghost.text = W.Text(ghost, 12, T.text)
+            ghost.text:SetPoint("LEFT", 7, 0)
+            ghost:SetScript("OnUpdate", DragOver)
+        end
+        GameTooltip:Hide()
+        CloseMenu()
+        dragName = e.name
+        ghost.text:SetText(row.name:GetText() or e.name)
+        ghost:SetWidth(ghost.text:GetStringWidth() + 14)
+        row:SetAlpha(0.35)
+        ghost:Show()
+    end
+    local function Drop()
+        if not dragName then return end
+        local name = dragName
+        local g, other = Under()
+        StopDrag()
+        if InCombatLockdown() then Print("Players can be moved after the fight.") return end
+        if not G.CanMove() then return end
+        Read() -- raid numbers can have changed since the drag began
+        local e = Find(name)
+        local act, to = DropAction(e, g, other and Find(other.name))
+        if act == "swap" then SwapRaidSubgroup(e.id, to.id)
+        elseif act == "move" then SetRaidSubgroup(e.id, to)
+        elseif to then Print(to) end
+        -- the server answers with GROUP_ROSTER_UPDATE, which redraws the groups
+    end
+
+    local function RowTip(row)
+        local e = row.entry
+        if not e or dragName then return end
+        GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+        local cr, cg, cb = ClassColor(e.class, e.file)
+        GameTooltip:SetText(e.name, cr, cg, cb)
+        if e.rank > 0 then GameTooltip:AddLine(e.rank == 2 and "Raid leader" or "Assistant", 1, 0.82, 0) end
+        GameTooltip:AddLine(format("Level %s %s", tostring(e.level or "?"), e.class or ""), 1, 1, 1)
+        if not e.online then GameTooltip:AddLine("Offline", 0.7, 0.7, 0.7)
+        elseif e.dead then GameTooltip:AddLine("Dead", 0.95, 0.35, 0.30) end
+        if e.area and e.area ~= "" then GameTooltip:AddLine(e.area, 0.7, 0.7, 0.7) end
+        if G.CanMove() then
+            GameTooltip:AddLine("Drag to another group to move, onto a player to swap.", 0.7, 0.7, 0.7)
+        end
+        GameTooltip:Show()
+    end
+
+    local function MakeBox(g)
+        local box = CreateFrame("Frame", nil, G.frame)
+        W.Texture(box, "BACKGROUND", T.card):SetAllPoints()
+        box.edges = W.Border(box, 1, T.line, "BORDER")
+        box.title = W.Text(box, 10, T.accent)
+        box.title:SetPoint("TOPLEFT", 6, -2)
+        box.count = W.Text(box, 10, T.dim, "RIGHT")
+        box.count:SetPoint("TOPRIGHT", -6, -2)
+        box.rows = {}
+        for i = 1, PER do
+            local row = CreateFrame("Button", nil, box)
+            row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            row:RegisterForDrag("LeftButton")
+            row.hl = W.Texture(row, "BACKGROUND", { 1, 1, 1, 0.06 }, 1)
+            row.hl:SetAllPoints(); row.hl:Hide()
+            row.drop = W.Texture(row, "BACKGROUND", { T.brand[1], T.brand[2], T.brand[3], 0.35 }, 2)
+            row.drop:SetAllPoints(); row.drop:Hide()
+            row.mark = row:CreateTexture(nil, "ARTWORK")
+            row.mark:SetSize(12, 12)
+            row.mark:SetPoint("LEFT", 4, 0)
+            row.tag = W.Text(row, 10, T.accent, "RIGHT")
+            row.tag:SetPoint("RIGHT", -5, 0)
+            row.name = W.Text(row, 11, T.text)
+            row.name:SetPoint("LEFT", 19, 0)
+            row.name:SetPoint("RIGHT", row.tag, "LEFT", -3, 0)
+            row.name:SetWordWrap(false)
+            row:SetScript("OnEnter", function(s) if s.entry then s.hl:Show(); RowTip(s) end end)
+            row:SetScript("OnLeave", function(s) s.hl:Hide(); GameTooltip:Hide() end)
+            row:SetScript("OnDragStart", StartDrag)
+            row:SetScript("OnDragStop", Drop)
+            row:SetScript("OnClick", function(s, button)
+                if s.entry and button == "RightButton" then GameTooltip:Hide(); G.OpenMenu(s, s.entry) end
+            end)
+            box.rows[i] = row
+        end
+        return box
+    end
+
+    local function PaintRow(row, e)
+        row.entry = e
+        row.drop:Hide()
+        row:SetAlpha((e and e.name == dragName) and 0.35 or 1)
+        row.mark:Hide(); row.tag:SetText(""); row.name:SetText("")
+        if not e then row.hl:Hide() return end
+        row.name:SetText(e.name)
+        if e.online then row.name:SetTextColor(ClassColor(e.class, e.file)) else row.name:SetTextColor(T.dim[1], T.dim[2], T.dim[3]) end
+        row.tag:SetText(((not e.online and "|cFF9A9A9AOff|r ") or (e.dead and "|cFFF25A4DDead|r ") or "")
+            .. ((e.rank == 2 and "L") or (e.rank == 1 and "A") or ""))
+        local rc = ready[e.name]
+        if rc and READY_ART[rc] then
+            row.mark:SetTexture(READY_ART[rc])
+            row.mark:SetTexCoord(0, 1, 0, 1)
+            row.mark:Show()
+        else
+            local art = (e.part == "MAINTANK" and ROLE_ART.TANK) or ROLE_ART[e.role or ""]
+            if art then
+                row.mark:SetTexCoord(0, 1, 0, 1)
+                row.mark:SetAtlas(art)
+                row.mark:Show()
+            end
+        end
+    end
+
+    function G.Layout()
+        if not G.frame then return end
+        local w = (f:GetWidth() - 24 - 6) / 2
+        local h = f:GetHeight() - TOP - 10
+        local rowH = max(10, min(20, floor((h - 4 * 17 - 3 * 4) / (4 * PER))))
+        for g, box in ipairs(boxes) do
+            local col, line = (g - 1) % 2, floor((g - 1) / 2)
+            local bh = 17 + PER * rowH
+            box:ClearAllPoints()
+            box:SetPoint("TOPLEFT", G.frame, "TOPLEFT", col * (w + 6), -line * (bh + 4))
+            box:SetSize(w, bh)
+            for i, row in ipairs(box.rows) do
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", 1, -15 - (i - 1) * rowH)
+                row:SetPoint("TOPRIGHT", -1, -15 - (i - 1) * rowH)
+                row:SetHeight(rowH)
+            end
+        end
+    end
+
+    function G.Paint()
+        if not (G.frame and G.frame:IsShown()) then return end
+        Read()
+        if dragName and not Find(dragName) then StopDrag() end -- they left the raid
+        local by = {}
+        for g = 1, GROUPS do by[g] = {} end
+        for _, e in ipairs(roster) do local t = by[e.sub]; if t then t[#t + 1] = e end end
+        for g, box in ipairs(boxes) do
+            box.title:SetText("Group " .. g)
+            box.count:SetText(#by[g] .. "/" .. PER)
+            for i, row in ipairs(box.rows) do PaintRow(row, by[g][i]) end
+        end
+    end
+
+    -- ready check marks, taken away a few seconds after the check ends
+    function G.OnEvent(event)
+        if event == "READY_CHECK" or event == "READY_CHECK_CONFIRM" then
+            readyRun = readyRun + 1
+            for _, e in ipairs(roster) do
+                local ok, st = pcall(GetReadyCheckStatus, "raid" .. e.id)
+                ready[e.name] = ok and Plain(st) or ready[e.name]
+            end
+        elseif event == "READY_CHECK_FINISHED" then
+            for name, st in pairs(ready) do if st == "waiting" then ready[name] = "notready" end end
+            readyRun = readyRun + 1
+            local run = readyRun
+            C_Timer.After(8, function()
+                if run == readyRun then wipe(ready); G.Paint() end
+            end)
+        else
+            return false
+        end
+        G.Paint()
+        return true
+    end
+
+    function G.Act(what, e)
+        local P = C_PartyInfo or {}
+        if what == "assist" then
+            if e.rank == 1 then (P.DemoteAssistant or DemoteAssistant)(e.name, true)
+            else (P.PromoteToAssistant or PromoteToAssistant)(e.name, true) end
+        elseif what == "lead" then (P.PromoteToLeader or PromoteToLeader)(e.name, true)
+        elseif what == "kick" then
+            if P.UninviteUnit then P.UninviteUnit(e.name, nil, true) else UninviteUnit(e.name) end
+        end
+    end
+
+    function G.Build()
+        G.frame = CreateFrame("Frame", nil, f)
+        G.frame:SetPoint("TOPLEFT", 12, -TOP)
+        G.frame:SetPoint("BOTTOMRIGHT", -12, 10)
+        G.frame:Hide()
+        G.frame:SetScript("OnHide", StopDrag)
+        for g = 1, GROUPS do boxes[g] = MakeBox(g) end
+        G.viewDD = W.Dropdown(f, 150, { { "groups", "Raid groups" }, { "saved", "Saved raids" } }, G.View, function(v)
+            DB().raidView = v
+            Layout()
+            F.Rebuild()
+        end)
+        G.viewDD:SetHeight(SEARCH_H)
+        G.viewDD:SetPoint("TOPLEFT", 12, -SEARCH_Y)
+        G.ready = W.Button(f, 100, SEARCH_H, "Ready check")
+        G.ready:SetPoint("TOPRIGHT", -12, -SEARCH_Y)
+        G.ready:SetScript("OnClick", function() ((C_PartyInfo and C_PartyInfo.DoReadyCheck) or DoReadyCheck)() end)
+        G.convert = W.Button(f, 130, SEARCH_H, "Convert to raid")
+        G.convert:SetPoint("TOPLEFT", 12, -SEARCH_Y)
+        G.convert:SetScript("OnClick", function() ((C_PartyInfo and C_PartyInfo.ConvertToRaid) or ConvertToRaid)() end)
     end
 end
 
@@ -1249,6 +1581,7 @@ function Layout()
     if not f then return end
     ROW_H = DB().density == "compact" and 24 or 36
     FooterLayout()
+    G.Layout()
     local w = f:GetWidth() - 24
     if tiles then
         local tw = (w - 12) / 3
@@ -1613,10 +1946,11 @@ local function Build()
     -- events: refresh when the lists change (batched)
     for _, ev in ipairs({ "FRIENDLIST_UPDATE", "BN_FRIEND_LIST_SIZE_CHANGED", "BN_FRIEND_INFO_CHANGED",
         "BN_FRIEND_ACCOUNT_ONLINE", "BN_FRIEND_ACCOUNT_OFFLINE", "IGNORELIST_UPDATE", "GUILD_ROSTER_UPDATE", "GUILD_MOTD", "PLAYER_GUILD_UPDATE",
-        "BN_INFO_CHANGED", "PLAYER_LEVEL_UP", "GROUP_ROSTER_UPDATE", "UPDATE_INSTANCE_INFO" }) do
+        "BN_INFO_CHANGED", "PLAYER_LEVEL_UP", "GROUP_ROSTER_UPDATE", "UPDATE_INSTANCE_INFO",
+        "PARTY_LEADER_CHANGED", "PLAYER_ROLES_ASSIGNED", "READY_CHECK", "READY_CHECK_CONFIRM", "READY_CHECK_FINISHED" }) do
         pcall(f.RegisterEvent, f, ev)
     end
-    f:SetScript("OnEvent", function() dirty = true end)
+    f:SetScript("OnEvent", function(_, event) if not G.OnEvent(event) then dirty = true end end)
     local acc = 0
     f:SetScript("OnUpdate", function(_, dt)
         acc = acc + dt
@@ -1640,11 +1974,12 @@ local function Build()
     tinsert(UISpecialFrames, "CysFriendsFrame")
     CUI:ManageWindow(f, "left", 0) -- the same spot as Blizzard's Friends window
 
+    G.Build()
     SetMode("friends")
 
     CUI:RegisterMovable(f, "friends", "Friends Window", {
         point = "LEFT", x = 40, y = 0,
-        resizable = true, minW = 320, maxW = 600, minH = 440, maxH = 900,
+        resizable = true, minW = 320, maxW = 600, minH = 470, maxH = 900,
         onResize = function() Layout() end,
         freeMove = true, -- dragged by the title strip, resized by the corner grip
     })
@@ -1827,7 +2162,8 @@ CUI:RegisterPage("Friends", function(page)
             "Right-click someone for Whisper / Invite / Remove; double-click a name to whisper.",
             "Row size (Comfortable or Compact) is the dropdown next to the search box.",
             "Your status (Online / Away / Busy) and Battle.net broadcast are at the top of the window.",
-            { "Raids", "lists what this character is saved to, the bosses down and when it resets. Point at a raid for its bosses, Shift-click to link it." },
+            { "Raids", "in a raid, shows the eight groups. The leader and assistants drag players between groups or onto each other to swap, not during a fight; right-click for more. The dropdown switches to Saved raids." },
+            { "Saved raids", "lists what this character is saved to, the bosses down and when it resets. Point at a raid for its bosses, Shift-click to link it." },
             "/who stays in Blizzard's Looking For Group window.",
             "Blizzard's own friends window is untouched and still opens from the micro menu.",
         })

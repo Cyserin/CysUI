@@ -602,7 +602,8 @@ if CysChangelog then
               added = {
                   "Roll Tracker: +1 switch on the roll window, for raids. Main spec winners go behind people who haven't won tonight. Right-click a row to correct someone's count.",
                   "Roll Tracker: raid attendance. Every boss pull in a raid saves who was there. Open it with the people button in the window header or /crt att, and copy it as CSV.",
-                  "Friends window: a Raids tab with the raids and dungeons this character is saved to, bosses down and when each one resets. Point at one for its boss list, Shift-click to link it in chat.",
+                  "Friends window: manage your raid on the new Raids tab. The leader and assistants drag players to another group, or onto someone to swap them, out of combat. Right-click a player for whisper, assistant, leader and remove. Ready check and Convert to raid are there too.",
+                  "Friends window: the Raids tab also has the raids and dungeons this character is saved to, bosses down and when each one resets. Point at one for its boss list, Shift-click to link it in chat.",
                   "Consumable Bar: on top of the bags, click the thin strip along the edge of the bags to fold the bar down into it, and again to bring it back. It remembers how you left it.",
                   "Talent Planner: knows the Talented legacy perk. Levels in the plan start one level earlier per rank (5/5 = first point at level 5). A Talented perk dropdown lets you plan for a character with a different rank.",
               },
