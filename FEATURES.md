@@ -109,6 +109,8 @@ Gold-and-dark look for the Blizzard windows: Esc menu, character, reputation, sk
 - **Consumables**: self-updating Food, Drink, HP Potion, MP Potion, Bandage and Healthstone macros (conjured first), plus a Consumable Bar (flask, elixirs, Well Fed food, weapon stones / oils, potions, healthstones, explosives: best item you carry, gold edge when the buff is missing, right-click to choose, folds away on the bags), a per-character restock list bought at vendors, the best food and water for your level kept at so many stacks, and a gold floor.
 - **Cooldown bars**: any spell can go on your Cooldown bars by its ID.
 - **Automation** (all off until ticked): fast loot, auto quests (Shift to pause), auto release in battlegrounds, Ding message, decline duels and guild charters, combat cursor ring, party quest-complete announce, group level check (LFG listing and inside dungeons), accept resurrections (not while the caster fights), skip cinematics (Shift to watch), hide red error spam.
+- **Disenchant list** (Enchanters): the Disenchant button in the bags opens a list; click glowing gear to add it, then one button disenchants the next one on the list. Set items and your keep list are never offered.
+- **Portraits** on the player and target frames: 2D, 3D or class icon, off by default.
 - **Durability**: a line in the Warnings spot in place of Blizzard's armor figure, only when gear is worn or broken.
 - **Minimap tracking menu**: right-click the minimap.
 - **Quest reward coin**, **Kill Tracker** level-up alerts, **Combat Numbers** boxes with a Flash in place style.

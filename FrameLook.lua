@@ -109,6 +109,7 @@ function BL.PlaceName(f)
     end
     -- a long name gets smaller before it is cut (a locked name can't be measured: it stays and is cut at the percent)
     local w = Plain(f:GetWidth())
+    if w then w = w - (f.cysPortW or 0) end -- a portrait takes its share of the frame
     local F, S = Compat.Font(), Compat.FontSize
     for s = size, 9, -1 do
         f.name:SetFont(F, S(s), "OUTLINE")
@@ -161,6 +162,7 @@ function BL.Layout(f)
     end
     if f.exec then
         local w = Plain(f:GetWidth())
+        if w then w = w - (f.cysPortW or 0) end
         f.cysExecOK = w and w > 40 or false
         f.exec:ClearAllPoints()
         if f.cysExecOK then

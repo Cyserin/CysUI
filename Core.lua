@@ -604,6 +604,8 @@ if CysChangelog then
                   "Roll Tracker: raid attendance. Every boss pull in a raid saves who was there. Open it with the people button in the window header or /crt att, and copy it as CSV.",
                   "Friends window: manage your raid on the new Raids tab. The leader and assistants drag players to another group, or onto someone to swap them, out of combat. Right-click a player for whisper, leader, assistant, main tank, main assist, master looter, focus and remove. Loot rules, Ready check and Convert to raid are there too.",
                   "Friends window: the Raids tab also has the raids and dungeons this character is saved to, bosses down and when each one resets. Point at one for its boss list, Shift-click to link it in chat.",
+                  "Bags: a Disenchant window for Enchanters. The Disenchant button opens it next to your bags and your gear glows: click the pieces you want gone to put them on the list, then one button disenchants the next one on it, click after click. Only what you put there, never anything else.",
+                  "Unit Frames: portraits on the player and target frame. Pick 2D, 3D or the class icon for each, and the side they sit on. Off until you turn them on (Unit Frames page).",
                   "Consumable Bar: on top of the bags, click the thin strip along the edge of the bags to fold the bar down into it, and again to bring it back. It remembers how you left it.",
                   "Talent Planner: knows the Talented legacy perk. Levels in the plan start one level earlier per rank (5/5 = first point at level 5). A Talented perk dropdown lets you plan for a character with a different rank.",
               },

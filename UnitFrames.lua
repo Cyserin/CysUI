@@ -1204,7 +1204,138 @@ function UF.Enable()
     UF.SetupLeaderIcons()
     UF.ApplyPlayerPower()
     UF.DockToT()
+    UF.ApplyPortraits()
     C_Timer.After(3, function() UF.ApplyPlayerPower(); UF.DockToT() end) -- once more after the modules (Resource Bar, cast bars) are up
+end
+
+-- Health and power bar inside the frame, beside the portrait when there is one
+function UF.PlaceBars(f)
+    local p = f.cysPortW or 0
+    local l, r = 1 + (f.cysPortSide == "left" and p or 0), -1 - (f.cysPortSide == "right" and p or 0)
+    if f.power then
+        f.power:ClearAllPoints()
+        f.power:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", l, 1)
+        f.power:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", r, 1)
+    end
+    f.health:ClearAllPoints()
+    f.health:SetPoint("TOPLEFT", f, "TOPLEFT", l, -1)
+    if f.power and not f.powerHidden then f.health:SetPoint("BOTTOMRIGHT", f.power, "TOPRIGHT", 0, 1)
+    else f.health:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", r, 1) end
+end
+
+--------------------------------------------------------------------------------
+-- Portraits on the player and target frames: 2D, 3D or the class icon, a square inside the frame (off by default).
+-- Inside, so the frame keeps its size and everything docked to it stays where it is.
+--------------------------------------------------------------------------------
+do
+    local CLASS_SHEET = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
+    local KEY = { player = "portraitPlayer", target = "portraitTarget" }
+
+    local function Flat(p, unit)
+        if p.model then p.model:Hide() end
+        p.tex:SetTexCoord(0.15, 0.85, 0.15, 0.85) -- the game draws a round picture: its square middle
+        p.tex:Show()
+        if not pcall(SetPortraitTexture, p.tex, unit) then p.tex:Hide() end
+    end
+    local function Class(p, unit)
+        local ok, _, file = pcall(UnitClass, unit)
+        file = ok and CysUICompat.Plain(file)
+        local c = file and Flag(UnitIsPlayer(unit)) and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[file]
+        if not c then return false end
+        if p.model then p.model:Hide() end
+        p.tex:SetTexture(CLASS_SHEET)
+        p.tex:SetTexCoord(c[1] + 0.02, c[2] - 0.02, c[3] + 0.02, c[4] - 0.02)
+        p.tex:Show()
+        return true
+    end
+    local function Model(p, unit)
+        -- only units the game is drawing have a model
+        local ok, seen = pcall(function() return Flag(UnitIsVisible(unit)) end)
+        if not (ok and seen) then return false end
+        if not p.model then
+            local okM, m = pcall(CreateFrame, "PlayerModel", nil, p)
+            if not okM then return false end
+            m:SetPoint("TOPLEFT", p.tex, "TOPLEFT", 0, 0)
+            m:SetPoint("BOTTOMRIGHT", p.tex, "BOTTOMRIGHT", 0, 0)
+            m:EnableMouse(false) -- clicks belong to the frame
+            p.model = m
+        end
+        p.model:Show()
+        local set, done = pcall(function()
+            p.model:ClearModel()
+            local r = p.model:SetUnit(unit)
+            p.model:SetPortraitZoom(1)
+            return r ~= false
+        end)
+        if not (set and done) then p.model:Hide() return false end
+        p.tex:Hide()
+        return true
+    end
+
+    local function Fill(f)
+        local p = f.cysPort
+        if not (p and p.mode and p:IsVisible() and UnitExists(f.unit)) then return end
+        if p.mode == "class" and Class(p, f.unit) then return end
+        if p.mode == "3d" and Model(p, f.unit) then return end
+        Flat(p, f.unit) -- 2D, and what the other two fall back to (a monster has no class, a far unit no model)
+    end
+
+    local function Make(f)
+        local p = CreateFrame("Frame", nil, f)
+        p:SetFrameLevel(f:GetFrameLevel() + 1)
+        local bg = p:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(0.05, 0.055, 0.065, 1)
+        p.tex = p:CreateTexture(nil, "ARTWORK")
+        p.tex:SetAllPoints()
+        p.line = p:CreateTexture(nil, "OVERLAY") -- hairline between picture and bars
+        p.line:SetColorTexture(0, 0, 0, 1)
+        p.line:SetWidth(1)
+        f.cysPort = p
+        p:RegisterEvent("PLAYER_ENTERING_WORLD")
+        for _, e in ipairs({ "UNIT_PORTRAIT_UPDATE", "UNIT_MODEL_CHANGED", "UNIT_CONNECTION" }) do pcall(p.RegisterUnitEvent, p, e, f.unit) end
+        if f.unit == "target" then p:RegisterEvent("PLAYER_TARGET_CHANGED") end
+        p:SetScript("OnEvent", function() Fill(f) end)
+        p:SetScript("OnShow", function() Fill(f) end)
+        f:HookScript("OnSizeChanged", function() if p.mode then UF.ApplyPortraits() end end)
+        return p
+    end
+
+    -- sizes and places; safe to call any time, waits for the end of a fight
+    function UF.ApplyPortraits()
+        if InCombatLockdown() then AfterCombat(UF.ApplyPortraits) return end
+        for key, setting in pairs(KEY) do
+            local f = UF.frames[key]
+            local mode = DB()[setting]
+            if mode ~= "2d" and mode ~= "3d" and mode ~= "class" then mode = nil end
+            if f and f.health and (mode or f.cysPort) then
+                local p = f.cysPort or Make(f)
+                p.mode = mode
+                local out = DB().portraitSide ~= "inner"
+                local left = (key == "player") == out -- outer = away from the middle of the screen
+                f.cysPortSide = left and "left" or "right"
+                if mode then
+                    local w = floor(max(12, min(f:GetHeight() - 2, f:GetWidth() * 0.35)) + 0.5)
+                    f.cysPortW = w + 1
+                    p:ClearAllPoints(); p.line:ClearAllPoints()
+                    p:SetWidth(w)
+                    if left then
+                        p:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1); p:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 1, 1)
+                        p.line:SetPoint("TOPLEFT", p, "TOPRIGHT", 0, 0); p.line:SetPoint("BOTTOMLEFT", p, "BOTTOMRIGHT", 0, 0)
+                    else
+                        p:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1); p:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1, 1)
+                        p.line:SetPoint("TOPRIGHT", p, "TOPLEFT", 0, 0); p.line:SetPoint("BOTTOMRIGHT", p, "BOTTOMLEFT", 0, 0)
+                    end
+                else
+                    f.cysPortW = nil
+                end
+                p:SetShown(mode ~= nil)
+                UF.PlaceBars(f)
+                if f.cysBig then CUI.BigLook.Layout(f) end
+                Fill(f)
+            end
+        end
+    end
 end
 
 -- The player frame's own power bar. "auto" (default) hides it while Cys's Resource Bar is on and always shown,
@@ -1243,17 +1374,8 @@ function UF.ApplyPlayerPower()
     f.power:SetShown(not hide)
     if f.powerText then f.powerText:SetShown(not hide) end
     if hide and f.cysCostBar then f.cysCostBar:Hide() end
-    f.health:ClearAllPoints()
-    f.health:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
-    f.health:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
-    if hide then
-        f.health:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 1, 1)
-        f.health:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1, 1)
-    else
-        f.health:SetPoint("BOTTOMLEFT", f.power, "TOPLEFT", 0, 1)
-        f.health:SetPoint("BOTTOMRIGHT", f.power, "TOPRIGHT", 0, 1)
-        if was then UF:Update(f) end
-    end
+    UF.PlaceBars(f)
+    if was and not hide then UF:Update(f) end
     if f.cysBig then CUI.BigLook.Layout(f) end
     UF.FitPlayer()
     if CUI.ManaTickRefresh then CUI.ManaTickRefresh() end -- the mana line only stays on while this bar is hidden
@@ -1837,6 +1959,16 @@ CUI:RegisterPage("Unit Frames", function(page)
         function(v) db.playerPower = v; UF.ApplyPlayerPower() end, "Player power bar: ")
     ppBtn:SetPoint("TOPLEFT", 4, y - 6)
     y = y - 34
+    local PORTRAITS = { { "off", "off" }, { "2d", "2D picture" }, { "3d", "3D model" }, { "class", "class icon" } }
+    for _, row in ipairs({ { "portraitPlayer", "Player portrait: " }, { "portraitTarget", "Target portrait: " } }) do
+        W.Dropdown(page, 340, PORTRAITS, function() return db[row[1]] or "off" end,
+            function(v) db[row[1]] = v; UF.ApplyPortraits() end, row[2]):SetPoint("TOPLEFT", 4, y - 6)
+        y = y - 34
+    end
+    W.Dropdown(page, 340, { { "outer", "outer edges" }, { "inner", "toward the middle" } },
+        function() return db.portraitSide or "outer" end,
+        function(v) db.portraitSide = v; UF.ApplyPortraits() end, "Portrait side: "):SetPoint("TOPLEFT", 4, y - 6)
+    y = y - 34
     y = y - 4
     local function DebuffsChanged()
         UF.RebuildAuras()
@@ -1921,6 +2053,7 @@ CUI:RegisterPage("Unit Frames", function(page)
             "The line on top of target of target: green = the mob is on you, yellow = you are losing it, blue = on your co-tank, orange = loose. It follows Threat coloring on the Nameplates page.",
             "Clear of the cooldown bars: if a Cys Cooldown bar runs into the player or target frame, the frame (and its layout box) slides outward, same size, until there is a small gap; it goes back when the bar gets narrower.",
             "Debuffs under the target frame: yours are big and keep the same order (Warrior: Sunder Armor, Thunder Clap, Rend, Demoralizing Shout; Sunder, Thunder Clap and Demoralizing Shout count from any Warrior). Other players' sit small under them. The time turns orange for the last 5 seconds.",
+            "Portraits sit inside the frame, so it keeps its size. The class icon is for players; monsters show their 2D picture. A 3D model needs the unit close enough to be drawn, else you see the 2D picture.",
             "Raid frames have their own page (Raid Frames). Your own heals, big cooldowns, aggro and role icons are set there for both.",
             "Party outline colors: blue Magic, purple Curse, brown Disease, green Poison.",
             "Only debuffs I can remove goes by the cures you have learned (warlocks: Felhunter out).",

@@ -3799,15 +3799,18 @@ end)
 events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
 
 --------------------------------------------------------------------------------
--- Easy disenchant (Enchanters only). A button in the header, left of Sort:
---   left-click = DE mode on / off: eligible items glow; left-click one to disenchant it, right-click it to keep it.
--- The button itself never disenchants anything: you always pick the item. Closing the bags or a fight ends DE mode.
+-- Disenchant list (Enchanters only). A button in the header, left of Sort, opens the Disenchant window beside the bags:
+--   gear that can be disenchanted glows; left-click puts a piece on the list (or takes it off), right-click keeps it for good.
+--   The big button in the window disenchants the next piece ON THE LIST, one per click. Nothing is ever picked for you.
 -- Eligible: green or better armor / weapons, not in an Equipment Manager set, not on your keep list.
--- Epics and Bind on Equip blues ask first: the first click arms, a second click within 5 seconds disenchants.
--- The glowing items are secure buttons, so they only change out of combat; in combat they're taken off the window.
+-- Epics and Bind on Equip blues need a second click to get on the list.
+-- The list goes by the exact copy (item GUID), so sorting the bags or owning two of the same is fine.
+-- Only the big button is secure. Its window belongs to UIParent and is placed by numbers, so the bag window stays
+-- free in combat; the window closes when a fight starts.
 --------------------------------------------------------------------------------
 ;(function()
     if not header then return end
+    local W, T = CysUI.W, CysUI.W.T
     local DE_ID = 13262
     local function DEName()
         if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(DE_ID) end
@@ -3819,52 +3822,89 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
     end
     CysBagsDB.deKeep = CysBagsDB.deKeep or {}
     local keep = CysBagsDB.deKeep
-    local skip = {}           -- links that failed this session (skill too low, can't be disenchanted)
-    local armed, armedAt      -- "bag:slot:link" waiting for its second click
-    local lastTry             -- { link, t } of the last cast, to catch an error right after it
+    local list = {}           -- { guid, link, itemID, icon, fails } in the order they go
+    local armed, armedAt      -- guid waiting for its second click
+    local lastTry             -- { guid, t } of the last click, until its cast starts or an error comes
+    local casting, waiting    -- guid being disenchanted; { guid, t } done, still in the bags until it is looted
     local deMode = false
-    local layoutKey, movedAt = "", 0 -- when the glowing items last changed places
-    local SETTLE = 0.7        -- clicks this soon after that are ignored: another item may have slid under the mouse
+    local win, scroll = nil, 0
+    local ROWS, ROW_H, WIDTH = 8, 22, 236
+    local PURPLE = { 0.75, 0.45, 1, 1 }
     local GOLD = "|cFFFFD100Cys's Bags|r: "
 
     local function Eligible(bag, slot)
-        local _, _, locked, quality, link, itemID = GetSlotItem(bag, slot)
-        if not itemID or not link or locked then return end
+        local icon, _, locked, quality, link, itemID = GetSlotItem(bag, slot)
+        if not itemID or not link then return end
         if not quality or quality < 2 or quality > 4 then return end
         local _, _, _, equipLoc, _, classID = GetItemInfoInstant(itemID)
         if (classID ~= 2 and classID ~= 4) or not equipLoc or NO_ILVL[equipLoc] then return end
-        if setLookup[itemID] or keep[itemID] or skip[link] then return end
+        if setLookup[itemID] or keep[itemID] then return end
         local ask = quality == 4 or (quality == 3 and IsBoE(bag, slot))
-        return link, itemID, ask, quality
+        return link, itemID, ask, quality, locked, icon
     end
-    local function CountItems()
-        local n = 0
+    local function GUID(bag, slot)
+        local ok, g = pcall(function() return C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(bag, slot)) end)
+        return ok and g or nil
+    end
+    local function EachItem(fn)
         for bag = FIRST_BAG, LAST_NORMAL_BAG do
-            for slot = 1, GetNumSlots(bag) do if Eligible(bag, slot) then n = n + 1 end end
-        end
-        return n
-    end
-    local function Macro(bag, slot)
-        return "/cast " .. (DEName() or "Disenchant") .. "\n/use " .. bag .. " " .. slot
-    end
-    -- returns the macro to run for this click, or "" (armed / nothing to do)
-    local function ClickFor(bag, slot, link, ask)
-        if ask then
-            local key = bag .. ":" .. slot .. ":" .. link
-            if armed ~= key or GetTime() - (armedAt or 0) > 5 then
-                armed, armedAt = key, GetTime()
-                print(GOLD .. "click again within 5 seconds to disenchant " .. link .. ".")
-                return ""
+            for slot = 1, GetNumSlots(bag) do
+                local link, itemID, ask, quality, locked, icon = Eligible(bag, slot)
+                local g = link and GUID(bag, slot)
+                if g then fn(bag, slot, g, link, itemID, ask, quality, locked, icon) end
             end
         end
-        armed = nil
-        lastTry = { link = link, t = GetTime() }
-        return Macro(bag, slot)
+    end
+    local function Index(g)
+        for i, e in ipairs(list) do if e.guid == g then return i end end
     end
 
-    -- holder for the secure buttons while in combat (nothing secure stays inside the bag window then)
-    local parking = CreateFrame("Frame", nil, UIParent)
-    parking:Hide()
+    -- the list follows the bags: what is gone (or was kept / put in a set since) drops off
+    local function Prune()
+        local there = {}
+        EachItem(function(bag, slot, g, link, _, _, _, locked) there[g] = { bag, slot, link, locked } end)
+        for i = #list, 1, -1 do
+            local at = there[list[i].guid]
+            if at then list[i].at = at else table.remove(list, i) end
+        end
+        if waiting and not there[waiting.guid] then waiting = nil end
+    end
+
+    local PaintWindow
+    local function Status(text) if win then win.status:SetText(text or "") end end
+
+    -- left-click on a glowing piece
+    local function Toggle(bag, slot)
+        local link, itemID, ask, _, _, icon = Eligible(bag, slot)
+        local g = link and GUID(bag, slot)
+        if not g then return end
+        local i = Index(g)
+        if i then
+            if g ~= casting then table.remove(list, i) end
+        else
+            if ask and not (armed == g and GetTime() - (armedAt or 0) <= 5) then
+                armed, armedAt = g, GetTime()
+                Status("|cFFFFBF26Click it again to add it.|r")
+                print(GOLD .. "click again within 5 seconds to put " .. link .. " on the disenchant list.")
+                return
+            end
+            armed = nil
+            list[#list + 1] = { guid = g, link = link, itemID = itemID, icon = icon }
+            Status()
+        end
+        CysBags:UpdateDisenchant()
+    end
+    local function AddGreens()
+        local n = 0
+        EachItem(function(_, _, g, link, itemID, _, quality, _, icon)
+            if quality == 2 and CysBagsDB.overrides[itemID] ~= "PINNED" and not Index(g) then
+                list[#list + 1] = { guid = g, link = link, itemID = itemID, icon = icon }
+                n = n + 1
+            end
+        end)
+        CysBags:UpdateDisenchant()
+        Status(n > 0 and (n .. (n == 1 and " green added." or " greens added.") .. " Look the list over.") or "No more greens to add.")
+    end
 
     local btn = CreateFrame("Button", "CysBagsDisenchantButton", header)
     btn:SetSize(18, 18)
@@ -3872,58 +3912,44 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
     btn.icon:SetAllPoints()
     btn.icon:SetTexture("Interface\\Icons\\INV_Enchant_Disenchant")
     btn.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    btn.icon:SetVertexColor(0.8, 0.8, 0.8)
     btn.edges = CreateBorder(btn, 1, C.accent, "OVERLAY")
-    ShowBorder(btn.edges, false)
     btn:RegisterForClicks("LeftButtonUp")
     btn:SetPoint("RIGHT", CysBags.sortBtn, "LEFT", -8, 0)
-
-    local overlays, used = {}, 0
-    local function ReleaseOverlays()
-        for i = 1, #overlays do
-            local o = overlays[i]
-            o:SetAttribute("macrotext", "")
-            o:SetParent(parking); o:ClearAllPoints(); o:Hide()
-        end
-        used = 0
+    local function PaintButton()
+        ShowBorder(btn.edges, deMode)
+        btn.icon:SetVertexColor(deMode and 1 or 0.8, deMode and 0.75 or 0.8, deMode and 1 or 0.8)
     end
+    PaintButton()
+
+    ---------------------------------------------------------------- the glow on the bag items
+    local overlays, used = {}, 0
     local function Overlay()
         used = used + 1
         local o = overlays[used]
         if o then return o end
-        o = CreateFrame("Button", nil, parking, "SecureActionButtonTemplate")
-        o:RegisterForClicks("AnyUp")
-        o:SetAttribute("useOnKeyDown", false) -- Forever acts on the press by default, and an AnyUp button never sees one
-        o:SetAttribute("type", "macro")
-        o:SetAttribute("macrotext", "")
-        o.fill = SolidTexture(o, "ARTWORK", { 0.6, 0.3, 1, 0.18 })
+        o = CreateFrame("Button", nil, frame)
+        o:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        o.fill = SolidTexture(o, "ARTWORK", { 0.6, 0.3, 1, 0.14 })
         o.fill:SetAllPoints()
-        o.edges = CreateBorder(o, 2, { 0.75, 0.45, 1, 1 }, "OVERLAY")
-        o:SetScript("PreClick", function(self, mouse)
-            if InCombatLockdown() then return end
+        o.edges = CreateBorder(o, 1, PURPLE, "OVERLAY")
+        o.on = SolidTexture(o, "ARTWORK", { 0.6, 0.3, 1, 0.45 }, 1)
+        o.on:SetAllPoints()
+        o.num = CreateText(o, 14, { 1, 1, 1 }, "CENTER")
+        o.num:SetPoint("CENTER", 0, 0)
+        o:SetScript("OnClick", function(self, mouse)
             if mouse == "RightButton" then
-                self:SetAttribute("macrotext", "")
-                if self.itemID then
-                    keep[self.itemID] = true
-                    print(GOLD .. (self.link or "item") .. " added to your keep list (never disenchanted).")
-                end
-                C_Timer.After(0, function() CysBags:UpdateDisenchant() end)
-                return
+                keep[self.itemID] = true
+                print(GOLD .. (self.link or "item") .. " added to your keep list (never disenchanted).")
+                CysBags:UpdateDisenchant()
+            else
+                Toggle(self.bag, self.slot)
             end
-            self:SetAttribute("macrotext", "")
-            -- only a left-click, only on the item that was glowing here, and not while one is still being disenchanted
-            if mouse ~= "LeftButton" or GetTime() - movedAt < SETTLE or (UnitCastingInfo and UnitCastingInfo("player")) then return end
-            local link, _, ask = Eligible(self.bag, self.slot)
-            if link and link == self.link then self:SetAttribute("macrotext", ClickFor(self.bag, self.slot, link, ask)) end
-        end)
-        o:SetScript("PostClick", function(self)
-            if not InCombatLockdown() then self:SetAttribute("macrotext", "") end
         end)
         o:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             pcall(GameTooltip.SetBagItem, GameTooltip, self.bag, self.slot)
             GameTooltip:AddLine(" ")
-            GameTooltip:AddLine("Left-click: disenchant", 0.75, 0.45, 1)
+            GameTooltip:AddLine(self.listed and "Left-click: take it off the disenchant list" or "Left-click: put it on the disenchant list", 0.75, 0.45, 1)
             GameTooltip:AddLine("Right-click: keep (never disenchant)", 0.8, 0.8, 0.8)
             GameTooltip:Show()
         end)
@@ -3931,117 +3957,293 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
         overlays[used] = o
         return o
     end
-
     local function BuildOverlays()
-        ReleaseOverlays()
-        if not deMode or InCombatLockdown() or not (frame and frame:IsShown()) then layoutKey = "" return end
-        local places = {}
-        for bag = FIRST_BAG, LAST_NORMAL_BAG do
-            for slot = 1, GetNumSlots(bag) do
+        used = 0
+        if deMode and frame and frame:IsShown() then
+            EachItem(function(bag, slot, g, link, itemID)
                 local item = buttons[bag] and buttons[bag][slot]
-                local link, itemID = Eligible(bag, slot)
-                if link and item and item:IsVisible() then
+                if item and item:IsVisible() then
                     local o = Overlay()
                     o.bag, o.slot, o.link, o.itemID = bag, slot, link, itemID
                     o:SetParent(item)
                     o:SetFrameLevel(item:GetFrameLevel() + 10)
+                    o:ClearAllPoints()
                     o:SetAllPoints(item)
+                    o.listed = Index(g)
+                    o.on:SetShown(o.listed and true or false)
+                    o.num:SetText(o.listed or "")
                     o:Show()
-                    places[#places + 1] = format("%d:%d:%s:%d:%d", bag, slot, itemID, item:GetLeft() or 0, item:GetTop() or 0)
                 end
+            end)
+        end
+        for i = used + 1, #overlays do overlays[i]:Hide() end
+    end
+
+    ---------------------------------------------------------------- the window
+    local function PlaceWindow()
+        if not win or InCombatLockdown() then return end
+        local l, t, r = frame:GetLeft(), frame:GetTop(), frame:GetRight()
+        if not (l and t and r) then return end
+        win.atL, win.atT = l, t
+        local k = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        win:ClearAllPoints()
+        if l * k < WIDTH + 10 then win:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", r * k + 4, t * k)
+        else win:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", l * k - 4, t * k) end
+    end
+
+    local function BuildWindow()
+        win = CreateFrame("Frame", "CysDisenchantFrame", UIParent)
+        win:Hide()
+        win:SetSize(WIDTH, 118 + ROWS * ROW_H + 40)
+        win:SetFrameStrata(frame:GetFrameStrata())
+        win:SetFrameLevel(frame:GetFrameLevel() + 30)
+        win:EnableMouse(true)
+        win:SetClampedToScreen(true)
+        SolidTexture(win, "BACKGROUND", C.bg):SetAllPoints()
+        CreateBorder(win, 1, C.border, "BORDER")
+        local title = CreateText(win, 14, C.accent)
+        title:SetPoint("TOPLEFT", 12, -10)
+        title:SetText("Disenchant")
+        win.count = CreateText(win, 11, C.dim)
+        win.count:SetPoint("LEFT", title, "RIGHT", 8, 0)
+        local close = CreateFrame("Button", nil, win)
+        close:SetSize(20, 20)
+        close:SetPoint("TOPRIGHT", -6, -6)
+        close.text = W.CloseGlyph(close, { 1, 1, 1 })
+        close:SetScript("OnClick", function() CysBags:SetDisenchantMode(false) end)
+
+        -- the only secure button here: casts Disenchant on the first piece of the list
+        local go = CreateFrame("Button", "CysDisenchantNext", win, "SecureActionButtonTemplate")
+        go:SetPoint("TOPLEFT", 10, -36)
+        go:SetPoint("TOPRIGHT", -10, -36)
+        go:SetHeight(44)
+        go:RegisterForClicks("AnyUp")
+        go:SetAttribute("useOnKeyDown", false) -- Forever acts on the press by default, and an AnyUp button never sees one
+        go:SetAttribute("type", "macro")
+        go:SetAttribute("macrotext", "")
+        go.bg = SolidTexture(go, "BACKGROUND", { 0.30, 0.16, 0.46, 1 })
+        go.bg:SetAllPoints()
+        go.edges = CreateBorder(go, 1, PURPLE, "BORDER")
+        go.icon = go:CreateTexture(nil, "ARTWORK")
+        go.icon:SetSize(32, 32)
+        go.icon:SetPoint("LEFT", 6, 0)
+        go.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        go.label = CreateText(go, 11, { 0.86, 0.74, 1 })
+        go.label:SetPoint("TOPLEFT", 46, -7)
+        go.item = CreateText(go, 13, { 1, 1, 1 })
+        go.item:SetPoint("BOTTOMLEFT", 46, 7)
+        go.item:SetPoint("RIGHT", -6, 0)
+        go.item:SetWordWrap(false)
+        go:SetScript("PreClick", function(self, mouse)
+            if InCombatLockdown() then return end
+            self:SetAttribute("macrotext", "")
+            if mouse ~= "LeftButton" then return end
+            local now = GetTime()
+            if casting or (UnitCastingInfo and UnitCastingInfo("player")) or (lastTry and now - lastTry.t < 0.5) then return end
+            Prune()
+            if waiting and now - waiting.t < 4 then Status("Loot the last one first.") return end
+            local e = list[1]
+            if not e then PaintWindow() return end
+            if e.at[4] then Status("That item is busy, try again.") return end -- locked: being moved or looted
+            lastTry = { guid = e.guid, t = now }
+            Status()
+            self:SetAttribute("macrotext", "/cast " .. (DEName() or "Disenchant") .. "\n/use " .. e.at[1] .. " " .. e.at[2])
+        end)
+        go:SetScript("PostClick", function(self) if not InCombatLockdown() then self:SetAttribute("macrotext", "") end end)
+        go:SetScript("OnEnter", function(self)
+            self.bg:SetColorTexture(0.38, 0.21, 0.57, 1)
+            local e = list[1]
+            if not e then return end
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            pcall(GameTooltip.SetBagItem, GameTooltip, e.at[1], e.at[2])
+            GameTooltip:Show()
+        end)
+        go:SetScript("OnLeave", function(self) self.bg:SetColorTexture(0.30, 0.16, 0.46, 1); GameTooltip:Hide() end)
+        win.go = go
+
+        win.status = CreateText(win, 11, C.dim)
+        win.status:SetPoint("TOPLEFT", 12, -86)
+        win.status:SetPoint("RIGHT", -10, 0)
+        win.status:SetWordWrap(false)
+
+        win.rows = {}
+        for i = 1, ROWS do
+            local r = CreateFrame("Button", nil, win)
+            r:SetPoint("TOPLEFT", 10, -104 - (i - 1) * ROW_H)
+            r:SetPoint("TOPRIGHT", -10, -104 - (i - 1) * ROW_H)
+            r:SetHeight(ROW_H)
+            r.hl = SolidTexture(r, "BACKGROUND", { 1, 1, 1, 0.05 })
+            r.hl:SetAllPoints(); r.hl:Hide()
+            r.num = CreateText(r, 10, C.dim, "RIGHT")
+            r.num:SetPoint("LEFT", 0, 0)
+            r.num:SetWidth(16)
+            r.icon = r:CreateTexture(nil, "ARTWORK")
+            r.icon:SetSize(16, 16)
+            r.icon:SetPoint("LEFT", 21, 0)
+            r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            r.name = CreateText(r, 12, C.text)
+            r.name:SetPoint("LEFT", 42, 0)
+            r.name:SetPoint("RIGHT", -20, 0)
+            r.name:SetWordWrap(false)
+            local x = CreateFrame("Button", nil, r)
+            x:SetSize(16, 16)
+            x:SetPoint("RIGHT", 0, 0)
+            W.CloseGlyph(x, C.dim, true)
+            x:SetScript("OnClick", function()
+                if r.entry and r.entry.guid ~= casting then
+                    local at = Index(r.entry.guid)
+                    if at then table.remove(list, at) end
+                    CysBags:UpdateDisenchant()
+                end
+            end)
+            r:SetScript("OnEnter", function(s)
+                if not s.entry then return end
+                s.hl:Show()
+                GameTooltip:SetOwner(s, "ANCHOR_LEFT")
+                pcall(GameTooltip.SetBagItem, GameTooltip, s.entry.at[1], s.entry.at[2])
+                GameTooltip:Show()
+            end)
+            r:SetScript("OnLeave", function(s) s.hl:Hide(); GameTooltip:Hide() end)
+            win.rows[i] = r
+        end
+        win.more = CreateText(win, 10, C.dim, "CENTER")
+        win.more:SetPoint("TOP", 0, -106 - ROWS * ROW_H)
+        win.empty = CreateText(win, 12, C.dim)
+        win.empty:SetPoint("TOPLEFT", 12, -110)
+        win.empty:SetWidth(WIDTH - 24)
+        win.empty:SetText("Click the glowing gear in your bags to put it on this list. Right-click a piece to keep it for good.")
+        win:EnableMouseWheel(true)
+        win:SetScript("OnMouseWheel", function(_, d) scroll = scroll - d; PaintWindow() end)
+
+        local add = W.Button(win, 104, 24, "Add all greens")
+        add:SetPoint("BOTTOMLEFT", 10, 10)
+        add:SetScript("OnClick", AddGreens)
+        local clear = W.Button(win, 104, 24, "Clear list")
+        clear:SetPoint("BOTTOMRIGHT", -10, 10)
+        clear:SetScript("OnClick", function()
+            for i = #list, 1, -1 do if list[i].guid ~= casting then table.remove(list, i) end end
+            Status()
+            CysBags:UpdateDisenchant()
+        end)
+        -- follow the bag window when it is dragged or changes size
+        local wait = 0
+        win:SetScript("OnUpdate", function(_, dt)
+            wait = wait + dt
+            if wait < 0.1 then return end
+            wait = 0
+            if frame:GetLeft() ~= win.atL or frame:GetTop() ~= win.atT then PlaceWindow() end
+        end)
+    end
+
+    function PaintWindow()
+        if not (win and win:IsShown()) then return end
+        local n = #list
+        scroll = max(0, min(scroll, n - ROWS))
+        win.count:SetText(n > 0 and (n .. " on the list") or "")
+        local e = list[1]
+        win.go.icon:SetTexture(e and e.icon or "Interface\\Icons\\INV_Enchant_Disenchant")
+        win.go.icon:SetDesaturated(not e)
+        win.go.label:SetText(e and (casting and "Disenchanting..." or "Disenchant next") or "Disenchant next")
+        win.go.item:SetText(e and e.link:gsub("[%[%]]", "") or "|cFF8A8A8AThe list is empty|r")
+        win.go:SetAlpha(e and 1 or 0.5)
+        win.empty:SetShown(n == 0)
+        for i, r in ipairs(win.rows) do
+            local it = list[i + scroll]
+            r.entry = it
+            r:SetShown(it ~= nil)
+            if it then
+                r.num:SetText(i + scroll)
+                r.icon:SetTexture(it.icon)
+                r.name:SetText((it.link:gsub("[%[%]]", "")) .. (it.fails and "  |cFFF25A4Dfailed|r" or ""))
             end
         end
-        local key = table.concat(places, " ")
-        if key ~= layoutKey then layoutKey, movedAt = key, GetTime() end
+        local below = n - ROWS - scroll
+        win.more:SetText((below > 0 and (below .. " more - scroll")) or (scroll > 0 and "scroll up for more") or "")
     end
 
     function CysBags:UpdateDisenchant()
-        if InCombatLockdown() then return end
         local known = Knows()
-        btn:SetShown(known)
-        if CysBags.one then CysBags:PlaceHeader() end -- the search box makes room for it
+        if not InCombatLockdown() then
+            btn:SetShown(known)
+            if CysBags.one then CysBags:PlaceHeader() end -- the search box makes room for it
+        end
         if not known then deMode = false end
-        ShowBorder(btn.edges, deMode)
-        btn.icon:SetVertexColor(deMode and 1 or 0.8, deMode and 0.75 or 0.8, deMode and 1 or 0.8)
+        PaintButton()
+        if deMode then Prune() end
         BuildOverlays()
+        PaintWindow()
     end
     function CysBags:SetDisenchantMode(on)
-        if on and InCombatLockdown() then print(GOLD .. "DE mode works after the fight.") return end
+        if on and InCombatLockdown() then print(GOLD .. "disenchanting works after the fight.") return end
         deMode, armed = on and true or false, nil
-        self:UpdateDisenchant()
-        if deMode and CountItems() == 0 then
-            deMode = false
-            self:UpdateDisenchant()
-            print(GOLD .. "nothing to disenchant (green or better armor and weapons not in a set or on your keep list).")
-            return
+        if deMode then
+            if not win then BuildWindow() end
+            PlaceWindow()
+            Status()
+            win:Show()
+        elseif win and not InCombatLockdown() then
+            win:Hide()
         end
-        print(GOLD .. "DE mode " .. (deMode and "on: eligible items glow. Left-click one to disenchant it, right-click to keep it." or "off."))
+        self:UpdateDisenchant()
     end
 
     btn:SetScript("OnClick", function() CysBags:SetDisenchantMode(not deMode) end)
     btn:SetScript("OnEnter", function(self)
         self.icon:SetVertexColor(1, 1, 1)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText("Disenchant", 1, 1, 1)
-        GameTooltip:AddLine("Click: DE mode " .. (deMode and "off." or "on. Green or better armor and weapons glow (not the ones in an equipment set or on your keep list)."), 0.8, 0.8, 0.8, true)
-        GameTooltip:AddLine("Then left-click an item in your bags to disenchant it, or right-click it to keep it.", 0.8, 0.8, 0.8, true)
-        GameTooltip:AddLine("Epics and Bind on Equip blues need a second click.", 0.8, 0.8, 0.8, true)
-        local count = CountItems()
-        GameTooltip:AddLine(" ")
-        if count > 0 then GameTooltip:AddDoubleLine("Can be disenchanted:", count, 1, 0.82, 0, 1, 1, 1)
-        else GameTooltip:AddLine("Nothing to disenchant.", 0.6, 0.6, 0.6) end
+        GameTooltip:SetText("Disenchant list", 1, 1, 1)
+        GameTooltip:AddLine("Click to open or close it. Gear that can be disenchanted glows (not what is in an equipment set or on your keep list).", 0.8, 0.8, 0.8, true)
+        GameTooltip:AddLine("Click the pieces you want gone, then use the button in the window: one click, one item.", 0.8, 0.8, 0.8, true)
         local n = 0
         for _ in pairs(keep) do n = n + 1 end
         if n > 0 then GameTooltip:AddLine("Keep list: " .. n .. " item(s). /cbags dekeep clear to empty it.", 0.6, 0.6, 0.6, true) end
         GameTooltip:Show()
     end)
-    btn:SetScript("OnLeave", function(self)
-        ShowBorder(self.edges, deMode)
-        self.icon:SetVertexColor(deMode and 1 or 0.8, deMode and 0.75 or 0.8, deMode and 1 or 0.8)
-        GameTooltip:Hide()
-    end)
+    btn:SetScript("OnLeave", function() PaintButton(); GameTooltip:Hide() end)
 
-    -- after every bag redraw the glowing items follow; the window closing drops them
-    hooksecurefunc(CysBags, "Refresh", function() if deMode then BuildOverlays() end end)
-    -- (and end DE mode, so a click on an item the next time you open your bags is a normal click)
+    -- after every bag redraw the glow and the list follow; closing the bags closes the window (the list is kept)
+    hooksecurefunc(CysBags, "Refresh", function() if deMode then CysBags:UpdateDisenchant() end end)
     if frame then
-        frame:HookScript("OnHide", function()
-            deMode, armed, layoutKey = false, nil, ""
-            if not InCombatLockdown() then ReleaseOverlays() end
-            ShowBorder(btn.edges, false)
-            btn.icon:SetVertexColor(0.8, 0.8, 0.8)
-        end)
+        frame:HookScript("OnHide", function() if deMode then CysBags:SetDisenchantMode(false) end end)
     end
 
     local ev = CreateFrame("Frame")
-    ev:RegisterEvent("PLAYER_REGEN_DISABLED")
-    ev:RegisterEvent("PLAYER_REGEN_ENABLED")
-    ev:RegisterEvent("SPELLS_CHANGED")
-    ev:RegisterEvent("UI_ERROR_MESSAGE")
-    ev:RegisterEvent("PLAYER_ENTERING_WORLD")
-    pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_START", "player")
-    ev:SetScript("OnEvent", function(_, event)
+    for _, e in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "SPELLS_CHANGED", "UI_ERROR_MESSAGE", "PLAYER_ENTERING_WORLD" }) do
+        ev:RegisterEvent(e)
+    end
+    for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_STOP" }) do
+        pcall(ev.RegisterUnitEvent, ev, e, "player")
+    end
+    ev:SetScript("OnEvent", function(_, event, _, message)
         if event == "PLAYER_REGEN_DISABLED" then
-            -- the last moment secure buttons can be touched: take them off the bag window
-            deMode, armed, layoutKey = false, nil, ""
-            ReleaseOverlays()
-            ShowBorder(btn.edges, false)
-            btn.icon:SetVertexColor(0.8, 0.8, 0.8)
+            -- the last moment the window with the secure button can be hidden
+            casting, lastTry = nil, nil
+            if deMode then CysBags:SetDisenchantMode(false) end
         elseif event == "UNIT_SPELLCAST_START" then
-            lastTry = nil -- it is being disenchanted: an error from here on is about something else
-        elseif event == "UI_ERROR_MESSAGE" then
-            -- a disenchant that failed (skill too low, can't be disenchanted): skip that item this session
+            if lastTry then casting, lastTry = lastTry.guid, nil; PaintWindow() end
+        elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+            if casting then waiting = { guid = casting, t = GetTime() }; casting = nil; PaintWindow() end
+        elseif event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_STOP" then
+            if casting then casting = nil; PaintWindow() end -- still first on the list
+        elseif event == "UI_ERROR_MESSAGE" or event == "UNIT_SPELLCAST_FAILED" then
+            -- it never started (skill too low, can't be disenchanted, moving...): to the end of the list, marked
             if lastTry and GetTime() - lastTry.t < 1.5 then
-                skip[lastTry.link] = true
-                print(GOLD .. "skipping " .. lastTry.link .. " this session (it couldn't be disenchanted).")
+                local i = Index(lastTry.guid)
                 lastTry = nil
+                if i then
+                    local e = table.remove(list, i)
+                    e.fails = (e.fails or 0) + 1
+                    list[#list + 1] = e
+                end
                 CysBags:UpdateDisenchant()
+                message = event == "UI_ERROR_MESSAGE" and CysUICompat.Plain(message)
+                Status("|cFFF25A4D" .. (type(message) == "string" and message or "That didn't work.") .. "|r")
             end
         else
             CysBags:UpdateDisenchant()
         end
     end)
-    CysBags.ClearDisenchantKeep = function() wipe(keep); wipe(skip) end
+    CysBags.ClearDisenchantKeep = function() wipe(keep) end
     CysBags:UpdateDisenchant()
 end)()
 
