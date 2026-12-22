@@ -4126,11 +4126,8 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
             CysBags:UpdateDisenchant()
         end)
         -- follow the bag window when it is dragged or changes size
-        local wait = 0
-        win:SetScript("OnUpdate", function(_, dt)
-            wait = wait + dt
-            if wait < 0.1 then return end
-            wait = 0
+        -- (every frame, so it moves as one with them; it only does something while they move)
+        win:SetScript("OnUpdate", function()
             if frame:GetLeft() ~= win.atL or frame:GetTop() ~= win.atT then PlaceWindow() end
         end)
     end
