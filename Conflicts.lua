@@ -61,6 +61,7 @@ local LIST = {
     { addon = "ForeverCombatText",  label = "Forever Combat Text", modules = { "combattext" } },
     { addon = "Consumable-Connoisseur", label = "Connoisseur & Restocker", modules = { "consumables" } },
     { addon = "ForeverFishing",     label = "Forever Fishing",    modules = { "fishing" } },
+    { addon = "WaylaidCrateFiller", label = "Cheapest Waylaid Crate Filler", modules = { "crates" } },
     { addon = "AVRepTracker",       label = "AV Rep Tracker",     modules = { "avrep" } },
     -- overlaps one setting, not a whole module: the answer switches that setting (picked)
     { addon = "AutoCarrotForever",  label = "AutoCarrot Forever", modules = {}, feature = "the Carrot on a Stick setting on the Trinkets page",

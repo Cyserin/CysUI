@@ -36,6 +36,7 @@ Cys's UI runs on its own: none of these are required. Two features get their inf
 | **Forever Leveling BiS** | **Best Dungeons** (`/cysbest`) needs it: it knows what drops where and what each piece is worth to your spec | Best Dungeons stays empty and tells you why |
 | **Forever Leveling BiS** | **Upgrade** scores gear with its stat weights for your spec and level. On by itself when the addon is installed, with a switch on the Upgrade page | Upgrade uses your own stat weights or a SixtyUpgrades import |
 | **Auctionator** or **TradeSkillMaster** | Auction prices in the disenchant window: what the materials are worth, and which gear is worth more sold | Vendor prices only |
+| **Auctionator** or **TradeSkillMaster** | Crate Tracker: price estimates while the Auction House is closed | Prices only at the Auction House |
 | **Auctionator** | The price next to armor kit suggestions on tooltips | The suggestion shows without a price |
 | **Cys's Guild Hall**, **Cys's Audit** | Get their own entry in CysUI Home | CysUI Home leaves them out |
 | **Cys's Guild Hall** | The Guild Recruiter skips players on your guild's do not invite list | The recruiter only knows the removals it saw itself |
@@ -72,7 +73,7 @@ By hand:
 | `/cysfish` | Fishing mode on or off: pole on, one key to cast and reel in, weapons back after |
 | `/cysav` | Alterac Valley reputation: what each battle gave you, and about how many are left to Exalted |
 | `/cysready` | Ready check window |
-| `/cuicrates` | Crate Tracker |
+| `/cuicrates` | Crate Tracker: the cheapest pack for each Waylaid crate, bought and filled a click at a time |
 | `/cuirecruit` | Guild Recruiter |
 | `/crt` | Roll tracker |
 | `/cystotems` | Totem loadouts (`load`, `save`, `list`), Shaman |
