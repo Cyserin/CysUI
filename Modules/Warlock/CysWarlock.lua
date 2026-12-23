@@ -172,12 +172,53 @@ local function PlaceList(s, fresh) -- the side you picked; Automatic = below, or
     s.list:SetPoint(s.up and "BOTTOMLEFT" or "TOPLEFT", s.b, s.up and "TOPLEFT" or "BOTTOMLEFT", 0, s.up and 2 or -2)
 end
 
+-- the highest rank you know of each Curse and Bane: that is the one the buttons cast, and the one the tooltips show
+local ids = {}
+local function ReadIDs()
+    local B, best = C_SpellBook, {}
+    wipe(ids)
+    if not (B and B.GetNumSpellBookSkillLines and B.GetSpellBookItemInfo) then return end
+    local SPELL = Enum.SpellBookItemType and Enum.SpellBookItemType.Spell
+    for t = 1, B.GetNumSpellBookSkillLines() or 0 do
+        local line = B.GetSpellBookSkillLineInfo(t)
+        for i = line and line.itemIndexOffset + 1 or 1, line and line.itemIndexOffset + line.numSpellBookItems or 0 do
+            local ok, info = pcall(B.GetSpellBookItemInfo, i, Enum.SpellBookSpellBank.Player)
+            if ok and info and info.name and info.spellID and (not SPELL or info.itemType == SPELL)
+                and (info.name:find(slots[1].match) or info.name:find(slots[2].match)) then
+                local sub = info.subName
+                if not sub or sub == "" then sub = C_Spell and C_Spell.GetSpellSubtext and C_Spell.GetSpellSubtext(info.spellID) end
+                local rank = tonumber((sub or ""):match("(%d+)")) or 1
+                if rank >= (best[info.name] or 0) then best[info.name], ids[info.name] = rank, info.spellID end
+            end
+        end
+    end
+end
+
+-- the game's own tooltip for a spell; its name when the game has none
+local function SpellTip(name)
+    if not (ids[name] and pcall(GameTooltip.SetSpellByID, GameTooltip, ids[name])) then
+        GameTooltip:AddLine(name, 1, 0.82, 0)
+    end
+end
+
+local function RowTip(s, c) -- beside the list, so it covers none of the choices
+    if not c.spell then return end
+    local right = s.list:GetRight()
+    local left = right and right * s.list:GetEffectiveScale() > UIParent:GetWidth() * UIParent:GetEffectiveScale() * 0.7
+    GameTooltip:SetOwner(c, "ANCHOR_NONE")
+    GameTooltip:ClearAllPoints()
+    GameTooltip:SetPoint(left and "TOPRIGHT" or "TOPLEFT", c, left and "TOPLEFT" or "TOPRIGHT", left and -6 or 6, 0)
+    SpellTip(c.spell)
+    GameTooltip:AddLine(c.spell == s.now and "On the button now" or "Click to put it on the button", 0.63, 0.65, 0.69)
+    GameTooltip:Show()
+end
+
 local function Tip(s) -- always on the other side of the button than the list, and gone while the list is open
     if not s.now or s.list:IsShown() then return end
     GameTooltip:SetOwner(s.b, "ANCHOR_NONE")
     GameTooltip:ClearAllPoints()
     GameTooltip:SetPoint(s.up and "TOPLEFT" or "BOTTOMLEFT", s.b, s.up and "BOTTOMLEFT" or "TOPLEFT", 0, s.up and -4 or 4)
-    GameTooltip:AddLine(s.now, 1, 0.82, 0)
+    SpellTip(s.now)
     GameTooltip:AddLine("Click to cast on your target", 0.95, 0.95, 0.95)
     if #s.known > 1 then GameTooltip:AddLine("Hold Alt here to pick another " .. s.word, 0.63, 0.65, 0.69) end
     GameTooltip:Show()
@@ -259,6 +300,9 @@ local function Row(s, i)
     c.hl:SetColorTexture(1, 1, 1, 0.08)
     SecureHandlerSetFrameRef(c, "main", s.b)
     c:SetAttribute("_onclick", PICK)
+    c:HookScript("OnEnter", function() RowTip(s, c) end)
+    c:HookScript("OnLeave", function() if GameTooltip:GetOwner() == c then GameTooltip:Hide() end end)
+    c:HookScript("OnHide", function() if GameTooltip:GetOwner() == c then GameTooltip:Hide() end end)
     s.rows[i] = c
     return c
 end
@@ -267,6 +311,7 @@ local function Apply()
     if InCombatLockdown() then applyPending = true return end
     applyPending = false
     local spells = Compat.KnownSpells()
+    pcall(ReadIDs)
     local x, S = 0, db.size
     for _, s in ipairs(slots) do
         wipe(s.known)

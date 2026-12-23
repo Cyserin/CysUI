@@ -617,6 +617,7 @@ if CysChangelog then
                   "Click-Casting: bind straight from the spellbook. Press Bind from spellbook, point at a spell and press the click you want, with Shift, Ctrl or Alt. Press Done when you're finished. It switches itself off in a fight and when the spellbook closes.",
                   "Click-Casting: the list shows every click by mouse button, so you see what is free. Drag a spell or macro onto a line, press the name of a click to move a binding, and Undo takes back the last change. Target and the menu have a box to pick their click.",
                   "Spellbook: the look of the character window, with square icons on a dark page. A spell your trainer has ready for you has a gold edge.",
+                  "Curse and Bane buttons: the button and every spell in its Alt list show the spell's real tooltip.",
                   "Spell Ranks: hover a spell for its real tooltip, with what your Spell Scout guide says about it. Spells the guide calls optional or not worth it yet are tagged and listed last, and the top line shows what the ones worth buying cost.",
                   "Talent window: the look of the character window, and smaller. Talent window size, under Look > Skins, sets how big (75% to start with, 100% is the game's own). With the Talent Planner open it is a little bigger, so its text stays readable.",
                   "Looking For Group window: the whole window has the look of the character and professions windows now, with the tabs as words under it, on all three pages. Mastercraft's Crafters tab joins them.",
