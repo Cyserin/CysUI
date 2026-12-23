@@ -783,7 +783,7 @@ function W.Stepper(parent, label, get, set, minValue, maxValue, step, suffix)
     -- the wheel changes the value only when switched on (General page) or on panels that don't scroll
     -- (layout mode sets f.wheelAlways); otherwise it passes through and scrolls the settings window
     local function WheelOn() return f.wheelAlways or (CysUIDB and CysUIDB.wheelSliders == true) end
-    f:EnableMouseWheel(false)
+    local function SyncWheel() f:EnableMouseWheel(WheelOn() and true or false) end
     f.hl = f:CreateTexture(nil, "BACKGROUND")
     f.hl:SetColorTexture(1, 1, 1, 0.045)
     f.hl:SetPoint("TOPLEFT", -6, 1)
@@ -925,18 +925,32 @@ function W.Stepper(parent, label, get, set, minValue, maxValue, step, suffix)
         Commit(shown)
         Hot()
     end)
-    track:SetScript("OnEnter", Hot)
+    track:SetScript("OnEnter", function() SyncWheel(); Hot() end)
     track:SetScript("OnLeave", Hot)
 
     f:SetScript("OnMouseWheel", function(_, delta)
+        if not WheelOn() then -- not ours: hand it to whatever scrolls behind this row
+            f:EnableMouseWheel(false)
+            local p = f:GetParent()
+            while p do
+                local scroll = p.GetScript and p:HasScript("OnMouseWheel") and p:GetScript("OnMouseWheel")
+                if scroll then scroll(p, delta) return end
+                p = p:GetParent()
+            end
+            return
+        end
         local v = get()
         if type(v) ~= "number" or f.dragging then return end
         Commit(v + (delta > 0 and step or -step))
     end)
-    f:SetScript("OnEnter", function() f:EnableMouseWheel(WheelOn() and true or false); Hot() end)
+    -- setting the script above switches the wheel on, so this has to come after it. Without it a row that slid under
+    -- a resting mouse, or was entered over its slider or number, still took the wheel.
+    SyncWheel()
+    f:SetScript("OnShow", SyncWheel)
+    f:SetScript("OnEnter", function() SyncWheel(); Hot() end)
     f:SetScript("OnLeave", Hot)
 
-    box:SetScript("OnEnter", function(s) s.hot = true; Hot() end)
+    box:SetScript("OnEnter", function(s) s.hot = true; SyncWheel(); Hot() end)
     box:SetScript("OnLeave", function(s) s.hot = false; Hot() end)
     box:SetScript("OnEditFocusGained", function(s) s:SetText(StepText(get(), step)); s:HighlightText(); Hot() end)
     box:SetScript("OnEditFocusLost", function(s) s:HighlightText(0, 0); f:Refresh(); Hot() end)

@@ -36,7 +36,7 @@ local function DB() return CysUIDB.nameplates end
 -- change one of these by hand and the style reads Custom.
 NP.LOOKS = {
     raid = { mobBuffs = "key", ccIcon = true, typeColors = "instance", combatSize = true, rangeFade = true, idleFade = true,
-             debuffMax = 8, debuffAlign = "center", otherPct = 85, bigTimers = true, kickedBy = true },
+             debuffMax = 8, debuffAlign = "center", otherPct = 85, bigTimers = false, kickedBy = true },
     clean = { mobBuffs = "off", ccIcon = false, typeColors = "off", combatSize = false, rangeFade = false, idleFade = false,
               debuffMax = 5, debuffAlign = "left", otherPct = 70, bigTimers = false, kickedBy = false },
 }
@@ -1396,8 +1396,8 @@ end
 
 function NP.MakeAuraBox(p, unit)
     local db = DB()
-    local size = db.debuffSize or 20
-    local wide, timer = db.iconShape == "wide", db.bigTimers and 0.6 or nil
+    local size = db.debuffSize or 30
+    local wide, timer = db.iconShape == "wide", db.bigTimers and 0.6 or 0.4
     -- a container is as wide as the icons in it, so hung by its middle the row stays centered
     local from, to = "BOTTOMLEFT", "TOPLEFT"
     if db.debuffAlign == "center" then from, to = "BOTTOM", "TOP" end
@@ -1707,6 +1707,12 @@ function NP.Enable()
         DB().plateLook = 2
         DB().targetMarks = true
         DB().targetSize = nil
+    end
+    if (DB().auraLook or 0) < 1 then -- one-time (0.58.67): bigger debuffs with a smaller time on them; a size you picked stays
+        DB().auraLook = 1
+        local s = DB().debuffSize
+        if s == nil or s == 20 or s == 22 then DB().debuffSize = 30 end
+        DB().bigTimers = false
     end
     NP.FillLook()
     pcall(NP.RefreshRole)
@@ -2032,8 +2038,8 @@ CUI:RegisterPage("Nameplates", function(page)
         end
         y = y - 8
     end
-    Step("Debuff icon size", function() return db.debuffSize or 20 end,
-        function(v) db.debuffSize = v; NP.RebuildAuras() end, 12, 36, 2, " px")
+    Step("Debuff icon size", function() return db.debuffSize or 30 end,
+        function(v) db.debuffSize = v; NP.RebuildAuras() end, 12, 48, 2, " px")
     Step("Other players' icons, compared to mine", function() return db.otherPct or 85 end,
         function(v) db.otherPct = v; Done(Rebuild) end, 50, 100, 5, " %")
     Step("Most debuffs of mine at once", function() return db.debuffMax or 8 end,

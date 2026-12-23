@@ -20,6 +20,11 @@ local SPOTLIGHT = {
     version = "0.58.67", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Bigger debuffs on nameplates", since = "0.58.67", page = "Nameplates", module = "nameplates",
+          icon = "Interface\\Icons\\Ability_Warrior_Sunder",
+          text = "The debuff icons over a mob are bigger and the time on them is smaller, so you can see what is on it.",
+          where = "Nameplates page, under Debuffs.",
+          lines = { "Debuff icon size", "Larger time left on the icons" }},
         { title = "Click-casting from the spellbook", since = "0.58.67", page = "Click-Casting", module = "clickcast",
           icon = "Interface\\Icons\\Spell_Holy_FlashHeal",
           text = "Point at a spell in your spellbook and press the click you want for it. The list beside it shows every click and what is still free.",

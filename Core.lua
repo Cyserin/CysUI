@@ -173,7 +173,7 @@ local DEFAULTS = {
     update = { enabled = true, notified = "0.0.0" },
     scale = { mode = "off", percent = 100, prompted = false },
     nameplates = { width = 112, height = 10, showLevel = true, healthText = true, classColors = true,
-                   targetHighlight = true, myDebuffs = true, castBar = true, threat = "auto", debuffSize = 20 },
+                   targetHighlight = true, myDebuffs = true, castBar = true, threat = "auto", debuffSize = 30 },
     chat = { skin = true, hideButtons = true, tabsSolid = true, classColors = true, timestamps = false, use24h = false, fontSize = 14,
              shortChannels = true, bgAlpha = 75 },
     layout = {},      -- saved positions / sizes / scales from layout mode
@@ -614,6 +614,7 @@ if CysChangelog then
                   "Sealed crates: at the trade representative, one button beside the window hands in all of them.",
               },
               improved = {
+                  "Nameplates: debuffs are bigger (30 instead of 20 or 22, unless you picked your own size) and the time on them is smaller, so you can see which debuff it is. Debuff icon size goes up to 48 now. Larger time left on the icons brings the big numbers back.",
                   "Click-Casting: bind straight from the spellbook. Press Bind from spellbook, point at a spell and press the click you want, with Shift, Ctrl or Alt. Press Done when you're finished. It switches itself off in a fight and when the spellbook closes.",
                   "Click-Casting: the list shows every click by mouse button, so you see what is free. Drag a spell or macro onto a line, press the name of a click to move a binding, and Undo takes back the last change. Target and the menu have a box to pick their click.",
                   "Spellbook: the look of the character window, with square icons on a dark page. A spell your trainer has ready for you has a gold edge.",
@@ -631,6 +632,7 @@ if CysChangelog then
                   "Loot rolls list: it stayed open long after the rolls were done, for good when the mouse happened to rest on it. It now notices sooner that a roll is over, and a finished item leaves after 8 seconds (Loot page: Keep a finished item). The x also clears items you have picked on already.",
                   "CysUI Home: Runs, Click-casting, Class macros and other settings pages could open as an empty window with only a title.",
                   "CysUI Home: what you open in it looks like a page of the window now, without a box around it, and small ones like Spell Scout are bigger. Raid audit, Family chat, Attune guide and PvP Planner drop their gold lines in there. On their own they all look the same as before.",
+                  "Settings: scrolling a page with the mouse wheel could change a slider under the mouse. It only scrolls now, unless you switch on Mouse wheel changes sliders on the General page.",
                   "Crate Tracker: a crate says Ready as soon as you have one whole pack for it, not only when you have all of them.",
               },
             },
