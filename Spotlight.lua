@@ -20,9 +20,9 @@ local SPOTLIGHT = {
     version = "0.58.68", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
-        { title = "Disenchant: add all gear", since = "0.58.68", page = "Bags", module = "bags",
+        { title = "Disenchant: add all gear, ignore items", since = "0.58.68", page = "Bags", module = "bags",
           icon = "Interface\\Icons\\INV_Enchant_Disenchant",
-          text = "One button puts every green, blue and epic in your bags on the disenchant list. Gear in a saved equipment set, pinned items and your keep list stay out of it.",
+          text = "One button puts every green, blue and epic in your bags on the disenchant list. Gear in a saved equipment set, pinned items and ignored items stay out of it. Right-click an item to ignore it, and Ignored items shows them all.",
           where = "Enchanters: the Disenchant button in the bags, then Add all gear at the bottom."},
         { title = "Soulstone button", since = "0.58.67", page = "Soulstone", module = "soulstone", class = "WARLOCK",
           icon = "Interface\\Icons\\INV_Misc_Orb_04",

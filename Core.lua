@@ -603,7 +603,8 @@ if CysChangelog then
         entries = {
             { version = "0.58.68", date = "2026-12-23",
               improved = {
-                  "Disenchant window: Add all gear puts every green, blue and epic in your bags on the list, except gear in a saved equipment set, pinned items and your keep list. With blues or epics it says how many and asks for a second click. Greens go first and epics last, and each piece still needs its own click. Add greens is still there.",
+                  "Disenchant window: Add all gear puts every green, blue and epic in your bags on the list, except gear in a saved equipment set, pinned items and ignored items. With blues or epics it says how many and asks for a second click. Greens go first and epics last, and each piece still needs its own click. Add greens is still there.",
+                  "Disenchant window: right-click an item, in your bags or on the list, to ignore it from now on. Ignored items shows all of them, and the x takes one back off. What you kept with a right-click before is on it already.",
               },
             },
             { version = "0.58.67", date = "2026-12-23",

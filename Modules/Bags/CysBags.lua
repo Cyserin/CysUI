@@ -3817,9 +3817,10 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
 
 --------------------------------------------------------------------------------
 -- Disenchant list (Enchanters only). A button in the header, left of Sort, opens the Disenchant window beside the bags:
---   gear that can be disenchanted glows; left-click puts a piece on the list (or takes it off), right-click keeps it for good.
+--   gear that can be disenchanted glows; left-click puts a piece on the list (or takes it off), right-click ignores that item for
+--   good, there or on a line of the list. Ignored items in the window shows them, the x takes one back off.
 --   The big button in the window disenchants the next piece ON THE LIST, one per click. Nothing is ever picked for you.
--- Eligible: green or better armor / weapons, not in an Equipment Manager set, not on your keep list.
+-- Eligible: green or better armor / weapons, not in an Equipment Manager set, not ignored.
 -- Epics and Bind on Equip blues need a second click to get on the list, and so does Add all gear.
 -- The list goes by the exact copy (item GUID), so sorting the bags or owning two of the same is fine.
 -- Only the big button is secure. Its window belongs to UIParent and is placed by numbers, so the bag window stays
@@ -3838,7 +3839,8 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
         return IsSpellKnown and IsSpellKnown(DE_ID) or false
     end
     CysBagsDB.deKeep = CysBagsDB.deKeep or {}
-    local keep = CysBagsDB.deKeep
+    local keep = CysBagsDB.deKeep -- the ignored items: [itemID] = its link (true from before 0.58.68)
+    local ignoredView = false     -- the window shows the ignored items instead of the list
     local list = {}           -- { guid, link, itemID, icon, fails } in the order they go
     local armed, armedAt      -- guid waiting for its second click
     local lastTry             -- { guid, t } of the last click, until its cast starts or an error comes
@@ -3955,6 +3957,23 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
     local PaintWindow
     local function Status(text) if win then win.status:SetText(text or "") end end
 
+    local function Ignore(itemID, link)
+        keep[itemID] = link or true
+        CysBags:UpdateDisenchant()
+        Status("Ignored: " .. (link and link:gsub("[%[%]]", "") or "that item"))
+    end
+    local function Ignored() -- by name
+        local t = {}
+        for id, link in pairs(keep) do
+            local name, known = GetItemInfo(id)
+            link = type(link) == "string" and link or known
+            name = name or (type(link) == "string" and link:match("%[(.-)%]")) or nil
+            t[#t + 1] = { ignored = true, itemID = id, link = link or ("Item " .. id), name = name or "", loading = not (name or link), icon = select(5, GetItemInfoInstant(id)) }
+        end
+        table.sort(t, function(a, b) if a.name ~= b.name then return a.name < b.name end return a.itemID < b.itemID end)
+        return t
+    end
+
     -- left-click on a glowing piece
     local function Toggle(bag, slot)
         local link, itemID, ask, _, _, icon = Eligible(bag, slot)
@@ -4043,9 +4062,7 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
         o.coin:SetPoint("TOPRIGHT", -2, -2)
         o:SetScript("OnClick", function(self, mouse)
             if mouse == "RightButton" then
-                keep[self.itemID] = true
-                print(GOLD .. (self.link or "item") .. " added to your keep list (never disenchanted).")
-                CysBags:UpdateDisenchant()
+                Ignore(self.itemID, self.link)
             else
                 Toggle(self.bag, self.slot)
             end
@@ -4056,7 +4073,7 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
             ValueLines(GameTooltip, self.bag, self.slot)
             GameTooltip:AddLine(" ")
             GameTooltip:AddLine(self.listed and "Left-click: take it off the disenchant list" or "Left-click: put it on the disenchant list", 0.75, 0.45, 1)
-            GameTooltip:AddLine("Right-click: keep (never disenchant)", 0.8, 0.8, 0.8)
+            GameTooltip:AddLine("Right-click: ignore this item (never disenchant it)", 0.8, 0.8, 0.8)
             GameTooltip:Show()
         end)
         o:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -4101,7 +4118,7 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
     local function BuildWindow()
         win = CreateFrame("Frame", "CysDisenchantFrame", UIParent)
         win:Hide()
-        win:SetSize(WIDTH, 118 + ROWS * ROW_H + 62)
+        win:SetSize(WIDTH, 118 + ROWS * ROW_H + 90)
         win:SetFrameStrata(frame:GetFrameStrata())
         win:SetFrameLevel(frame:GetFrameLevel() + 30)
         win:EnableMouse(true)
@@ -4179,6 +4196,11 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
         win.rows = {}
         for i = 1, ROWS do
             local r = CreateFrame("Button", nil, win)
+            r:RegisterForClicks("RightButtonUp")
+            r:SetScript("OnClick", function(s)
+                local e = s.entry
+                if e and not e.ignored and e.guid ~= casting then GameTooltip:Hide(); Ignore(e.itemID, e.link) end
+            end)
             r:SetPoint("TOPLEFT", 10, -104 - (i - 1) * ROW_H)
             r:SetPoint("TOPRIGHT", -10, -104 - (i - 1) * ROW_H)
             r:SetHeight(ROW_H)
@@ -4202,7 +4224,11 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
             x:SetPoint("RIGHT", 0, 0)
             W.CloseGlyph(x, C.dim, true)
             x:SetScript("OnClick", function()
-                if r.entry and r.entry.guid ~= casting then
+                if r.entry and r.entry.ignored then
+                    keep[r.entry.itemID] = nil
+                    CysBags:UpdateDisenchant()
+                    Status("It can go on the list again.")
+                elseif r.entry and r.entry.guid ~= casting then
                     local at = Index(r.entry.guid)
                     if at then table.remove(list, at) end
                     CysBags:UpdateDisenchant()
@@ -4212,8 +4238,15 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
                 if not s.entry then return end
                 s.hl:Show()
                 GameTooltip:SetOwner(s, "ANCHOR_LEFT")
+                if s.entry.ignored then
+                    pcall(GameTooltip.SetItemByID, GameTooltip, s.entry.itemID)
+                    GameTooltip:AddLine("Ignored. The x makes it available again.", 0.8, 0.8, 0.8)
+                    GameTooltip:Show()
+                    return
+                end
                 pcall(GameTooltip.SetBagItem, GameTooltip, s.entry.at[1], s.entry.at[2])
                 ValueLines(GameTooltip, s.entry.at[1], s.entry.at[2])
+                GameTooltip:AddLine("Right-click: ignore this item from now on", 0.8, 0.8, 0.8)
                 GameTooltip:Show()
             end)
             r:SetScript("OnLeave", function(s) s.hl:Hide(); GameTooltip:Hide() end)
@@ -4224,14 +4257,13 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
         win.empty = CreateText(win, 12, C.dim)
         win.empty:SetPoint("TOPLEFT", 12, -110)
         win.empty:SetWidth(WIDTH - 24)
-        win.empty:SetText("Click the glowing gear in your bags to put it on this list. Right-click a piece to keep it for good.")
         win:EnableMouseWheel(true)
         win:SetScript("OnMouseWheel", function(_, d) scroll = scroll - d; PaintWindow() end)
 
         -- this session: hover for the materials
         local tl = CreateFrame("Frame", nil, win)
-        tl:SetPoint("BOTTOMLEFT", 10, 38)
-        tl:SetPoint("BOTTOMRIGHT", -10, 38)
+        tl:SetPoint("BOTTOMLEFT", 10, 66)
+        tl:SetPoint("BOTTOMRIGHT", -10, 66)
         tl:SetHeight(18)
         tl:EnableMouse(true)
         tl.text = CreateText(tl, 11, C.text)
@@ -4256,22 +4288,30 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
         tl:SetScript("OnLeave", function() GameTooltip:Hide() end)
         win.tally = tl
 
+        win.ign = W.Button(win, WIDTH - 20, 22, "")
+        win.ign:SetPoint("BOTTOM", 0, 40)
+        win.ign:SetScript("OnClick", function()
+            ignoredView, scroll = not ignoredView, 0
+            Status()
+            PaintWindow()
+        end)
         local add = W.Button(win, 80, 24, "Add greens")
         add:SetPoint("BOTTOMLEFT", 10, 10)
-        add:SetScript("OnClick", function() AddMany(false) end)
+        add:SetScript("OnClick", function() ignoredView = false; AddMany(false); PaintWindow() end)
         local every = W.Button(win, 80, 24, "Add all gear")
         every:SetPoint("BOTTOM", 0, 10)
-        every:SetScript("OnClick", function() AddMany(true) end)
+        every:SetScript("OnClick", function() ignoredView = false; AddMany(true); PaintWindow() end)
         every:HookScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:SetText("Add all gear", 1, 1, 1)
-            GameTooltip:AddLine("Greens, blues and epics that aren't in a saved equipment set, pinned or on your keep list. With blues or epics it asks for a second click.", 0.8, 0.8, 0.8, true)
+            GameTooltip:AddLine("Greens, blues and epics that aren't in a saved equipment set, pinned or ignored. With blues or epics it asks for a second click.", 0.8, 0.8, 0.8, true)
             GameTooltip:Show()
         end)
         every:HookScript("OnLeave", function() GameTooltip:Hide() end)
         local clear = W.Button(win, 80, 24, "Clear list")
         clear:SetPoint("BOTTOMRIGHT", -10, 10)
         clear:SetScript("OnClick", function()
+            ignoredView = false
             for i = #list, 1, -1 do if list[i].guid ~= casting then table.remove(list, i) end end
             Status()
             CysBags:UpdateDisenchant()
@@ -4285,7 +4325,13 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
 
     function PaintWindow()
         if not (win and win:IsShown()) then return end
-        local n = #list
+        local ignored = Ignored()
+        if #ignored == 0 then ignoredView = false end
+        local shown = ignoredView and ignored or list
+        local n = #shown
+        win.ign:SetLabel(ignoredView and "Back to the list" or ("Ignored items (" .. #ignored .. ")"))
+        win.ign:SetActive(#ignored > 0)
+        win.empty:SetText("Click the glowing gear in your bags to put it on this list. Right-click a piece to ignore that item for good.")
         scroll = max(0, min(scroll, n - ROWS))
         -- what everything on the list is worth, and which pieces are better sold
         local sum, sellers = 0, 0
@@ -4299,7 +4345,7 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
             end
         end
         win.sellers = sellers
-        win.count:SetText(n > 0 and (n .. " on the list" .. (sum > 0 and (", about " .. Worth.Short(sum)) or "")) or "")
+        win.count:SetText(#list > 0 and (#list .. " on the list" .. (sum > 0 and (", about " .. Worth.Short(sum)) or "")) or "")
         local tv, all = TallyValue()
         win.tally.text:SetText(tally.n > 0 and ("This session: " .. tally.n .. (tally.n == 1 and " item" or " items")
             .. (tv > 0 and (", " .. (all and "" or "at least ") .. Worth.Short(tv)) or "")) or "")
@@ -4312,7 +4358,7 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
         win.go:SetAlpha(e and 1 or 0.5)
         win.empty:SetShown(n == 0)
         for i, r in ipairs(win.rows) do
-            local it = list[i + scroll]
+            local it = shown[i + scroll]
             r.entry = it
             r:SetShown(it ~= nil)
             if it then
@@ -4320,6 +4366,15 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
                 r.icon:SetTexture(it.icon)
                 r.name:SetText((it.link:gsub("[%[%]]", "")) .. (it.fails and "  |cFFF25A4Dfailed|r" or ""))
                 r.value:SetText((it.better and COIN .. " " or "") .. (it.de and Worth.Short(it.de) or ""))
+            end
+        end
+        if ignoredView then -- names the game still has to look up
+            for _, it in ipairs(ignored) do
+                if it.loading and (win.tries or 0) < 10 then
+                    win.tries = (win.tries or 0) + 1
+                    C_Timer.After(0.5, function() PaintWindow() end)
+                    break
+                end
             end
         end
         local below = n - ROWS - scroll
@@ -4340,7 +4395,7 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
     end
     function CysBags:SetDisenchantMode(on)
         if on and InCombatLockdown() then print(GOLD .. "disenchanting works after the fight.") return end
-        deMode, armed = on and true or false, nil
+        deMode, armed, ignoredView, scroll = on and true or false, nil, false, 0
         if deMode then
             if not win then BuildWindow() end
             PlaceWindow()
@@ -4357,11 +4412,11 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
         self.icon:SetVertexColor(1, 1, 1)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText("Disenchant list", 1, 1, 1)
-        GameTooltip:AddLine("Click to open or close it. Gear that can be disenchanted glows (not what is in an equipment set or on your keep list).", 0.8, 0.8, 0.8, true)
+        GameTooltip:AddLine("Click to open or close it. Gear that can be disenchanted glows (not what is in an equipment set or ignored).", 0.8, 0.8, 0.8, true)
         GameTooltip:AddLine("Click the pieces you want gone, then use the button in the window: one click, one item.", 0.8, 0.8, 0.8, true)
         local n = 0
         for _ in pairs(keep) do n = n + 1 end
-        if n > 0 then GameTooltip:AddLine("Keep list: " .. n .. " item(s). /cbags dekeep clear to empty it.", 0.6, 0.6, 0.6, true) end
+        if n > 0 then GameTooltip:AddLine("Ignored items: " .. n .. ". The window lists them; /cbags dekeep clear empties the list.", 0.6, 0.6, 0.6, true) end
         GameTooltip:Show()
     end)
     btn:SetScript("OnLeave", function() PaintButton(); GameTooltip:Hide() end)
@@ -4620,7 +4675,7 @@ SlashCmdList["CYSBAGS"] = function(msg)
     elseif msg == "dekeep clear" then
         if CysBags.ClearDisenchantKeep then CysBags.ClearDisenchantKeep() end
         if CysBags.UpdateDisenchant then CysBags:UpdateDisenchant() end
-        print("|cFFFFD100Cys's Bags|r: disenchant keep list emptied.")
+        print("|cFFFFD100Cys's Bags|r: no items are ignored for disenchanting anymore.")
     elseif msg == "resetcats" then
         CysBagsDB.overrides = {}
         CysBags.dirty = true
