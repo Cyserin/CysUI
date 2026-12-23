@@ -685,13 +685,15 @@ local function LayoutBar(bar)
     CUI:ApplyLayout("cooldowns_" .. bar.def.key) -- the Layout mode box follows the bar's size
 end
 
--- the Layout mode keys of the rows that show buffs (the Druid's bleed bars push these up)
-function CUI.CooldownBuffKeys()
-    local keys = { "cooldowns_buffs" }
+-- the Buffs bars: { holder = its spot (never moves), inner = the frame its row hangs on }. The Druid's bleed bars hang
+-- the inner frame on themselves, so the game pushes the icons up (CysResource.lua). The game's own tracked buff row
+-- can't do this: its icons may not be anchored to anything that hangs on an aura container.
+function CUI.CooldownBuffRows()
+    local rows = {}
     for _, bar in ipairs(ownBars) do
-        if IsBuffBar(bar.def) then keys[#keys + 1] = "cooldowns_" .. bar.def.key end
+        if bar.row and bar.row.perch then rows[#rows + 1] = { holder = bar.holder, inner = bar.row.perch } end
     end
-    return keys
+    return rows
 end
 
 function LayoutOwn()
@@ -943,6 +945,15 @@ end
 function BUFFS.Build(bar, size, gap, perRow)
     local h = { frame = CreateFrame("Frame", nil, bar.holder), on = {} }
     h.frame:SetAllPoints(bar.holder)
+    if CLASS == "DRUID" then
+        -- what the bleed bars push up. The game only lets a frame hang on an aura container when it is made from this
+        -- template, and only lets a container hang on such a frame once it has a group: so the row moves over to it last.
+        local okP, perch = pcall(CreateFrame, "Frame", nil, h.frame, "DisableUntrustedLayoutScriptsTemplate")
+        if okP and perch then
+            perch:SetAllPoints(bar.holder)
+            h.perch = perch
+        end
+    end
     local init = AuraButton(size, true, h, bar.def.font == "CysCooldownTimerBig" and fontAuraBig or fontAuraSmall, true)
     local dirs = AnchorUtil and AnchorUtil.FlowDirection
     for _, unit in ipairs({ "player", "target" }) do
@@ -977,6 +988,13 @@ function BUFFS.Build(bar, size, gap, perRow)
             h[unit] = c
             pcall(c.SetEnabled, c, true) -- a new container reads nothing until it is switched on
             pcall(c.SetUnit, c, unit)
+            if h.perch and not (unit == "target" and h.player) then
+                c:ClearAllPoints()
+                if not pcall(c.SetPoint, c, "TOP", h.perch, "TOP", 0, 0) then
+                    c:SetPoint("TOP", h.frame, "TOP", 0, 0)
+                    h.perch = nil
+                end
+            end
             -- right after your own buffs (if the game says no, it stays at the middle of the bar)
             if unit == "target" and h.player then pcall(c.SetPoint, c, "TOPLEFT", h.player, "TOPRIGHT", gap, 0) end
             pcall(c.UpdateAllAuras, c)
@@ -1010,6 +1028,7 @@ function BUFFS.Row(bar, lit, size, gap, perRow)
     end
     if bar.row and bar.row ~= h then BUFFS.Switch(bar.row, false) end
     if h and bar.row ~= h then BUFFS.Switch(h, true) end
+    if bar.row ~= h and CUI.BleedRowsChanged then CUI.BleedRowsChanged() end
     bar.row = h
     if not h then return end
     h.frame:SetFrameLevel(bar.holder:GetFrameLevel() + 3)

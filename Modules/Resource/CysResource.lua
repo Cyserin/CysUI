@@ -11,8 +11,8 @@
 -- Rogues and Druids in Cat Form also get their combo points as five blocks on the bar's edge, always exactly as
 -- wide as the bar.
 --
--- Druids in Cat or Bear Form also get a slim timer bar per bleed of theirs on the target. They stack on the bar (over
--- the combo points), and a row of buff icons sitting there moves up by just what they need, and down again.
+-- Druids also get a slim timer bar per bleed of theirs on the target. They stack on the bar (over the combo points),
+-- and a row of buff icons sitting there moves up by just what they need, and down again.
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
     key = "resource", name = "Cys's Resource Bar",
@@ -180,58 +180,103 @@ local function UpdateCombo()
 end
 
 --------------------------------------------------------------------------------
--- Bleeds (Druid in Cat or Bear Form): one slim timer bar per bleed of yours on the target
+-- Bleeds (Druid): one slim timer bar per bleed of yours on the target
 --
--- In a fight the game locks what a debuff is and how long it has left, but it does hand out a plain list of your
--- debuffs on the target, and per debuff a ready-made timer, name and icon that go straight onto a bar. How many
--- bars there are is therefore always known, and that is all the buff icons above need to make room.
--- What must not get a bar (Faerie Fire...) is told apart by name while names are readable, and by the spell you
--- just cast when they are not.
+-- Addons can't read debuffs in a fight, not even how many there are, so the game does all of it: one aura container
+-- with one group per bleed (its spell IDs, your own casts only). The game fills the bars, stacks them and drops them,
+-- and the container is always as tall as what it shows. A row of buff icons that sits on this bar hangs on the
+-- container's top edge, so the same thing pushes it up and lets it down again.
 --------------------------------------------------------------------------------
 local isDruid = playerClass == "DRUID"
-local MAX_BLEEDS = 5
-local NOT_BLEEDS = { ["Faerie Fire"] = true, ["Faerie Fire (Feral)"] = true, ["Demoralizing Roar"] = true, ["Moonfire"] = true,
-    ["Insect Swarm"] = true, ["Entangling Roots"] = true, ["Hibernate"] = true, ["Bash"] = true, ["Growl"] = true,
-    ["Challenging Roar"] = true, ["Feral Charge"] = true, ["Feral Charge Effect"] = true, ["Pounce"] = true, ["Soothe Animal"] = true }
+local BLEEDS = { -- bottom to top; every rank
+    { name = "Rip", color = { 0.70, 0.14, 0.14 }, ids = { 1079, 9492, 9493, 9752, 9894, 9896 } },
+    { name = "Rake", color = { 0.80, 0.36, 0.12 }, ids = { 1822, 1823, 1824, 9904 } },
+    { name = "Pounce", color = { 0.56, 0.18, 0.34 }, ids = { 9007, 9824, 9826 } },
+    { name = "Lacerate", color = { 0.70, 0.14, 0.14 }, ids = { 1328617, 1328616, 414644, 1235826, 1235827 } },
+}
 local bleeds, UpdateBleeds
 if isDruid then
     bleeds = CreateFrame("Frame", "CysBleedBars", holder)
     bleeds:SetSize(db.width, 1)
-    bleeds.rows = {}
-    local tag, seen = {}, {}      -- per debuff of yours (the game's own ID for it): the spell it came from, when it first showed
-    local lastCast, lastCastAt
-    local lifted = {}
+    local boxes, box = {}, nil -- a container per size and direction (the game never lets go of one), and the one in use
+    local hung = {}            -- [inner frame of a buff row] = its holder, while it hangs on the bars
 
-    local function Row(i)
-        local r = bleeds.rows[i]
-        if r then return r end
-        r = CreateFrame("Frame", nil, bleeds)
-        r.icon = r:CreateTexture(nil, "ARTWORK")
-        r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        r.icon:SetPoint("TOPLEFT")
-        r.icon:SetPoint("BOTTOMLEFT")
-        r.bar = CreateFrame("StatusBar", nil, r)
-        r.bar:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 1, 0)
-        r.bar:SetPoint("BOTTOMRIGHT")
-        r.bar:SetStatusBarTexture(FLAT)
-        r.bar:SetStatusBarColor(0.66, 0.15, 0.15)
-        local bg = r.bar:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints()
-        bg:SetColorTexture(T.bg[1], T.bg[2], T.bg[3], 0.9)
-        r.over = CreateFrame("Frame", nil, r)
-        r.over:SetAllPoints()
-        r.over:SetFrameLevel(r.bar:GetFrameLevel() + 1)
-        W.Border(r.over, 1, T.tint, "OVERLAY")
-        r.name = r.over:CreateFontString(nil, "OVERLAY")
-        r.time = r.over:CreateFontString(nil, "OVERLAY")
-        r.count = r.over:CreateFontString(nil, "OVERLAY")
-        r.time:SetPoint("RIGHT", -4, 0)
-        r.name:SetPoint("LEFT", r.bar, "LEFT", 5, 0)
-        r.count:SetPoint("LEFT", r.name, "RIGHT", 5, 0)
-        r.name:SetWordWrap(false)
-        r.count:SetTextColor(T.accent[1], T.accent[2], T.accent[3])
-        bleeds.rows[i] = r
-        return r
+    -- everything in a bar is made here, once: after that it belongs to the game and may not be touched
+    local function Build(width, H, d)
+        return function(button)
+            local ok, err = pcall(function()
+                button:SetSize(width, H)
+                pcall(button.EnableMouse, button, false)
+                local icon = button:CreateTexture(nil, "ARTWORK")
+                icon:SetPoint("TOPLEFT", 1, -1)
+                icon:SetSize(H - 2, H - 2)
+                icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                local bg = button:CreateTexture(nil, "BACKGROUND")
+                bg:SetAllPoints()
+                bg:SetColorTexture(T.bg[1], T.bg[2], T.bg[3], 0.92)
+                local sb = CreateFrame("StatusBar", nil, button)
+                sb:SetPoint("TOPLEFT", H, -1)
+                sb:SetPoint("BOTTOMRIGHT", -1, 1)
+                sb:SetStatusBarTexture(FLAT)
+                sb:SetStatusBarColor(d.color[1], d.color[2], d.color[3])
+                local over = CreateFrame("Frame", nil, button)
+                over:SetAllPoints()
+                over:SetFrameLevel(sb:GetFrameLevel() + 1)
+                W.Border(over, 1, T.tint, "OVERLAY")
+                local function Text()
+                    local fs = over:CreateFontString(nil, "OVERLAY")
+                    fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(max(8, H - 4)), "OUTLINE")
+                    fs:SetTextColor(1, 1, 1)
+                    return fs
+                end
+                local name, left, stacks = Text(), Text(), Text()
+                name:SetPoint("LEFT", H + 4, 0)
+                name:SetText(d.name)
+                stacks:SetPoint("LEFT", name, "RIGHT", 5, 0)
+                stacks:SetTextColor(T.accent[1], T.accent[2], T.accent[3])
+                left:SetPoint("RIGHT", -5, 0)
+                local dir = Enum and Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime
+                if not pcall(button.SetIcon, button, icon) then icon:Hide() end
+                if not pcall(button.SetDurationBar, button, sb, { direction = dir }) then sb:Hide() end
+                -- the time turns orange for the last 5 seconds
+                local low = CysUICompat.LowTimeColor and CysUICompat.LowTimeColor()
+                if not (low and pcall(button.SetDurationText, button, left, { textColor = low }))
+                    and not pcall(button.SetDurationText, button, left, {}) then left:Hide() end
+                if not pcall(button.SetApplicationCount, button, stacks, {}) then stacks:Hide() end
+            end)
+            if not ok then CysUICompat.errors[#CysUICompat.errors + 1] = "Bleed bar: " .. tostring(err) end
+        end
+    end
+
+    local function MakeBox(width, H, down)
+        local ok, c = pcall(CreateFrame, "AuraContainer", nil, bleeds, "CustomAuraContainerTemplate")
+        if not ok or not c then
+            CysUICompat.errors[#CysUICompat.errors + 1] = "Bleed bars: " .. tostring(c)
+            return nil
+        end
+        local corner = down and "TOPLEFT" or "BOTTOMLEFT"
+        c:SetPoint(corner, bleeds, corner, 0, 0)
+        c:SetSize(1, 1)
+        local dirs = AnchorUtil.FlowDirection
+        pcall(c.SetFlowLayoutAnchorPoint, c, corner)
+        pcall(c.SetFlowLayoutGrowthDirection, c, dirs.Right, down and dirs.Down or dirs.Up)
+        pcall(c.SetFlowLayoutMaximumLineSize, c, width) -- one bar fills a line, so the next one goes on a new line
+        for i, d in ipairs(BLEEDS) do
+            local ids = {}
+            for _, id in ipairs(d.ids) do ids[id] = true end
+            local okG, err = pcall(c.AddAuraGroup, c, "bleed" .. i, "HARMFUL|PLAYER", {
+                maxFrameCount = 1,
+                initializeFrame = Build(width, H, d),
+                candidateFilters = { includeSpellIDs = ids },
+                layout = { elementWidth = width, elementHeight = H, elementSpacing = 1, lineSpacing = 1, groupSpacing = 1,
+                           groupLineSpacing = 1, layoutIndex = i },
+            })
+            if not okG then CysUICompat.errors[#CysUICompat.errors + 1] = "Bleed bars " .. d.name .. ": " .. tostring(err) end
+        end
+        pcall(c.SetEnabled, c, true)
+        pcall(c.SetUnit, c, "target")
+        pcall(c.UpdateAllAuras, c)
+        return c
     end
 
     -- how far the top of the bar is raised by what already sits on it (swing timer, combo points)
@@ -241,146 +286,115 @@ if isDruid then
         return up
     end
 
-    -- the buff rows sitting on this bar: up by what the bleeds need, down again when they are gone
-    local function LiftBuffs(n, base)
+    -- buff rows sitting on this bar hang on the top of the bleeds, where they are now while there are none (an empty
+    -- container is 1 high)
+    local function HangRows(base)
         local want = {}
-        if n > 0 and db.bleeds == "above" and db.bleedLift and not CUI.layoutMode and holder:GetAlpha() > 0 and CUI.CooldownBuffKeys then
+        if box and db.bleeds == "above" and db.bleedLift and not CUI.layoutMode and CUI.CooldownBuffRows then
             pcall(function()
-                local s = holder:GetEffectiveScale() / UIParent:GetEffectiveScale()
+                local ui = UIParent:GetEffectiveScale()
+                local s = holder:GetEffectiveScale() / ui
                 local l, b, w, h = holder:GetRect()
                 l, b, w, h = l * s, b * s, w * s, h * s
-                local top = b + h
-                local stack = top + (base + n * (db.bleedHeight + 1)) * s
-                local most, rows = 0, {}
-                for _, key in ipairs(CUI.CooldownBuffKeys()) do
-                    local m = CUI.movers[key]
-                    local box = m and m.mover -- the box never moves, so this can't chase itself
-                    local ml, mb, mw = nil, nil, nil
-                    if box then ml, mb, mw = box:GetRect() end
-                    if ml and ml < l + w and ml + mw > l and mb > top - 6 and mb < top + 160 then
-                        rows[#rows + 1] = key
-                        most = max(most, stack + 1 - mb)
+                for _, row in ipairs(CUI.CooldownBuffRows()) do
+                    local rs = row.holder:GetEffectiveScale() / ui
+                    local rl, rb, rw, rh = row.holder:GetRect() -- the holder itself never moves
+                    if rl and not Secret(rl) then
+                        rl, rb, rw, rh = rl * rs, rb * rs, rw * rs, rh * rs
+                        if rl < l + w and rl + rw > l and rb > b + h - 6 and rb < b + h + 160 then
+                            want[row.inner] = { row.holder, (rl - l) / rs, max((rb - (b + h + base * s)) / rs - 1, 1), rw / rs, rh / rs }
+                        end
                     end
                 end
-                for _, key in ipairs(rows) do want[key] = floor(most + 0.5) end
             end)
         end
-        for key in pairs(lifted) do if not want[key] then lifted[key] = nil; CUI:LiftMovable(key, 0) end end
-        for key, up in pairs(want) do
-            if up > 0 then lifted[key] = true; CUI:LiftMovable(key, up) end
-        end
-    end
-
-    -- your debuffs on the target that get a bar, in the order they went on
-    local function Collect()
-        local out = {}
-        local _, token = UnitPowerType("player")
-        if db.bleeds == "off" or (token ~= "ENERGY" and token ~= "RAGE") then return out end
-        if not (CysUICompat.Flag(UnitExists("target")) and CysUICompat.Flag(UnitCanAttack("player", "target"))) then return out end
-        local now = GetTime()
-        for _, e in ipairs(CysUICompat.AuraIcons("target", "HARMFUL|PLAYER", 16) or {}) do
-            if e.name then
-                tag[e.id] = NOT_BLEEDS[e.name] and "no" or e.name
-            elseif not tag[e.id] and not seen[e.id] and lastCast and now - lastCastAt < 0.6 then
-                -- just went on, right after your cast (Pounce itself is a stun, but it leaves a bleed)
-                tag[e.id] = NOT_BLEEDS[lastCast] and lastCast ~= "Pounce" and "no" or lastCast
-                lastCast = nil
+        for inner, back in pairs(hung) do
+            if not want[inner] then
+                hung[inner] = nil
+                inner:ClearAllPoints()
+                inner:SetAllPoints(back)
             end
-            seen[e.id] = seen[e.id] or now
-            if tag[e.id] ~= "no" and #out < MAX_BLEEDS then out[#out + 1] = e end
         end
-        return out
-    end
-
-    local SAMPLE = { { name = "Rip", left = 0.7 }, { name = "Rake", left = 0.35 } }
-    function UpdateBleeds()
-        local sample = CUI.layoutMode and db.bleeds ~= "off"
-        local list = sample and SAMPLE or Collect()
-        local n, H = #list, db.bleedHeight
-        local base = Base()
-        bleeds:ClearAllPoints()
-        if db.bleeds == "under" then
-            local down = 1 + ((combo and combo:IsShown() and db.combo == "under") and db.comboHeight + 1 or 0)
-            bleeds:SetPoint("TOPLEFT", holder, "BOTTOMLEFT", 0, -down)
-            bleeds:SetPoint("TOPRIGHT", holder, "BOTTOMRIGHT", 0, -down)
-        else
-            bleeds:SetPoint("BOTTOMLEFT", holder, "TOPLEFT", 0, base)
-            bleeds:SetPoint("BOTTOMRIGHT", holder, "TOPRIGHT", 0, base)
-        end
-        bleeds:SetHeight(max(1, n * (H + 1)))
-        for i, e in ipairs(list) do
-            local r = Row(i)
-            r:ClearAllPoints()
-            local side = db.bleeds == "under" and "TOP" or "BOTTOM"
-            local y = (i - 1) * (H + 1) * (side == "TOP" and -1 or 1)
-            r:SetPoint(side .. "LEFT", bleeds, side .. "LEFT", 0, y)
-            r:SetPoint(side .. "RIGHT", bleeds, side .. "RIGHT", 0, y)
-            r:SetHeight(H)
-            r.icon:SetWidth(H)
-            local size = CysUICompat.FontSize(max(8, H - 3))
-            for _, fs in ipairs({ r.name, r.time, r.count }) do fs:SetFont(CysUICompat.Font(), size, "OUTLINE") end
-            if sample then
-                r.dur = nil
-                r.icon:SetTexture(GetSpellTexture and GetSpellTexture(i == 1 and 1079 or 1822) or 132152)
-                r.bar:SetMinMaxValues(0, 1)
-                r.bar:SetValue(e.left)
-                r.name:SetText(e.name)
-                r.time:SetText("")
-                r.count:SetText("")
-            else
-                r.dur = e.dur
-                pcall(r.icon.SetTexture, r.icon, e.icon)
-                -- the name straight from the game, or the spell it came from
-                if not (CysUICompat.Present(e.label) and pcall(r.name.SetText, r.name, e.label)) then r.name:SetText(tag[e.id] or "") end
-                if not (CysUICompat.Present(e.count) and pcall(r.count.SetText, r.count, e.count)) then r.count:SetText("") end
-                CysUICompat.RunLockedCastBar(r.bar, "channel", e.dur) -- drains
-                CysUICompat.LockedCastTime(r.time, e.dur)
+        for inner, p in pairs(want) do
+            inner:ClearAllPoints()
+            inner:SetSize(p[4], p[5])
+            if pcall(inner.SetPoint, inner, "BOTTOMLEFT", box, "TOPLEFT", p[2], p[3]) then
+                hung[inner] = p[1]
+            else -- the game won't have it: the row stays where it is
+                if not bleeds.told then
+                    bleeds.told = true
+                    CysUICompat.errors[#CysUICompat.errors + 1] = "Bleed bars: a buff row could not hang on them"
+                end
+                inner:ClearAllPoints()
+                inner:SetAllPoints(p[1])
             end
-            r:Show()
         end
-        for i = n + 1, #bleeds.rows do bleeds.rows[i].dur = nil; bleeds.rows[i]:Hide() end
-        bleeds.count = n
-        LiftBuffs(n, base)
     end
 
-    local wait = 0
-    bleeds:SetScript("OnUpdate", function(_, e)
-        wait = wait + e
-        if wait < 0.1 or bleeds.count == 0 then return end
-        wait = 0
-        for _, r in ipairs(bleeds.rows) do if r.dur then CysUICompat.LockedCastTime(r.time, r.dur) end end
-    end)
-
-    local be = CreateFrame("Frame")
-    pcall(be.RegisterUnitEvent, be, "UNIT_AURA", "target")
-    pcall(be.RegisterUnitEvent, be, "UNIT_SPELLCAST_SUCCEEDED", "player")
-    be:RegisterEvent("PLAYER_REGEN_ENABLED")
-    be:SetScript("OnEvent", function(_, event, _, _, spell)
-        if event == "UNIT_SPELLCAST_SUCCEEDED" then
-            if Secret(spell) or type(spell) ~= "number" then return end
-            local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spell)
-            if not name or Secret(name) then return end
-            -- the debuff may have shown a moment before this event
-            local now = GetTime()
-            for id, at in pairs(seen) do
-                if not tag[id] and now - at < 0.3 then
-                    tag[id] = NOT_BLEEDS[name] and name ~= "Pounce" and "no" or name
-                    UpdateBleeds()
-                    return
+    local samples = {} -- Layout mode has no target: two plain bars show the spot
+    local function Samples(on, width, H, down)
+        for i = 1, 2 do
+            local f = samples[i]
+            if on and not f then
+                f = CreateFrame("Frame", nil, bleeds)
+                f.bg = f:CreateTexture(nil, "BACKGROUND")
+                f.bg:SetAllPoints()
+                f.bg:SetColorTexture(BLEEDS[i].color[1], BLEEDS[i].color[2], BLEEDS[i].color[3], 0.9)
+                W.Border(f, 1, T.tint, "OVERLAY")
+                f.name = f:CreateFontString(nil, "OVERLAY")
+                f.name:SetPoint("LEFT", 5, 0)
+                samples[i] = f
+            end
+            if f then
+                f:SetShown(on)
+                if on then
+                    f:ClearAllPoints()
+                    f:SetSize(width, H)
+                    local corner = down and "TOPLEFT" or "BOTTOMLEFT"
+                    f:SetPoint(corner, bleeds, corner, 0, (i - 1) * (H + 1) * (down and -1 or 1))
+                    f.name:SetFont(CysUICompat.Font(), CysUICompat.FontSize(max(8, H - 4)), "OUTLINE")
+                    f.name:SetText(BLEEDS[i].name)
                 end
             end
-            lastCast, lastCastAt = name, now
-            return
-        elseif event == "PLAYER_REGEN_ENABLED" then
-            wipe(tag)
-            wipe(seen)
         end
-        UpdateBleeds()
-    end)
-    function bleeds.NewTarget() -- what is already on it did not come from the cast you just made
-        lastCast = nil
-        UpdateBleeds()
-        for id in pairs(seen) do seen[id] = 0 end
+    end
+
+    function UpdateBleeds()
+        local width = holder:GetWidth()
+        if Secret(width) or type(width) ~= "number" or width < 40 then return end
+        width = floor(width + 0.5)
+        local H, down, on = db.bleedHeight, db.bleeds == "under", db.bleeds ~= "off"
+        local base = Base()
+        bleeds:ClearAllPoints()
+        if down then
+            bleeds:SetPoint("TOPLEFT", holder, "BOTTOMLEFT", 0, -(1 + ((combo and combo:IsShown() and db.combo == "under") and db.comboHeight + 1 or 0)))
+        else
+            bleeds:SetPoint("BOTTOMLEFT", holder, "TOPLEFT", 0, base)
+        end
+        bleeds:SetSize(width, 1)
+        local use
+        if on and CysUICompat.HasAuraContainers() then
+            local sig = width .. ":" .. H .. (down and ":down" or ":up")
+            if boxes[sig] == nil then boxes[sig] = MakeBox(width, H, down) or false end
+            use = boxes[sig] or nil
+        end
+        if use ~= box then
+            if box then pcall(box.SetEnabled, box, false); box:Hide() end
+            if use then use:Show(); pcall(use.SetEnabled, use, true); pcall(use.UpdateAllAuras, use) end
+            box = use
+        end
+        if box then box:SetAlpha(CUI.layoutMode and 0 or 1) end
+        Samples(on and CUI.layoutMode and true or false, width, H, down)
+        HangRows(base)
+    end
+    function bleeds.NewTarget() if box then pcall(box.UpdateAllAuras, box) end end
+
+    -- the cooldown bars build and rebuild their rows: look again a moment later
+    local queued
+    function CUI.BleedRowsChanged()
+        if queued then return end
+        queued = true
+        C_Timer.After(0, function() queued = nil; UpdateBleeds() end)
     end
 end
 
@@ -403,6 +417,7 @@ local function ApplySize()
     holder:SetSize(w, h)
     PlaceCombo(w)
     CUI:ApplyLayout(MOVER) -- the Layout mode box follows
+    if CUI.BleedRowsChanged then CUI.BleedRowsChanged() end
 end
 
 local function Update()
@@ -585,7 +600,7 @@ CUI:RegisterPage("Resource Bar", function(page)
     y = y - 8
 
     if bleeds then
-        W.Header(page, "Bleed timers (Cat and Bear Form)", width):SetPoint("TOPLEFT", 0, y)
+        W.Header(page, "Bleed timers (Druid)", width):SetPoint("TOPLEFT", 0, y)
         y = y - 32
         local lab5 = W.Text(page, 12, T.accent)
         lab5:SetPoint("TOPLEFT", 4, y - 4)
@@ -602,7 +617,7 @@ CUI:RegisterPage("Resource Bar", function(page)
         { "Width", "your own Width is used when Match is off, or when Cys's own cooldown bars are not switched on." },
         { "Every class", "the bar shows what your character is spending right now and changes color with it - a Druid's bar follows the form." },
         { "Combo points", "five blocks as wide as the bar: red as you build, all green at five. The game keeps your points on the enemy, so the blocks are empty without a target. They stay clear of a swing timer on top of the bar." },
-        { "Bleed timers", "Druids only: a slim bar for each of your bleeds on the target. A row of buff icons from Cys's cooldown bars that sits on this bar moves up to make room, and back down when the bleeds are gone." },
+        { "Bleed timers", "Druids only: a slim bar for each of your bleeds on the target. A Buffs bar of your own (Cooldown Manager page) that sits on this bar moves up to make room, and back down when the bleeds are gone." },
         { "Layout mode", "drag Resource Bar; the size setting on its box there scales the whole bar." },
     })
     page.contentHeight = -y + 110

@@ -6,6 +6,7 @@
 --     are, and a button that takes you there (or turns the module on);
 --   * a small NEW tag beside those pages in the settings sidebar until you open them;
 --   * a one-time pop-up after the update (after the What's New window, if that is showing).
+-- EVERY round that adds something: put it in SPOTLIGHT below (as well as in What's New, Core.lua).
 -- Each release: replace SPOTLIGHT below with that version's new features. Bug-fix releases can leave it alone
 -- (the pop-up only shows once per spotlight version).
 --------------------------------------------------------------------------------
@@ -14,54 +15,49 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.61",
-    items = {
-        { title = "A cleaner look", page = "Skins",
-          icon = "Interface\\Icons\\INV_Misc_Gem_Sapphire_02",
-          text = "Near-black panels with thin dark edges everywhere, chat tabs in one strip, and the zone name inside the minimap. The settings window is rebuilt to match: every setting on one line, and search shows the setting it found. Your Border color marks what is selected or switched on.",
-          where = "Interface: Skins, Window style. Warm brings the brown look back."},
-        { title = "Weapon Swap, easier to read", page = "Weapon Swap", module = "weaponswap",
-          icon = "Interface\\Icons\\INV_Sword_27",
-          text = "The set you wear is in color inside a gold frame. Drop a weapon on the box to change a set. Sets that share a weapon swap right every time.",
-          where = "Frames & Combat: Handy Extras, Weapon Swap."},
-        { title = "Warnings", page = "Warnings", module = "alerts",
-          icon = "Interface\\Icons\\Spell_Nature_Reincarnation",
-          text = "One spot for everything that warns you: loose mobs, failed taunts, pulling aggro, kicks, Battle Shout, healer mana, deaths, raid warnings. Big means act now, the rest is a small line.",
-          where = "Frames & Combat: Warnings. Try Show examples."},
-        { title = "Missing list", page = "Warnings", module = "missingbuffs",
-          icon = "Interface\\Icons\\INV_Potion_62",
-          text = "Between pulls and on a ready check: the buffs, flask, food, potions and repairs you are missing. Nothing missing, nothing on screen.",
-          where = "Frames & Combat: Warnings, under Missing list."},
-        { title = "Combat Text", page = "Combat Text", module = "combattext",
-          icon = "Interface\\Icons\\Ability_Warrior_SavageBlow",
-          text = "Three modules became one. Rising numbers, one still number, both or off, for hits on you and hits on your target. New colors, and the numbers stay clear of names, trinkets and buffs.",
-          where = "Frames & Combat: Combat Text. Try Show examples."},
-        { title = "Cooldown bars by form and talent", page = "Cooldown Manager", module = "cooldowns",
-          icon = "Interface\\Icons\\Ability_Druid_CatForm",
-          text = "Give a whole bar its own rule: only in Cat Form, only with your secondary talents, only with a talent you picked. It comes and goes by itself, also in a fight.",
-          where = "Cooldown Manager: the Shows box beside each of your bars."},
-        { title = "Land button on the flight card", page = "Flight Timer", module = "flight",
-          icon = "Interface\\Icons\\Ability_Mount_Gryphon_01",
-          text = "Vehicle Exit moved into the Flight Timer. The card has a Land button at its end, and in a vehicle the same spot shows a Leave button.",
-          where = "Frames & Combat: Handy Extras, Flight Timer. Try Show a test flight."},
-        { title = "Kill Streak", page = "Kill Streak", module = "killstreak",
-          icon = "Interface\\Icons\\Ability_Warrior_Challange",
-          text = "Land a killing blow on an enemy player and it pops up with the name. Every kill without dying raises the multiplier, and quick ones get their own name: Double Kill, Triple Kill and up.",
-          where = "Frames & Combat: PvP, Kill Streak tab. Try Show examples."},
-        { title = "PvP Timers, rebuilt", page = "PvP Timers", module = "pvptimers",
-          icon = "Interface\\Icons\\INV_BannerPVP_02",
-          text = "Who wins, when and with what score, how many bases you need, when the flags are back, and every base and tower being taken, read from the map. Darkspear Islands too.",
-          where = "Frames & Combat: PvP. Try Show sample bars."},
-        { title = "Reputation bar at 60", page = "XP Bar", module = "xpbar",
-          icon = "Interface\\Icons\\INV_Misc_Note_02",
-          text = "At level 60 the XP bar turns into a reputation bar in the same spot, colored by your standing. Click it to pick a faction.",
-          where = "Items & Leveling: XP & Reputation."},
-        { title = "Leveling tools step aside at 60", page = "Modules",
-          icon = "Interface\\Icons\\INV_Misc_Book_09",
-          text = "Kill Tracker, Dungeon Runs, Level-Up Spells, Spell Ranks, Talent Planner and Quest Starter no longer load on your level 60 characters. Alts keep them, and you can keep any of them at 60.",
-          where = "Modules: Leveling tools."},
+    version = "0.58.64",
+    items = { -- class = "DRUID": only listed on that class
+        { title = "Curse and Bane buttons", page = "Curses & Shards", module = "warlock", class = "WARLOCK",
+          icon = "Interface\\Icons\\Spell_Shadow_CurseOfSargeras",
+          text = "A button for your Curse and one for your Bane. Hold Alt and point at one to pick another, in combat too. The page makes a macro for each, for your action bars.",
+          where = "Class: Warlock, Curses & Shards."},
+        { title = "Soul Shard limit", page = "Curses & Shards", class = "WARLOCK",
+          icon = "Interface\\Icons\\INV_Misc_Gem_Amethyst_02",
+          text = "Switch it on or off and pick how many shards to carry. Over the limit a strip shows at your open bags: each click destroys one, never by itself.",
+          where = "Class: Warlock, Curses & Shards, under Soul Shards."},
+        { title = "Bleed timers", page = "Resource Bar", module = "resource", class = "DRUID",
+          icon = "Interface\\Icons\\Ability_Druid_Disembowel",
+          text = "A slim bar for each of your bleeds on the target, on top of the Resource Bar. Your own Buffs bar sitting there moves up to make room and comes back down.",
+          where = "Frames & Combat: Resource Bar, under Bleed timers."},
+        { title = "Portraits", page = "Unit Frames", module = "unitframes",
+          icon = "Interface\\Icons\\INV_Misc_Head_Human_01",
+          text = "2D, 3D or the class icon on your player and target frame, on the side you like. Off until you turn them on.",
+          where = "Frames & Combat: Unit Frames."},
+        { title = "Manage your raid", page = "Friends", module = "friends",
+          icon = "Interface\\Icons\\INV_Misc_GroupLooking",
+          text = "The new Raids tab in the Friends window: drag players between groups, right-click for roles and loot, ready check, and the raids you are saved to.",
+          where = "The Friends window itself: Raids tab."},
+        { title = "Roll Tracker, rebuilt", page = "Roll Tracker", module = "rolls",
+          icon = "Interface\\Icons\\INV_Misc_Dice_01",
+          text = "Late rolls no longer restart an item, raids wait for your Award click, and there is a +1 count and raid attendance.",
+          where = "Items & Leveling: Loot, Roll Tracker tab."},
+        { title = "Disenchant window", page = "Bags", module = "bags",
+          icon = "Interface\\Icons\\INV_Enchant_Disenchant",
+          text = "For Enchanters: the Disenchant button in the bags opens a list. Click the gear you want gone, then one button takes the next one, click after click.",
+          where = "Items & Leveling: Vendor & Bags, Bags tab."},
+        { title = "Consumable Bar folds away", page = "Consumables", module = "consumables",
+          icon = "Interface\\Icons\\INV_Potion_54",
+          text = "On top of the bags, click the thin strip along their edge to fold the bar down, and again to bring it back.",
+          where = "Items & Leveling: Vendor & Bags, Consumables tab."},
+        { title = "Talent Planner knows Talented", page = "Talent Planner", module = "talentplan",
+          icon = "Interface\\Icons\\INV_Misc_Book_11",
+          text = "Levels in a plan start earlier with the Talented legacy perk, and a dropdown plans for a character with another rank.",
+          where = "Class: Talent Planner."},
     },
 }
+for i = #SPOTLIGHT.items, 1, -1 do
+    if not CUI:ClassAllowed(SPOTLIGHT.items[i]) then table.remove(SPOTLIGHT.items, i) end
+end
 
 local function SeenDB()
     CysUIDB.spotlight = CysUIDB.spotlight or {}
@@ -73,12 +69,18 @@ local function SeenDB()
     return s
 end
 
-local newPages = { New = true }
-for _, it in ipairs(SPOTLIGHT.items) do if it.page then newPages[it.page] = true end end
+-- page -> what is new on it. That text is what gets remembered as seen, so a page gets its tag back (and the pop-up
+-- comes once more) when something is added to the list later, also within the same version.
+local newPages, all = {}, SPOTLIGHT.version
+for _, it in ipairs(SPOTLIGHT.items) do
+    if it.page then newPages[it.page] = (newPages[it.page] or SPOTLIGHT.version) .. "|" .. it.title end
+    all = all .. "|" .. it.title
+end
+newPages.New = all
 
 -- for the settings sidebar (Config.lua)
-function CUI:IsNewPage(title) return newPages[title] and not SeenDB().pages[title] end
-function CUI:MarkPageSeen(title) if newPages[title] then SeenDB().pages[title] = true end end
+function CUI:IsNewPage(title) return newPages[title] ~= nil and SeenDB().pages[title] ~= newPages[title] end
+function CUI:MarkPageSeen(title) if newPages[title] then SeenDB().pages[title] = newPages[title] end end
 
 --------------------------------------------------------------------------------
 -- The "New" page
@@ -153,8 +155,8 @@ end)
 local popup
 local function ShowPopup()
     local s = SeenDB()
-    if s.popup or InCombatLockdown() then return end
-    s.popup = true
+    if s.popup == all or InCombatLockdown() then return end
+    s.popup = all
     if not popup then
         local f = CreateFrame("Frame", "CysUINewFeaturesFrame", UIParent)
         popup = f
@@ -202,7 +204,7 @@ local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
 ev:SetScript("OnEvent", function()
     C_Timer.After(4, function()
-        if SeenDB().popup then return end
+        if SeenDB().popup == all then return end
         -- wait for the What's New window to be closed, if it is up
         local cl = _G.CysChangelogFrame
         if cl and cl:IsShown() then

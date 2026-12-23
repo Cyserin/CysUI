@@ -23,7 +23,7 @@ local floor, max, min = math.floor, math.max, math.min
 
 CysUIDB.warlock = CysUIDB.warlock or {}
 local db = CysUIDB.warlock
-for k, v in pairs({ curse = true, bane = true, show = "always", size = 36, shards = true, shardMax = 20 }) do
+for k, v in pairs({ curse = true, bane = true, show = "always", size = 36, shards = true, shardMax = 20, listSide = "auto" }) do
     if db[k] == nil then db[k] = v end
 end
 CysUICharDB = CysUICharDB or {}
@@ -120,21 +120,67 @@ local function PaintSlot(s)
     UpdateCD(s)
 end
 
-local function Tip(s)
-    if not s.now then return end
-    GameTooltip:SetOwner(s.b, "ANCHOR_RIGHT")
+-- How many things you can click sit where the list would open (below or above the button)
+local function Blocked(s, down)
+    local x, bottom, _, high = s.b:GetRect()
+    if not x or Secret(x) or Secret(bottom) then return 0 end
+    local k = s.b:GetEffectiveScale()
+    local w, h = s.list:GetWidth() * k, s.list:GetHeight() * k
+    local x1, x2 = x * k + 2, x * k + w - 2
+    local y1 = down and (bottom - 2) * k - h or (bottom + high + 2) * k
+    local y2 = y1 + h - 2
+    y1 = y1 + 2
+    if y1 < 0 or y2 > UIParent:GetHeight() * UIParent:GetEffectiveScale() then return 1000 end -- off the screen
+    local n = 0
+    local function Check(f)
+        if f:IsForbidden() or not f:IsVisible() or not f:IsMouseEnabled() or f:GetEffectiveAlpha() < 0.05 then return end
+        local l, b, fw, fh = f:GetRect()
+        if not l or Secret(l) or Secret(b) or Secret(fw) or Secret(fh) then return end
+        local e = f:GetEffectiveScale()
+        l, b, fw, fh = l * e, b * e, fw * e, fh * e
+        if fw < 4 or fh < 4 or fw > 700 * k or fh > 500 * k then return end -- (the big ones are backgrounds)
+        if l >= x2 or l + fw <= x1 or b >= y2 or b + fh <= y1 then return end
+        local p = f
+        while p do
+            if p == anchor or p == GameTooltip then return end
+            p = p:GetParent()
+        end
+        n = n + 1
+    end
+    local f = EnumerateFrames()
+    while f do
+        pcall(Check, f)
+        f = EnumerateFrames(f)
+    end
+    return n
+end
+
+local function PlaceList(s, fresh) -- the side you picked; Automatic = below, or above when something is in the way below
+    if InCombatLockdown() then return end
+    local side = db.listSide
+    if side ~= "up" and side ~= "down" then
+        local now = GetTime()
+        if fresh or not s.side or now > (s.sideAt or 0) + 3 then -- looking at every frame isn't free: at most every 3 seconds
+            s.sideAt = now
+            local below = Blocked(s, true)
+            s.side = (below > 0 and Blocked(s, false) < below) and "up" or "down"
+        end
+        side = s.side
+    end
+    s.up = side == "up"
+    s.list:ClearAllPoints()
+    s.list:SetPoint(s.up and "BOTTOMLEFT" or "TOPLEFT", s.b, s.up and "TOPLEFT" or "BOTTOMLEFT", 0, s.up and 2 or -2)
+end
+
+local function Tip(s) -- always on the other side of the button than the list, and gone while the list is open
+    if not s.now or s.list:IsShown() then return end
+    GameTooltip:SetOwner(s.b, "ANCHOR_NONE")
+    GameTooltip:ClearAllPoints()
+    GameTooltip:SetPoint(s.up and "TOPLEFT" or "BOTTOMLEFT", s.b, s.up and "BOTTOMLEFT" or "TOPLEFT", 0, s.up and -4 or 4)
     GameTooltip:AddLine(s.now, 1, 0.82, 0)
     GameTooltip:AddLine("Click to cast on your target", 0.95, 0.95, 0.95)
     if #s.known > 1 then GameTooltip:AddLine("Hold Alt here to pick another " .. s.word, 0.63, 0.65, 0.69) end
     GameTooltip:Show()
-end
-
-local function PlaceList(s) -- above the button; below it when the button sits high on the screen
-    if InCombatLockdown() then return end
-    local _, y = s.b:GetCenter()
-    local up = not (y and not Secret(y) and y > UIParent:GetHeight() * 0.65)
-    s.list:ClearAllPoints()
-    s.list:SetPoint(up and "BOTTOMLEFT" or "TOPLEFT", s.b, up and "TOPLEFT" or "BOTTOMLEFT", 0, up and 2 or -2)
 end
 
 for i, s in ipairs(slots) do
@@ -168,10 +214,12 @@ for i, s in ipairs(slots) do
     l:Hide()
     l:SetAttribute("_onhide", [=[ self:Hide() ]=]) -- the bar hid with the list open: don't come back open
 
+    l:HookScript("OnShow", function() if GameTooltip:GetOwner() == b then GameTooltip:Hide() end end)
+
     SecureHandlerSetFrameRef(b, "list", l)
     SecureHandlerSetFrameRef(holder, "slot" .. i, b)
     b:SetAttribute("_onenter", ON_ENTER)
-    b:HookScript("OnEnter", function() Tip(s) end)
+    b:HookScript("OnEnter", function() PlaceList(s); Tip(s) end)
     b:HookScript("OnLeave", function() GameTooltip:Hide() end)
     -- a pick, in combat or out of it, ends up here: remember it and show it
     b:HookScript("OnAttributeChanged", function(_, name, value)
@@ -264,8 +312,6 @@ local function Apply()
     anchor:SetSize(max(S, x - 4), S)
     RegisterStateDriver(holder, "visibility", db.show == "fight" and "[combat] show; [harm,nodead] show; hide" or "show")
 end
-
-for _, s in ipairs(slots) do s.b:HookScript("OnEnter", function() PlaceList(s) end) end
 
 local function MakeMacro(s)
     if InCombatLockdown() then CUI:Print("Macros can't be made in combat.") return end
@@ -461,6 +507,12 @@ CUI:RegisterPage("Curses & Shards", function(page)
     y = y - 4
     W.Dropdown(page, 300, { { "always", "Show: Always" }, { "fight", "Show: In combat or with an enemy targeted" } },
         function() return db.show end, function(v) db.show = v; Apply() end):SetPoint("TOPLEFT", 4, y)
+    y = y - 36
+    W.Dropdown(page, 300, { { "auto", "List opens: Automatic (where there is room)" }, { "down", "List opens: Below the button" }, { "up", "List opens: Above the button" } },
+        function() return db.listSide end, function(v)
+            db.listSide = v
+            for _, s in ipairs(slots) do PlaceList(s, true) end
+        end):SetPoint("TOPLEFT", 4, y)
     y = y - 36
     W.Stepper(page, "Button size", function() return db.size end, function(v) db.size = v; Apply() end, 24, 56, 2, ""):SetPoint("TOPLEFT", 4, y)
     y = y - 36

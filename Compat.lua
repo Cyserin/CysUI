@@ -737,7 +737,7 @@ function Compat.AuraIcons(unit, filter, maxCount)
                 local okD, dn = pcall(function() return a.dispelName end)
                 if okD then e.dispelName = Plain(dn) end
                 local okN, nm = pcall(function() return a.name end)
-                if okN then e.name, e.label = Plain(nm), nm end -- label may be locked: only for a FontString
+                if okN then e.name = Plain(nm) end
             end
             if C_UnitAuras.GetAuraApplicationDisplayCount then
                 local okC, c = pcall(C_UnitAuras.GetAuraApplicationDisplayCount, unit, id, 2)
@@ -909,6 +909,7 @@ local function LowTimeColor()
     end
     return lowCurve or nil
 end
+Compat.LowTimeColor = LowTimeColor
 
 local function AuraCellInit(spec)
     local size = spec.size or 20
