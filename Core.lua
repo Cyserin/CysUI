@@ -601,6 +601,7 @@ if CysChangelog then
         entries = {
             { version = "0.58.64", date = "2026-12-22",
               added = {
+                  "Guild Recruiter: the welcome message for new members now goes out by itself a few seconds after they join, also while you're AFK. Before, it waited for your next key press and could show up minutes late.",
                   "Guild Recruiter: remembers who was removed from the guild. They are not whispered again, and a red removed before note shows when they answer, leave again or join. It counts removals seen from now on, plus the ones still on the Left the guild list.",
                   "Ready Check Window: on a ready check, one row per player with ready or not, Fortitude, Mark, Intellect, flask (or how many elixirs) and buff food. A red x is missing, a grey ? is a buff the game keeps hidden. It opens when you lead or assist (or always, or never: Warnings page). /cysready opens it at any time.",
                   "Group loot: all Need / Greed rolls in one list. Each item shows your buttons, who picked what so far, and then who won with which roll. Point at an item for everyone's roll. Prefer the boxes? Show rolls as: A box per item (Loot page).",
@@ -650,6 +651,8 @@ if CysChangelog then
                   "XP / Reputation bar: at level 60 a click now opens the Character window, where Reputation is a tab. Opening the Reputation tab directly could cause blocked-action errors on the world map.",
               },
               fixed = {
+                  "Guild Recruiter: whispers failing with \"The game is refusing whispers sent by addons\". The message was over the game's 255 characters once the player's name and your guild were filled in. It now shortens the name to fit, and the settings page shows the length.",
+                  "Guild Recruiter: searches in crowded level ranges find more players. The game lists 50 at most and Cys's recruiter didn't notice when a list was full, so it kept seeing the same people. Full ranges are now searched again by class, then by level, then by letters in the name.",
                   "Minimap: the new mail icon didn't show. Cys's UI now draws its own in the map's top right corner, with who the mail is from when you point at it.",
                   "Druids: the mana bar on party and raid frames stays when they shift, and a shifted Druid healer low on mana gets a warning too.",
                   "Nameplates: pets of enemy players no longer turn orange as a loose mob while you are a tank.",

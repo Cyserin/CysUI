@@ -50,7 +50,7 @@ db.levelsDays = db.levelsDays or 14 -- only members seen within this many days c
 
 local floor, max, min, time, GetTime = math.floor, math.max, math.min, time, GetTime
 local PREFIX = "CysUIRec"
-local WHO_GAP, SWEEP_REST, WHO_TIMEOUT, BOX_DAYS = 10, 120, 6, 3
+local WHO_GAP, SWEEP_REST, WHO_TIMEOUT, BOX_DAYS = 7, 120, 6, 3
 local MAX_WHO = MAX_WHOS_FROM_SERVER or 50
 local CLASSES = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }
 
@@ -119,6 +119,23 @@ local function Fill(text, name)
     text = text:gsub("{first}", function() return first end)
     return (text:gsub("{guild}", function() return guild end))
 end
+-- The game takes 255 characters per chat line; a longer one is refused with "Chat message limits exceeded", which
+-- reads like a block. A message that fits as typed can grow past it once names are filled in, so it is made to
+-- fit: whole name, first name, no name, and only then cut (at a sentence, else at a word).
+local MAX_CHAT = 255
+local WELCOME_LATE = 120 -- seconds after joining that a welcome still makes sense
+local function Trim(text) return (text:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")) end
+function R.Fit(template, name)
+    template = template or ""
+    local text = Trim(Fill(template, name))
+    if #text <= MAX_CHAT then return text end
+    text = Trim(Fill((template:gsub("{name}", "{first}")), name))
+    if #text <= MAX_CHAT then return text end
+    text = Trim(Fill((template:gsub("%s*{name}", ""):gsub("%s*{first}", "")), name))
+    if #text <= MAX_CHAT then return text end
+    text = text:sub(1, MAX_CHAT)
+    return text:match("^(.+[%.!%?])%s") or text:match("^(.+)%s") or text
+end
 -- a Blizzard format string ("%s has joined the guild.") as a pattern that catches the name
 local function Pattern(fmt)
     if type(fmt) ~= "string" then return nil end
@@ -152,7 +169,7 @@ local manualRetryAt = 0  -- when to try an addon whisper again
 local awaiting           -- { name, key, t }: chat box opened for this player, waiting for your Enter
 local manualShown        -- hand-send is explained in chat once per session
 local sentText = {}     -- [lower name] = { text, t } for hiding our own whispers
-local pendingWelcome    -- { name } waiting for the next key press
+local pendingWelcome    -- { name, t }: the game refused it by itself, waiting for the next key press
 local welcomeTimers = {} -- [lower name] = cancelled flag table
 local lastNote = ""      -- one-line status for the window
 local frame, kb
@@ -350,13 +367,14 @@ local function DoWho()
     local s = searches[searchIdx]
     local filter = 'g-"" ' .. s.range
     if s.class then filter = filter .. ' c-"' .. s.class .. '"' end
+    if s.letter then filter = filter .. ' n-"' .. s.letter .. '"' end
     inFlight = { filter = filter, s = s, sent = GetTime() }
     nextWho = GetTime() + WHO_GAP
     Detach()
     if C_FriendList.SetWhoToUi then pcall(C_FriendList.SetWhoToUi, true) end
     local ok = pcall(C_FriendList.SendWho, filter)
     if not ok then inFlight = nil; Reattach(); lastNote = "The game refused the search, trying again" ; return end
-    lastNote = "Searching levels " .. s.range .. (s.classLabel and (" (" .. s.classLabel .. ")") or "")
+    lastNote = "Searching levels " .. s.range .. (s.classLabel and (" (" .. s.classLabel .. (s.letter and ", names with " .. s.letter or "") .. ")") or "")
     C_Timer.After(WHO_TIMEOUT, function()
         if inFlight and GetTime() - inFlight.sent >= WHO_TIMEOUT - 0.1 then inFlight = nil; Reattach() end
     end)
@@ -384,15 +402,28 @@ local function OnWho()
     end
     Reattach()
     foundThisSweep = foundThisSweep + added
-    -- too many to list (the game shows 50): search that range again one class at a time
-    if total > MAX_WHO and not s.class then
+    -- A full answer (the game lists 50 at most, and Forever never says how many more there are) hides people, and the
+    -- same search keeps bringing the same 50. Search it again in smaller parts: one class at a time, then that class
+    -- one level at a time, and when that is still full, by the vowels in the name.
+    if n >= MAX_WHO or total > MAX_WHO then
         local at = searchIdx
-        for _, c in ipairs(CLASSES) do
-            local label = LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[c]
-            if label then
-                at = at + 1
-                table.insert(searches, at, { range = s.range, class = label, classLabel = label })
+        local function Part(range, letter)
+            at = at + 1
+            table.insert(searches, at, { range = range, class = s.class, classLabel = s.classLabel, letter = letter })
+        end
+        local a, b = s.range:match("^(%d+)%-(%d+)$")
+        if not s.class then
+            for _, c in ipairs(CLASSES) do
+                local label = LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[c]
+                if label then
+                    at = at + 1
+                    table.insert(searches, at, { range = s.range, class = label, classLabel = label })
+                end
             end
+        elseif a ~= b then
+            for l = tonumber(a), tonumber(b) do Part(l .. "-" .. l) end
+        elseif not s.letter then
+            for v in ("aeiou"):gmatch(".") do Part(s.range, v) end
         end
     end
     lastNote = added > 0 and ("Found " .. added .. " to whisper in levels " .. s.range) or ("Nobody new in levels " .. s.range)
@@ -432,8 +463,8 @@ function R.Step()
     if pendingWelcome and not InCombatLockdown() then
         local w = pendingWelcome
         pendingWelcome = nil
-        if IsInGuild() then
-            local text = Fill(db.welcomeMsg, w.name)
+        if IsInGuild() and GetTime() - w.t < WELCOME_LATE then -- a late welcome is worse than none
+            local text = R.Fit(db.welcomeMsg, w.name)
             if text ~= "" then SendChat(text, "GUILD") end
         end
         UpdateListeners()
@@ -457,7 +488,7 @@ function R.Step()
         local p = table.remove(queue, 1)
         queued[Key(p.name)] = nil
         if Recent(p.name) or InBox(p.name) then return R.Step() end
-        local text = Fill(db.msg, p.name)
+        local text = R.Fit(db.msg, p.name)
         if text == "" then R.Stop("Your message is empty"); return end
         local ok, why, limited = Whisper(text, p.name)
         if limited then
@@ -518,7 +549,7 @@ function R.SendByHand()
     local p = table.remove(queue, 1)
     queued[Key(p.name)] = nil
     if Recent(p.name) or InBox(p.name) then if R.Refresh then R.Refresh() end return end
-    local text = Fill(db.msg, p.name)
+    local text = R.Fit(db.msg, p.name)
     if text == "" then R.Stop("Your message is empty"); return end
     awaiting = { name = p.name, key = Key(p.name), t = now }
     local open = ChatFrame_OpenChat or (ChatFrameUtil and ChatFrameUtil.OpenChat)
@@ -700,6 +731,24 @@ function R.Remove(name)
     if R.Refresh then R.Refresh() end
 end
 
+-- Goes out by itself (guild chat needs no key press on Forever). While the game holds chat back (boss fights) it
+-- tries again, for two minutes. Refused: your next key press sends it, inside the same two minutes.
+local function SendWelcome(name, since)
+    if not db.welcome or not IsInGuild() or GetTime() - since > WELCOME_LATE then return end
+    if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then
+        C_Timer.After(10, function() SendWelcome(name, since) end)
+        return
+    end
+    local text = R.Fit(db.welcomeMsg, name)
+    if text == "" then return end
+    whisperBlocked = nil
+    local ok = SendChat(text, "GUILD")
+    if ok and not whisperBlocked then return end
+    pendingWelcome = { name = name, t = since }
+    EnsureListeners()
+    UpdateListeners()
+end
+
 local function StartWelcome(name)
     if not db.welcome then return end
     local k = Key(name)
@@ -710,14 +759,7 @@ local function StartWelcome(name)
         if welcomeTimers[k] ~= token then return end
         welcomeTimers[k] = nil
         if C_ChatInfo and C_ChatInfo.SendAddonMessage then pcall(C_ChatInfo.SendAddonMessage, PREFIX, "W:" .. k, "GUILD") end
-        pendingWelcome = { name = name }
-        if not EnsureListeners() then
-            -- in combat: try again afterwards
-            local f = CreateFrame("Frame")
-            f:RegisterEvent("PLAYER_REGEN_ENABLED")
-            f:SetScript("OnEvent", function(s) s:UnregisterAllEvents(); EnsureListeners(); UpdateListeners() end)
-        end
-        UpdateListeners()
+        SendWelcome(name, GetTime())
     end)
 end
 
@@ -1521,7 +1563,14 @@ CUI:RegisterPage("Guild Recruiter", function(page)
     hint:SetPoint("TOPLEFT", 4, y - 90)
     hint:SetWidth(width)
     hint:SetJustifyH("LEFT")
-    hint:SetText("{first} = their first name, {name} = their whole name, {guild} = your guild.")
+    -- length with an ordinary name filled in; over the limit the name is shortened (R.Fit)
+    local function Hint()
+        local n = #Trim(Fill(db.msg, "Firstname Lastname"))
+        hint:SetText("{first} = their first name, {name} = their whole name, {guild} = your guild.  "
+            .. (n > MAX_CHAT and "|cFFFF9F43" or "|cFF999999") .. "Length: " .. n .. " of " .. MAX_CHAT .. "|r")
+    end
+    Hint()
+    msgBox.eb:HookScript("OnTextChanged", Hint)
     local def = W.Button(page, 110, 20, "Default text")
     def:SetPoint("TOPRIGHT", page, "TOPLEFT", width - 4, y - 2)
     def:SetScript("OnClick", function() db.msg = DEFAULT_MSG; msgBox.eb:SetText(DEFAULT_MSG) end)
@@ -1559,11 +1608,12 @@ CUI:RegisterPage("Guild Recruiter", function(page)
 
     W.Notes(page, 4, y - 86, width, "", {
         { "How it runs", "Press Start, then play as usual. The game only allows /who from a real key press or click, so each key press or click on the game world takes one step: a /who search or one whisper. Your keys still work as normal. It pauses in combat, battlegrounds and arenas." },
-        { "Who is whispered", "Players without a guild in your level range, never the same player twice within the days above. Ranges with more than 50 players are searched again one class at a time." },
+        { "Who is whispered", "Players without a guild in your level range, never the same player twice within the days above. The game lists 50 players per search: a full range is searched again by class, then by level, then by letters in the name." },
+        { "Length", "The game takes 255 characters per whisper, with the names filled in. If yours gets longer, the player's last name is left out, then the first name; only after that is the end cut off." },
         { "Invites", "The game only lets you invite yourself, never an addon. Players who answer show in the window; Invite shows /ginvite and their name in a small box: Ctrl+C, then Enter, Ctrl+V, Enter (your guild rank must be allowed to invite)." },
         { "Left the guild", "Players who leave or are removed show under the replies in the window, with who removed them. Players who left while you were offline show after your next login. Each name clears by itself after the days above; x takes it off sooner." },
         { "Removed before", "Removals this account saw are remembered after the name clears. Those players get no whisper, and a red note shows when they answer, leave again or join. A ? means only the first name matches. Shift-click x on the Left the guild list forgets one." },
-        { "Welcome", "Sent on your next key press or click after someone joins. When several guildies run Cys's UI, only one of them welcomes each new member." },
+        { "Welcome", "Sent by itself a few seconds after someone joins, also while you are away. When several guildies run Cys's UI, only one of them welcomes each new member." },
         { "Guild levels", "Members per level bracket, from the guild roster (alts count too; members not seen within the days above are left out). Each bracket shows its share of the guild in %. Thin brackets are gold and marked few. Click a bracket to recruit those levels; hover it to see who is in it." },
         { "Also recruiting", "Guildies running Cys's UI's recruiter right now show under the replies with their levels (and next to a bracket when they recruit exactly those levels), so you can pick other levels." },
         "/cuirecruit opens the window; /cuirecruit start, stop, next, left or levels. A key press with the chat box open doesn't count.",
