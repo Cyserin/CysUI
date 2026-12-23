@@ -734,40 +734,45 @@ end
 
 local function BuildItems(p)
     p.head = Heading(p, PAD, -16, RIGHT_W, "Items")
-    p.byChar = CreateFrame("Frame", nil, p)
-    p.byChar:SetAllPoints()
-    ColumnHeads(p.byChar, -42, { { 8, "Character" }, { 330, "Item level", right = true }, { 430, "Worn", right = true },
-        { 530, "In bags", right = true }, { 630, "Free slots", right = true }, { 720, "In bank", right = true } })
-    p.list = List(p.byChar, PAD, -63, RIGHT_W, 36, 14, function(r)
-        r.name = Text(r, 16, WHITE, "LEFT", 220); r.name:SetPoint("LEFT", 8, 0)
-        r.nums = {}
-        for i, x in ipairs({ 330, 430, 530, 630, 720 }) do
-            r.nums[i] = Text(r, 15, WHITE, "RIGHT"); r.nums[i]:SetPoint("RIGHT", r, "LEFT", x, 0)
-        end
-        r.Tip = function(s, e)
-            GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
-            local cr, cg, cb = Chars.ClassColor(e.c.class)
-            GameTooltip:AddLine(e.c.name or "?", cr, cg, cb)
-            if e.rec.bank then GameTooltip:AddDoubleLine("Bank last opened", Ago(e.rec.bankTime), 0.8, 0.8, 0.8, 1, 1, 1)
-            else GameTooltip:AddLine("Bank not seen yet: open it once on this character.", 1, 0.6, 0.25) end
-            GameTooltip:AddLine("Click to see what this character is wearing", 1, 1, 1)
-            GameTooltip:Show()
-        end
-        r.Click = ClickChar
-    end, function(r, e)
-        local worn, bags, bank = 0, 0, nil
-        for _ in pairs(e.rec.equip or {}) do worn = worn + 1 end
-        for _, n in pairs(e.rec.bags or {}) do bags = bags + n end
-        if e.rec.bank then bank = 0; for _, n in pairs(e.rec.bank) do bank = bank + n end end
-        r.name:SetText(Chars.ClassName(e.c))
-        r.nums[1]:SetText(e.rec.ilvl and floor(e.rec.ilvl + 0.5) or "-")
-        r.nums[2]:SetText(worn); r.nums[3]:SetText(Commas(bags))
-        r.nums[4]:SetText(e.rec.free or "-"); r.nums[5]:SetText(bank and Commas(bank) or "|cFFA0A7B1?|r")
+    local box = CreateFrame("EditBox", nil, p)
+    p.box = box
+    box:SetSize(RIGHT_W, 34)
+    box:SetPoint("TOPLEFT", PAD, -45)
+    box:SetAutoFocus(false)
+    box:SetFont(CysUICompat.Font(), CysUICompat.FontSize(16), "")
+    box:SetTextInsets(40, 12, 0, 0)
+    W.Texture(box, "BACKGROUND", T.field):SetAllPoints()
+    local edges = W.Border(box, 1, T.line, "BORDER")
+    local glass = Icon(box, 18, 0.8)
+    glass:SetPoint("LEFT", 12, 0)
+    SetIcon(glass, "search")
+    local ph = Text(box, 16, GREY)
+    ph:SetPoint("LEFT", 40, 0)
+    ph:SetText("Search for an item")
+    box:SetScript("OnTextChanged", function(s)
+        local t = s:GetText() or ""
+        ph:SetShown(t == "")
+        if tab ~= "items" then return end
+        t = t:match("^%s*(.-)%s*$"):lower()
+        if t == search then return end
+        search = t
+        Home.Refresh()
     end)
+    box:SetScript("OnEditFocusGained", function() W.SetBorder(edges, T.tint) end)
+    box:SetScript("OnEditFocusLost", function() W.SetBorder(edges, T.line) end)
+    box:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
+    box:SetScript("OnEscapePressed", function(s) if s:GetText() ~= "" then s:SetText("") else s:ClearFocus() end end)
+    -- before a search: what it looks through, and whose bank is missing
+    p.idle = Text(p, 15, SOFT, "LEFT", RIGHT_W - 16)
+    p.idle:SetPoint("TOPLEFT", PAD + 8, -98)
+    p.bank = Text(p, 14, GREY, "LEFT", RIGHT_W - 16)
+    p.bank:SetPoint("TOPLEFT", PAD + 8, -126)
+    p.bank:SetWordWrap(true)
+    p.bank:SetSpacing(4)
     p.found = CreateFrame("Frame", nil, p)
     p.found:SetAllPoints()
-    ColumnHeads(p.found, -42, { { 8, "Item" }, { 330, "Who has it" }, { 720, "Total", right = true } })
-    p.hits = List(p.found, PAD, -63, RIGHT_W, 32, 16, function(r)
+    ColumnHeads(p.found, -92, { { 8, "Item" }, { 330, "Who has it" }, { 720, "Total", right = true } })
+    p.hits = List(p.found, PAD, -113, RIGHT_W, 32, 15, function(r)
         r.icon = r:CreateTexture(nil, "ARTWORK")
         r.icon:SetSize(22, 22); r.icon:SetPoint("LEFT", 8, 0); r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         r.name = Text(r, 15, WHITE, "LEFT", 280); r.name:SetPoint("LEFT", 38, 0)
@@ -791,13 +796,14 @@ local function BuildItems(p)
         r.num:SetText(Commas(e.total))
     end)
     p.none = Text(p.found, 14, GREY)
-    p.none:SetPoint("TOPLEFT", PAD + 8, -76)
+    p.none:SetPoint("TOPLEFT", PAD + 8, -126)
     p.none:SetText("None of your characters has an item by that name.")
 end
 
 local function PaintItems(p)
     local searching = search ~= ""
-    p.byChar:SetShown(not searching)
+    p.idle:SetShown(not searching)
+    p.bank:SetShown(not searching)
     p.found:SetShown(searching)
     if searching then
         local top = p.last ~= search
@@ -809,7 +815,10 @@ local function PaintItems(p)
     else
         p.last = nil
         p.head:Set("Items", "")
-        p.list:Set(everyone)
+        p.idle:SetText("Finds it in the gear, bags and bank of " .. (#everyone == 1 and "your character" or "all " .. #everyone .. " characters") .. ". Try linen or copper bar.")
+        local missing = {}
+        for _, e in ipairs(everyone) do if not e.rec.bank then missing[#missing + 1] = Chars.ClassName(e.c) end end
+        p.bank:SetText(#missing > 0 and "Bank not saved yet: " .. table.concat(missing, ", ") .. ". Open the bank once on each of them." or "")
     end
 end
 
@@ -1098,6 +1107,11 @@ local function Side(w)
     if w > 0 then
         p:SetWidth(w)
         p.name:SetWidth(w - 36); p.sub:SetWidth(w - 36)
+        local step = w < LEFT_W and 92 or 108 -- the three numbers move closer together
+        for i, n in ipairs(p.nums) do
+            n.value:SetPoint("TOPLEFT", 18 + (i - 1) * step, -13)
+            n.label:SetPoint("TOPLEFT", 18 + (i - 1) * step, -36)
+        end
     end
 end
 
@@ -1262,7 +1276,7 @@ local function Enter(c, f, was)
     Still(f)
     for _, child in ipairs({ f:GetChildren() }) do
         Still(child)
-        if child:GetObjectType() == "Button" and child:GetScript("OnMouseDown") and child:GetWidth() <= 16
+        if child:GetObjectType() == "Button" and child:GetScript("OnMouseDown") and child:GetWidth() < 20 -- (16 can read as 16.00001)
             and child:GetPoint(1) == "BOTTOMRIGHT" then Hide(child) end
     end
     for _, o in ipairs(f.cysHide or {}) do Hide(o) end
@@ -1330,8 +1344,8 @@ end
 --------------------------------------------------------------------------------
 local TABS = {
     { "home", "Home", BuildHome, PaintHome, "Find a command", "Right-click a command to add it to Favorites. Drag your character to turn it." },
-    { "characters", "Characters", BuildCharacters, PaintCharacters, "Search every character", "Click a character to see its gear. Shift + right-click forgets one." },
-    { "items", "Items", BuildItems, PaintItems, "Search every character", "Gear, bags and bank. Open the bank once on each character to save it. Shift-click links an item." },
+    { "characters", "Characters", BuildCharacters, PaintCharacters, "Search for an item", "Click a character to see its gear. Shift + right-click forgets one." },
+    { "items", "Items", BuildItems, PaintItems, nil, "Point at an item for its tooltip. Shift-click links it in chat." },
     { "currency", "Currencies", BuildCurrencies, PaintCurrencies, nil, "Each character's own currencies: they can't be shared." },
     { "legacy", "Legacy", BuildLegacy, PaintLegacy, "Find a challenge", "Point at a challenge to see what is left. Shift-click links it." },
     { "settings", "Settings", nil, nil, "Search settings", "" },
@@ -1412,6 +1426,7 @@ SetTab = function(key)
     if frame.box:GetText() ~= "" then frame.box:SetText("") end
     search = ""
     frame.box:ClearFocus()
+    if pages.items and pages.items.box:GetText() ~= "" then pages.items.box:SetText("") end
     if key == "settings" then
         local f = CUI:SettingsWindow()
         Enter(SETTINGS, f, false)
@@ -1534,11 +1549,17 @@ local function Build()
     box:SetScript("OnTextChanged", function(s)
         local t = s:GetText() or ""
         s.ph:SetShown(t == "")
+        if tab == "items" then return end -- that page has its own box
+        if tab == "characters" and t ~= "" then -- searching looks through the items: go on typing there
+            SetTab("items")
+            local box = pages.items.box
+            box:SetText(t); box:SetFocus(); box:SetCursorPosition(#t)
+            return
+        end
         t = t:match("^%s*(.-)%s*$"):lower()
         if t == search then return end
         search = t
         if tab == "settings" then CUI:SearchSettings(t) return end
-        if tab == "characters" and t ~= "" then tab = "items"; Home.Hint() end -- searching looks through the items
         Home.Refresh()
     end)
     box:SetScript("OnEscapePressed", function(s) if s:GetText() ~= "" then s:SetText("") else f:Hide() end; s:ClearFocus() end)
