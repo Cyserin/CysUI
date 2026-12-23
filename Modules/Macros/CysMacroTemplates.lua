@@ -7,9 +7,10 @@
 -- Three lists: any class, pet, and your own class. TEMPLATES below:
 --   name, text    what the list says                 icon   for macros that show no spell of their own
 --   a / b         a spell to pick: "any", "help" (friends), "harm" (enemies), "pet", "summon"; aLabel / bLabel = its name
---   key = true    a key to hold can be picked        short  the macro's name (else the spell's), 16 letters at most
+--   key = true    when the second part happens can be picked (WHEN below); keyLabel = what the list calls it;
+--                 plain = true: only the choices that don't look at your target       short  the macro's name (else the spell's), 16 letters at most
 --   needs         spells it uses; the ones you don't know yet are named in the list
---   body          the text. {a} {b} = the picked spells, {key} = shift / ctrl / alt
+--   body          the text. {a} {b} = the picked spells, {when} = the picked condition, {not} = its opposite
 --
 -- Blizzard's window is only used as an anchor and to read which macro is open: calling its functions or writing its
 -- fields from an addon can break the game's own panels until a /reload (taint). A new macro shows up in it by itself.
@@ -25,7 +26,6 @@ local max, min = math.max, math.min
 
 CysUIDB.macroTemplates = CysUIDB.macroTemplates or {}
 local db = CysUIDB.macroTemplates
-db.key = db.key or "shift"
 db.where = db.where or "char" -- char | general
 
 local _, CLASS = UnitClass("player")
@@ -46,8 +46,8 @@ local ANY = {
       body = "#showtooltip {a}\n/cast [@mouseover,harm,nodead][] {a}" },
     { name = "Always on yourself", text = "Casts on you, your target stays.", a = "help",
       body = "#showtooltip {a}\n/cast [@player] {a}" },
-    { name = "Two spells on one button", text = "Hold a key for the second one.", a = "any", b = "any", key = true, bLabel = "With the key held",
-      body = "#showtooltip\n/cast [mod:{key}] {b}; {a}" },
+    { name = "Two spells on one button", text = "You pick when the second one is cast.", a = "any", b = "any", key = true,
+      body = "#showtooltip\n/cast [{when}] {b}; {a}" },
     { name = "Help friends, hit enemies", text = "One spell for a friendly target, the other for an enemy.", a = "help", b = "harm",
       aLabel = "On a friend", bLabel = "On an enemy", body = "#showtooltip\n/cast [help,nodead] {a}; [harm,nodead] {b}" },
     { name = "Cast and start attacking", text = "Your weapon starts swinging with the spell.", a = "harm",
@@ -56,8 +56,8 @@ local ANY = {
       body = "#showtooltip {a}\n/stopcasting\n/cast {a}" },
     { name = "Cast at your focus", text = "Your focus if it is an enemy, else your target.", a = "harm",
       body = "#showtooltip {a}\n/cast [@focus,harm,nodead][] {a}" },
-    { name = "Set your focus", text = "Who is under your mouse, else your target. With the key held: no focus.", key = true, short = "Focus",
-      icon = "Ability_Hunter_MasterMarksman", body = "/clearfocus [mod:{key}]\n/focus [nomod,@mouseover,exists][nomod]" },
+    { name = "Set your focus", text = "Who is under your mouse, else your target. You pick when it clears.", key = true, plain = true, keyLabel = "Clear it when", short = "Focus",
+      icon = "Ability_Hunter_MasterMarksman", body = "/clearfocus [{when}]\n/focus [{not},@mouseover,exists][{not}]" },
     { name = "At your mouse, no circle", text = "For spells you place on the ground.", a = "any",
       body = "#showtooltip {a}\n/cast [@cursor] {a}" },
     { name = "Trinkets with a spell", text = "Uses both trinkets if they are ready, then casts.", a = "any",
@@ -69,8 +69,8 @@ local ANY = {
 local PET = {
     { name = "Send your pet", text = "At the enemy under your mouse, else your target.", short = "Pet Attack", icon = "Ability_GhoulFrenzy",
       body = "/petattack [@mouseover,harm,nodead][harm,nodead]" },
-    { name = "Attack, or come back", text = "Press to send it, hold the key to call it back.", key = true, short = "Pet Go / Back",
-      icon = "Ability_GhoulFrenzy", body = "/petattack [nomod]\n/petfollow [mod:{key}]" },
+    { name = "Attack, or come back", text = "You pick when it comes back.", key = true, keyLabel = "Come back when", short = "Pet Go / Back",
+      icon = "Ability_GhoulFrenzy", body = "/petattack [{not}]\n/petfollow [{when}]" },
     { name = "Pet, stop everything", text = "Passive and back to you.", short = "Pet Stop", icon = "Ability_Seal",
       body = "/petpassive\n/petfollow" },
     { name = "Cast and send your pet", text = "Your spell and your pet on the same target.", a = "harm",
@@ -81,13 +81,13 @@ local PET = {
       body = "#showtooltip {a}\n/petautocasttoggle {a}" },
 }
 if CLASS == "HUNTER" then
-    table.insert(PET, 1, { name = "Call, heal or revive", text = "Whatever your pet needs. Hold the key to force Revive Pet.", key = true, short = "Pet Care",
-        needs = { "Call Pet", "Mend Pet", "Revive Pet" }, body = "#showtooltip\n/cast [@pet,dead][mod:{key}] Revive Pet; [nopet] Call Pet; Mend Pet" })
+    table.insert(PET, 1, { name = "Call, heal or revive", text = "Whatever your pet needs. You pick when to force Revive Pet.", key = true, keyLabel = "Revive when", short = "Pet Care",
+        needs = { "Call Pet", "Mend Pet", "Revive Pet" }, body = "#showtooltip\n/cast [@pet,dead][{when}] Revive Pet; [nopet] Call Pet; Mend Pet" })
 elseif CLASS == "WARLOCK" then
-    table.insert(PET, 1, { name = "One button for every demon", text = "Sacrifice, Seduction, Spell Lock or Fire Shield, by the demon you have out.", short = "Demon Spell",
+    table.insert(PET, 1, { name = "One button for every demon", text = "Its own ability, for the demon you have out.", short = "Demon Spell",
         body = "#showtooltip\n/cast [pet:Voidwalker] Sacrifice; [pet:Succubus][pet:Incubus][pet:Sayaad] Seduction; [pet:Felhunter] Spell Lock; [pet:Imp] Fire Shield" })
-    table.insert(PET, 2, { name = "Two demons on one button", text = "Hold a key for the second one.", a = "summon", b = "summon", key = true, short = "Demons",
-        aLabel = "Demon", bLabel = "With the key held", body = "#showtooltip\n/cast [mod:{key}] {b}; {a}" })
+    table.insert(PET, 2, { name = "Two demons on one button", text = "You pick when the second one is summoned.", a = "summon", b = "summon", key = true, short = "Demons",
+        aLabel = "First demon", bLabel = "Second demon", body = "#showtooltip\n/cast [{when}] {b}; {a}" })
 end
 
 local WAND = { name = "Wand that keeps going", text = "Pressing it again doesn't stop your wand.", short = "Wand", needs = { "Shoot" },
@@ -112,8 +112,8 @@ local MINE = ({
           body = "/cancelaura Divine Shield\n/cancelaura Divine Protection\n/cancelaura Blessing of Protection" },
         { name = "Judge and start attacking", text = "Your weapon starts swinging with it.", short = "Judgement", needs = { "Judgement" },
           body = "#showtooltip Judgement\n/startattack\n/cast Judgement" },
-        { name = "Lay on Hands on yourself", text = "Hold the key for your target instead.", key = true, short = "Lay on Hands", needs = { "Lay on Hands" },
-          body = "#showtooltip Lay on Hands\n/cast [mod:{key},help,nodead][@player] Lay on Hands" },
+        { name = "Lay on Hands on yourself", text = "You pick when it goes on your target instead.", key = true, plain = true, keyLabel = "On your target when", short = "Lay on Hands", needs = { "Lay on Hands" },
+          body = "#showtooltip Lay on Hands\n/cast [{when},help,nodead][@player] Lay on Hands" },
     },
     HUNTER = {
         { name = "Shot that keeps Auto Shot on", text = "Never stops your Auto Shot.", a = "harm", aLabel = "Shot",
@@ -122,8 +122,8 @@ local MINE = ({
           body = "#showtooltip Hunter's Mark\n/petattack\n/cast Hunter's Mark" },
         { name = "Feign Death with your pet", text = "Stops your attack and calls your pet back too.", short = "Feign Death", needs = { "Feign Death" },
           body = "#showtooltip Feign Death\n/stopattack\n/petfollow\n/cast Feign Death" },
-        { name = "Two aspects", text = "Aspect of the Hawk, with the key held Aspect of the Cheetah.", key = true, short = "Aspects",
-          needs = { "Aspect of the Hawk", "Aspect of the Cheetah" }, body = "#showtooltip\n/cast [mod:{key}] Aspect of the Cheetah; Aspect of the Hawk" },
+        { name = "Two aspects", text = "Aspect of the Hawk, and you pick when it is the Cheetah.", key = true, keyLabel = "Cheetah when", short = "Aspects",
+          needs = { "Aspect of the Hawk", "Aspect of the Cheetah" }, body = "#showtooltip\n/cast [{when}] Aspect of the Cheetah; Aspect of the Hawk" },
         { name = "Raptor Strike and attack", text = "Your weapon starts swinging with it.", short = "Raptor Strike", needs = { "Raptor Strike" },
           body = "#showtooltip Raptor Strike\n/startattack\n/cast Raptor Strike" },
     },
@@ -141,8 +141,8 @@ local MINE = ({
     },
     PRIEST = {
         WAND,
-        { name = "Shield, or shield yourself", text = "At your mouse or your target. With the key held always you.", key = true, short = "Shield", needs = { "Power Word: Shield" },
-          body = "#showtooltip Power Word: Shield\n/cast [mod:{key},@player][@mouseover,help,nodead][help,nodead][@player] Power Word: Shield" },
+        { name = "Shield, or shield yourself", text = "At your mouse or your target. You pick when it is always you.", key = true, plain = true, keyLabel = "Always you when", short = "Shield", needs = { "Power Word: Shield" },
+          body = "#showtooltip Power Word: Shield\n/cast [{when},@player][@mouseover,help,nodead][help,nodead][@player] Power Word: Shield" },
         { name = "Dispel at your mouse", text = "Friend or enemy, else your target.", short = "Dispel", needs = { "Dispel Magic" },
           body = "#showtooltip Dispel Magic\n/cast [@mouseover,exists,nodead][] Dispel Magic" },
         { name = "Inner Focus with a heal", text = "Inner Focus when it is ready, then your heal.", a = "help", needs = { "Inner Focus" },
@@ -247,6 +247,58 @@ local function Choices(kind)
 end
 
 --------------------------------------------------------------------------------
+-- When the second part of a macro happens. Holding a key only works when your bars don't use it: with Shift-1 bound
+-- to another button, a macro on 1 never sees the Shift. So there are choices that need no key at all.
+--------------------------------------------------------------------------------
+local WHEN = {
+    { "right",  "I right-click it", "btn:2", "nobtn:2" },
+    { "combat", "I am in a fight", "combat", "nocombat" },
+    { "pet",    "I have a demon out", "pet", "nopet", summon = true },
+    { "friend", "My target is a friend", "help", "nohelp", target = true },
+    { "none",   "I have no target", "noexists", "exists", target = true },
+    { "group",  "I am in a group", "group", "nogroup" },
+    { "shift",  "I hold Shift", "mod:shift", "nomod:shift", hold = "SHIFT-" },
+    { "ctrl",   "I hold Ctrl", "mod:ctrl", "nomod:ctrl", hold = "CTRL-" },
+    { "alt",    "I hold Alt", "mod:alt", "nomod:alt", hold = "ALT-" },
+}
+local taken = {} -- [hold] = true: your action bars have buttons on that key
+local function ReadKeys()
+    wipe(taken)
+    if not (GetNumBindings and GetBinding) then return end
+    for i = 1, GetNumBindings() or 0 do
+        local got = { pcall(GetBinding, i) }
+        local cmd = got[2]
+        if got[1] and type(cmd) == "string" and (cmd:find("ACTIONBUTTON") or cmd:find("^MULTIACTIONBAR") or cmd:find("^CLICK ")) then
+            for k = 4, #got do
+                local key = got[k]
+                if type(key) == "string" then
+                    for _, w in ipairs(WHEN) do if w.hold and key:find(w.hold, 1, true) then taken[w.hold] = true end end
+                end
+            end
+        end
+    end
+end
+local function Fits(w, t) return not (w.target and (t.plain or t.a == "summon")) and (not w.summon or t.a == "summon") end
+local function WhenList(t)
+    local out = {}
+    for _, w in ipairs(WHEN) do
+        if Fits(w, t) then out[#out + 1] = { w[1], w[2] .. (w.hold and taken[w.hold] and " (on your keybinds)" or "") } end
+    end
+    return out
+end
+-- your last pick; to start with a key your bars leave free, else a right-click
+local function When(t)
+    local first
+    for _, w in ipairs(WHEN) do
+        if Fits(w, t) then
+            if w[1] == db.when then return w end
+            if not first and w.hold and not taken[w.hold] then first = w end
+        end
+    end
+    return first or WHEN[1]
+end
+
+--------------------------------------------------------------------------------
 -- The macro
 --------------------------------------------------------------------------------
 local picked                 -- the template
@@ -263,7 +315,8 @@ end
 local function Body(t)
     local a, b = Spell(t, "a"), Spell(t, "b")
     if (t.a and not a) or (t.b and not b) then return nil end
-    local put = { a = a, b = b, key = db.key }
+    local w = When(t)
+    local put = { a = a, b = b, when = w[3], ["not"] = w[4] }
     return (t.body:gsub("{(%l+)}", function(k) return put[k] end))
 end
 local function Missing(t)
@@ -394,7 +447,7 @@ function Paint()
         if on then
             l.label:ClearAllPoints(); l.label:SetPoint("TOPLEFT", 12, y - 4)
             l.box:ClearAllPoints(); l.box:SetPoint("TOPRIGHT", -12, y)
-            l.label:SetText(l.key == "a" and (t.aLabel or "Spell") or l.key == "b" and (t.bLabel or "Second spell") or "Key to hold")
+            l.label:SetText(l.key == "a" and (t.aLabel or "Spell") or l.key == "b" and (t.bLabel or "Second spell") or t.keyLabel or "Second one when")
             l.box:Refresh()
             y = y - 26
         end
@@ -484,8 +537,8 @@ local function Build()
         end, function() return picked and Spell(picked, slot) end,
             function(v) pick[slot][picked] = v; win.said:SetText(""); Paint() end)
     end
-    Pick("key", { { "shift", "Shift" }, { "ctrl", "Ctrl" }, { "alt", "Alt" } }, function() return db.key end,
-        function(v) db.key = v; win.said:SetText(""); Paint() end)
+    Pick("key", function() return WhenList(picked or ANY[1]) end, function() return When(picked or ANY[1])[1] end,
+        function(v) db.when = v; win.said:SetText(""); Paint() end)
 
     win.field = CreateFrame("Frame", nil, win)
     W.Texture(win.field, "BACKGROUND", T.field):SetAllPoints()
@@ -525,6 +578,7 @@ local function Sync()
     end
     Build()
     ReadSpells()
+    ReadKeys()
     win:ClearAllPoints()
     if host.cysPanel then win:SetPoint("TOPLEFT", host.cysPanel, "TOPRIGHT", 6, 0)
     else win:SetPoint("TOPLEFT", host, "TOPRIGHT", 6, 0) end
