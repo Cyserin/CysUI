@@ -29,7 +29,7 @@ local byUnit = {}   -- unit token ("raid7") -> its button
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 
 local MODES = {
-    ["10"] = { groups = 2, w = 100, h = 48, gap = 3, font = 13, icon = 18, role = 11, hot = 11, power = true },
+    ["10"] = { groups = 2, w = 100, h = 48, gap = 3, font = 13, icon = 18, role = 11, hot = 11 },
     ["20"] = { groups = 4, w = 100, h = 42, gap = 3, font = 13, icon = 18, role = 11, hot = 11 },
     ["40"] = { groups = 8, cols = 4, w = 82, h = 38, gap = 3, font = 13, icon = 18, role = 11, hot = 11 },
 }
@@ -37,7 +37,7 @@ RF.MODES = MODES
 
 -- barStyle, showHots, showBig and showAggro count for the party frames too
 local DEFAULTS = { mode = "auto", groups = "rows", barStyle = "class", healthText = "deficit", rangeFade = true,
-                   debuffIcons = true, dispelBorder = true, dispelOnly = true, roleIcons = "tankheal", roleSize = "medium", roleLook = true, roles = {}, powerBar = true,
+                   debuffIcons = true, dispelBorder = true, dispelOnly = true, roleIcons = "tankheal", roleSize = "medium", roleLook = true, roles = {}, manaWho = "healers", manaWhere = "all",
                    showHots = true, showBig = true, showAggro = true, wAdj = 0, hAdj = 0 }
 
 local function DB()
@@ -47,6 +47,10 @@ local function DB()
     if not db.look then -- the first run of the new look: damage role icons go (the old default showed all)
         db.look = 1
         if db.roleIcons == "all" then db.roleIcons = nil end
+    end
+    if db.powerBar ~= nil then -- was one switch, for every mana user on 10-man frames
+        if db.powerBar == false then db.manaWho = "off" end
+        db.powerBar = nil
     end
     for k, v in pairs(DEFAULTS) do
         if db[k] == nil then db[k] = type(v) == "table" and {} or v end
@@ -843,13 +847,18 @@ local function UpdateHealth(b)
     if was ~= b.cysGone then UpdatePower(b); GL.Aggro(b, b.unit) end -- died, resurrected, went offline
 end
 
-local function PowerOn() return MODES[RF.mode or "10"].power and DB().powerBar end
+-- mana bars: for whom, and on which raid sizes (Raid Frames page)
+local function ManaFor(role)
+    local db, size = DB(), tonumber(RF.mode or "10") or 10
+    if db.manaWho == "off" or (db.manaWho == "healers" and role ~= "HEALER") then return false end
+    return db.manaWhere == "all" or size <= (tonumber(db.manaWhere) or 40)
+end
 function UpdatePower(b)
     local unit = b.unit
     if not unit or not UnitExists(unit) then return end
-    -- mana users only: it is what a healer looks for; everyone else keeps the full height for health
+    -- only who the setting asks for: everyone else keeps the full height for health
     -- (a Druid keeps their mana in every form, so theirs is asked for by name and never folds away)
-    local on = PowerOn() and not b.cysGone and (CysUICompat.Plain(UnitPowerType(unit)) == 0 or CUI.Roles.Class(unit) == "DRUID")
+    local on = ManaFor(b.cysRole) and not b.cysGone and (CysUICompat.Plain(UnitPowerType(unit)) == 0 or CUI.Roles.Class(unit) == "DRUID")
     if b.cysPowerOn ~= on then
         b.cysPowerOn = on
         b.power:SetHeight(on and 4 or 0.001)
@@ -875,6 +884,7 @@ local function GetRole(unit) return (CUI.Roles.Get(unit)) end -- (see Who does w
 local function UpdateRole(b)
     if not b.unit or not UnitExists(b.unit) then return end
     GL.SetRole(b, GetRole(b.unit))
+    UpdatePower(b) -- a healer gets a mana bar
     GL.Aggro(b, b.unit)
 end
 
@@ -1048,11 +1058,12 @@ local FAKE = {
 local function FillPreview(b, i)
     local d = FAKE[i]
     GL.Fake(b, d, Wanted(DB()))
-    local on = PowerOn() and d.mana and not d.gone and true or false
+    local mana = d.mana or d.role == "HEALER" and 0.85
+    local on = mana and ManaFor(d.role) and not d.gone and true or false
     b.power:SetHeight(on and 4 or 0.001)
     b.power:SetShown(on)
     b.power:SetMinMaxValues(0, 1)
-    b.power:SetValue(d.mana or 0)
+    b.power:SetValue(mana or 0)
     b.leader:SetShown(i == 1)
     b.raidIcon:Hide()
 end
@@ -1472,7 +1483,10 @@ CUI:RegisterPage("Raid Frames", function(page)
     Tick("Show the icon of that debuff", "debuffIcons")
     Tick("Only debuffs I can remove right now", "dispelOnly")
     Tick("Fade members who are out of range", "rangeFade")
-    Tick("Mana bar for mana users on 10-man frames", "powerBar", function() RF:ApplyMode() end)
+    Pick("Mana bars", { { "healers", "healers only" }, { "all", "everyone with mana" }, { "off", "off" } },
+        function() return db.manaWho end, function(v) db.manaWho = v; All() end)
+    Pick("Show mana bars in", { { "all", "every raid size" }, { "20", "10 and 20-man" }, { "10", "10-man only" } },
+        function() return db.manaWhere end, function(v) db.manaWhere = v; All() end)
 
     W.Notes(page, 4, y - 12, width, "", {
             { "Where a role comes from", "in this order: set by hand (/cysraid role), the game's role, Main Tank, what other Cys's UI users share, their talents. A Priest nobody knows more about counts as a healer." },

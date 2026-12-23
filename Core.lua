@@ -601,6 +601,7 @@ if CysChangelog then
             { version = "0.58.64", date = "2026-12-22",
               added = {
                   "Party and raid frames: tank and healer icons now show up without anyone setting a role. Cys's UI goes by the game's role, Main Tank, what other Cys's UI users share, and the talents of players near you (looked at out of combat). They are bigger too, with a size setting (Raid Frames page).",
+                  "Raid frames: mana bars for your healers, in every raid size. Two dropdowns on the Raid Frames page pick who gets one (healers, everyone with mana, nobody) and in which sizes. Until now it was everyone with mana, in 10-man only.",
                   "Friends window, Raids tab: a Role check button for the leader and assistants, and a Role dropdown when you right-click a player. /cysraid roles lists who counts as tank or healer, and why.",
                   "Flight Timer: point at a stop on the flight map to see how long the flight takes.",
                   "Action Bars and Cys's cooldown bars: your main hand swing runs as a light sweep over Heroic Strike, Cleave, Maul and Raptor Strike, so you see when they land. Switch: Action Bars page.",
@@ -642,7 +643,7 @@ if CysChangelog then
                   "XP / Reputation bar: at level 60 a click now opens the Character window, where Reputation is a tab. Opening the Reputation tab directly could cause blocked-action errors on the world map.",
               },
               fixed = {
-                  "Druids: the mana bar on party and 10-man raid frames stays when they shift, and a shifted Druid healer low on mana gets a warning too.",
+                  "Druids: the mana bar on party and raid frames stays when they shift, and a shifted Druid healer low on mana gets a warning too.",
                   "Nameplates: pets of enemy players no longer turn orange as a loose mob while you are a tank.",
                   "Roll Tracker: a late /roll no longer starts the same item over after it was awarded. It's listed as too late.",
                   "Roll Tracker: a /roll in a raid with no item called no longer opens the window or starts a timer.",
