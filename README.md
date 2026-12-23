@@ -15,7 +15,7 @@ A light, flat, gold-and-dark UI for **WoW Forever**: one addon instead of a stac
 | **Details!** | A damage meter window fed by the game's own meter data (damage, healing, damage taken, interrupts, dispels) with a spell breakdown on hover. |
 | **WeakAuras (cooldowns)** | The Cys look for the game's Cooldown Manager, plus your own cooldown bars that can show by stance or form, a resource bar and a swing timer |
 | **Postal** | Tick mails in the inbox (shift-click for a range), then Open or Return the ticked ones |
-| **Pawn** | Scores gear with stat weights you choose, shows Upgrade / Downgrade on item tooltips and marks bag items that beat what you wear |
+| **Pawn** | Scores gear with stat weights you choose, shows Upgrade / Downgrade on item tooltips and marks bag items that beat what you wear. Uses the weights of **Forever Leveling BiS** when you have it |
 | **Bagnon / AdiBags** | One categorized, searchable, sortable bag window with your own categories and sub-categories |
 | **TomTom** | A waypoint arrow with distance and time left |
 | **Clique** | Click-casting on Cys's unit and raid frames |
@@ -26,6 +26,19 @@ A light, flat, gold-and-dark UI for **WoW Forever**: one addon instead of a stac
 `/cui` has a **Conflicts** page: if an addon that does the same job is running, it asks whether to use Cys's version or keep yours, so nothing doubles up.
 
 The full list of what each module does is in **[FEATURES.md](FEATURES.md)**.
+
+## Works with other addons
+
+Cys's UI runs on its own: none of these are required. Two features get their information from another addon, and a few others do a little more when you have one.
+
+| Addon | What it's for in Cys's UI | Without it |
+| --- | --- | --- |
+| **Forever Leveling BiS** | **Best Dungeons** (`/cysbest`) needs it: it knows what drops where and what each piece is worth to your spec | Best Dungeons stays empty and tells you why |
+| **Forever Leveling BiS** | **Upgrade** scores gear with its stat weights for your spec and level. On by itself when the addon is installed, with a switch on the Upgrade page | Upgrade uses your own stat weights or a SixtyUpgrades import |
+| **Auctionator** or **TradeSkillMaster** | Auction prices in the disenchant window: what the materials are worth, and which gear is worth more sold | Vendor prices only |
+| **Auctionator** | The price next to armor kit suggestions on tooltips | The suggestion shows without a price |
+| **Cys's Guild Hall** | The Guild Recruiter skips players on your guild's do not invite list | The recruiter only knows the removals it saw itself |
+| **BigWigs** | Cys's UI leaves the "fixated on you" sound to BigWigs, so it doesn't play twice | Cys's UI plays the sound |
 
 ## Install
 
@@ -51,6 +64,10 @@ By hand:
 | `/cuirank` | Healers: the Heal Advisor (which heal rank to use for what) |
 | `/cuichars` | Your characters: rested XP, gold and more across the account |
 | `/cuiruns` | Dungeon runs: time, XP per hour and runs to your next level |
+| `/cysbest` | Best Dungeons: which dungeon has the most upgrades for you (needs the addon Forever Leveling BiS) |
+| `/cyslegacy` | Your unfinished Legacy challenges, closest to done first |
+| `/cysmob` | Give your target's name its own nameplate color |
+| `/cysready` | Ready check window |
 | `/cuicrates` | Crate Tracker |
 | `/cuirecruit` | Guild Recruiter |
 | `/crt` | Roll tracker |

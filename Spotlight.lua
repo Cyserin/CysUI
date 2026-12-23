@@ -22,7 +22,7 @@ local SPOTLIGHT = {
     items = { -- class = "DRUID": only listed on that class
         { title = "Best Dungeons", page = "Upgrade", module = "upgrade",
           icon = "Interface\\Icons\\INV_Misc_Map_01",
-          text = "See which dungeon or raid has the most upgrades for you, piece by piece, with who drops it. Needs the addon Forever Leveling BiS.",
+          text = "See which dungeon at your level has the most upgrades for you, piece by piece, with who drops it, and the sweet spot levels for your roles. Needs the addon Forever Leveling BiS.",
           where = "/cysbest, or the Best Dungeons button at the top of the Upgrade page."},
         { title = "Legacy challenges", page = "Characters", module = "characters",
           icon = "Interface\\Icons\\INV_Misc_Book_11",

@@ -32,7 +32,7 @@ Every item below has its own switch in `/cui`. Anything marked *(layout)* can be
 
 ## Cys's modules
 - **Bags** *(layout)*: one categorized window with a sidebar, search, sort, an "All slots" view, drag to recategorize. Or pick the **One bag** layout: every slot in one compact grid that never scrolls, 10 to 20 columns, equipment sets together or in their slots with a color strip per set, empty slots all or as one, optional split by bag, dots on new items, faded junk. Layout choices on the Bags page (or the gear in the bag window).
-- **Upgrade**: scores gear with stat weights you choose, shows the score and Upgrade / Downgrade on item tooltips, marks bag items that beat what you wear. SixtyUpgrades CSV import, weapon speed counts, profiles switch with your talent spec. **Best Dungeons** (`/cysbest`, needs Forever Leveling BiS) ranks dungeons and raids by the upgrades they have for you.
+- **Upgrade**: scores gear with stat weights you choose, shows the score and Upgrade / Downgrade on item tooltips, marks bag items that beat what you wear. SixtyUpgrades CSV import, weapon speed counts, profiles switch with your talent spec. With the addon **Forever Leveling BiS** installed it uses that addon's stat weights for your spec and level instead (switch on the Upgrade page). **Best Dungeons** (`/cysbest`, needs the addon Forever Leveling BiS) ranks the dungeons (or raids) for your level by the upgrades they have for you; Any level shows them all. Sweet spot levels for the roles your class can play.
 - **Skills** *(layout)*: when a weapon skill, Defense or profession goes up, a short line like "Axes 13 / 85" floats up above the player frame and fades.
 - **Mail**: tick mails, shift-click for a range, Open or Return the ticked ones.
 - **Roll Tracker** *(layout)*: tracks /roll and pass results for loot and announces the winner; in raids only the leader, assistants and master looter announce. Item rounds (drop an item on the window, `/crt start [item]`, or a raid leader typing roll and an item link), first 1-100 roll counts, ties re-roll among the tied players, waits out chat locks mid-fight, `/crt history`. Main spec / off spec rolls (`/roll` beats `/roll 99`), alt-click an item to call a roll, raid countdown (5, 3, 2, 1). Master looter: a loot list beside the window with Roll and Give buttons. Won items go in the trade window when you trade the winner. Award history copy box (header note button or `/crt export`). In raids the top roll waits for an Award click, late rolls are listed as too late, and Re-roll takes an award back. +1 switch (fewest main spec wins tonight goes first). Raid attendance per boss pull (`/crt att`, copy as CSV).
@@ -120,6 +120,19 @@ Gold-and-dark look for the Blizzard windows: Esc menu, character, reputation, sk
 - **Quest reward coin**, **Kill Tracker** level-up alerts, **Combat Numbers** boxes with a Flash in place style.
 - **Trainer recording** for building level-up guides.
 - Module switches are **per character**; highlights and hover glows follow the **Border color**.
+
+## Works with other addons
+
+Cys's UI runs on its own: none of these are required. Two features get their information from another addon, and a few others do a little more when you have one.
+
+| Addon | What it's for in Cys's UI | Without it |
+| --- | --- | --- |
+| **Forever Leveling BiS** | **Best Dungeons** (`/cysbest`) needs it: it knows what drops where and what each piece is worth to your spec | Best Dungeons stays empty and tells you why |
+| **Forever Leveling BiS** | **Upgrade** scores gear with its stat weights for your spec and level. On by itself when the addon is installed, with a switch on the Upgrade page | Upgrade uses your own stat weights or a SixtyUpgrades import |
+| **Auctionator** or **TradeSkillMaster** | Auction prices in the disenchant window: what the materials are worth, and which gear is worth more sold | Vendor prices only |
+| **Auctionator** | The price next to armor kit suggestions on tooltips | The suggestion shows without a price |
+| **Cys's Guild Hall** | The Guild Recruiter skips players on your guild's do not invite list | The recruiter only knows the removals it saw itself |
+| **BigWigs** | Cys's UI leaves the "fixated on you" sound to BigWigs, so it doesn't play twice | Cys's UI plays the sound |
 
 ## Class support
 What each class-dependent module covers today. Guides and class modules are added as they are made.

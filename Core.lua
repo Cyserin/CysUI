@@ -596,9 +596,16 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.64",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.65",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.65", date = "2026-12-23",
+              improved = {
+                  "Best Dungeons only lists dungeons for your level now, not Stratholme at level 16. Drops you can wear within 3 levels show too, marked in orange, and a quest reward only counts once you can take the quest. Pick Any level in the new dropdown to see every dungeon.",
+                  "Best Dungeons shows the sweet spot levels under each dungeon, only for the roles your class can play, and green when you are in one.",
+                  "Best Dungeons leaves out Ragefire Chasm for Alliance and The Stockade for Horde.",
+              },
+            },
             { version = "0.58.64", date = "2026-12-23",
               added = {
                   "Best Dungeons: which dungeon or raid has the most upgrades for you, with every piece that beats what you wear, who drops it and what it gains you. Pick your spec, dungeons or raids, and the order: most upgrades or biggest gain. Quest rewards you haven't earned yet count too. Open it with /cysbest or the button on the Upgrade page. Needs the addon Forever Leveling BiS.",

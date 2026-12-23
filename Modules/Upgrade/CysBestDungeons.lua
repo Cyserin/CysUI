@@ -28,6 +28,7 @@ local function DB()
     local db = CysUIDB.bestDungeons
     db.show = db.show or "dungeon"
     if db.sort ~= "total" then db.sort = "count" end
+    if db.level ~= "all" then db.level = "mine" end -- mine: dungeons for your level | all: every level
     return db
 end
 
@@ -45,6 +46,98 @@ local results     -- the list the window shows
 local reading     -- "drops" | "scores" while it works
 local progress = 0
 local questItems  -- quest rewards, put with their dungeon once every dungeon's name is known
+
+-- Who a dungeon is for, by zone ID, a wing by its name: { from, to, tank from, to, healer from, to, dps from, to }.
+-- Ranges and role sweet spots were put together by Cys.
+-- side: only that faction runs it. melee: the first good level for melee damage, where it differs.
+local LEVELS = {
+    [16919] = { 13, 20, 16, 18, 14, 16, 15, 17 }, -- Hall of Thanes
+    [1581]  = { 17, 26, 20, 22, 18, 20, 19, 21 }, -- Deadmines
+    [719]   = { 24, 32, 26, 28, 23, 25, 24, 26 }, -- Blackfathom Deeps
+    [717]   = { 24, 32, 27, 28, 24, 26, 25, 27, side = "Alliance" }, -- Stockade
+    [16732] = { 24, 33, 28, 29, 25, 27, 26, 28 }, -- Excavation Site
+    [16544] = { 28, 35, 31, 32, 28, 30, 29, 31 }, -- City of Dalaran
+    [721]   = { 29, 38, 33, 34, 30, 32, 31, 33 }, -- Gnomeregan
+    [16550] = { 35, 42, 38, 40, 35, 37, 36, 38 }, -- Drowned City
+    [16842] = { 40, 45, 43, 44, 40, 42, 41, 43 }, -- Krol'dok Stronghold
+    [1176]  = { 44, 48, 46, 48, 43, 45, 44, 46 }, -- Zul'Farrak
+    [2100]  = { 45, 50, 48, 49, 45, 47, 46, 48 }, -- Maraudon
+    [16620] = { 48, 53, 51, 52, 48, 50, 49, 51 }, -- Alcaz Prison
+    [1477]  = { 50, 55, 53, 54, 50, 52, 51, 53 }, -- Sunken Temple
+    [1584]  = { 52, 60, 56, 58, 53, 56, 54, 57 }, -- Blackrock Depths
+    [2557]  = { 54, 60, 58, 60, 55, 57, 56, 58 }, -- Dire Maul
+    [16554] = { 55, 60, 59, 60, 56, 58, 57, 59 }, -- Blackmaw Hold
+    [16667] = { 58, 60, 60, 60, 58, 60, 58, 60 }, -- Shaper's Terrace
+    [2437]  = { 13, 18, 14, 16, 12, 15, 13, 16, side = "Horde" }, -- Ragefire Chasm
+    [16611] = { 15, 22, 18, 20, 16, 19, 17, 20 }, -- Ruins of Lordaeron
+    [718]   = { 15, 25, 19, 21, 17, 20, 17, 21 }, -- Wailing Caverns
+    [209]   = { 20, 30, 23, 24, 21, 23, 20, 23 }, -- Shadowfang Keep
+    [491]   = { 29, 38, 31, 33, 30, 32, 30, 32 }, -- Razorfen Kraul
+    [722]   = { 37, 46, 39, 41, 36, 41, 37, 41 }, -- Razorfen Downs
+    [1337]  = { 41, 51, 44, 46, 42, 44, 44, 45 }, -- Uldaman
+    [2057]  = { 58, 60, 59, 60, 58, 60, 58, 60 }, -- Scholomance
+    [2017]  = { 58, 60, 59, 60, 57, 60, 58, 60 }, -- Stratholme, both sides
+    [796] = { 28, 46 }, [1583] = { 55, 60 }, [2159] = { 60, 60 }, -- Scarlet and Spire without a wing, Onyxia
+}
+local WINGS = {
+    ["Scarlet Monastery: Graveyard"] = { 30, 38, 33, 36, 31, 35, 32, 36 },
+    ["Scarlet Monastery: Library"]   = { 30, 38, 33, 36, 31, 35, 32, 36 },
+    ["Scarlet Monastery: Armory"]    = { 34, 41, 37, 39, 35, 37, 36, 38 },
+    ["Scarlet Monastery: Cathedral"] = { 37, 44, 40, 42, 37, 39, 38, 40 },
+    ["Blackrock Spire: Lower"]       = { 55, 60, 59, 60, 56, 58, 57, 59 },
+    ["Blackrock Spire: Upper"]       = { 58, 60, 60, 60, 58, 60, 58, 60, melee = 59 },
+}
+-- the roles a class can play; everyone can deal damage
+local TANKS = { WARRIOR = true, PALADIN = true, DRUID = true, SHAMAN = true }
+local HEALERS = { PRIEST = true, PALADIN = true, DRUID = true, SHAMAN = true }
+local MELEE = { WARRIOR = true, ROGUE = true, PALADIN = true }
+local ROLES = { { "Tank", 3, TANKS }, { "Healer", 5, HEALERS }, { "DPS", 7 } }
+local EARLY, LATE, SOON = 1, 5, 3 -- a level early is fine, 5 levels past it still counts; gear you can wear within 3 levels
+
+local function MyLevel()
+    local l = UnitLevel("player")
+    return type(l) == "number" and not (issecretvalue and issecretvalue(l)) and l > 0 and l or 60
+end
+local function Levels(z)
+    if z.raid then return 60, 60 end
+    local b = WINGS[z.name] or LEVELS[z.id]
+    if b then return b[1], b[2] end
+    return 58, 60 -- a dungeon this list doesn't know yet: only for the top levels
+end
+-- the sweet spots for the roles your class can play: { { "Tank", 20, 22 }, ... }, empty when none are known
+local function Spots(z)
+    local out, b = {}, not z.raid and (WINGS[z.name] or LEVELS[z.id])
+    if not (b and b[3]) then return out end
+    local _, class = UnitClass("player")
+    for _, role in ipairs(ROLES) do
+        if not role[3] or role[3][class] then
+            local from = b[role[2]]
+            if role[1] == "DPS" and b.melee and MELEE[class] then from = b.melee end
+            out[#out + 1] = { role[1], from, b[role[2] + 1] }
+        end
+    end
+    return out
+end
+local function Range(from, to) return from == to and tostring(from) or (from .. "-" .. to) end
+-- "Tank 20-22  DPS 19-21": green while your level is in it
+local function SpotText(e)
+    local me, parts = MyLevel(), {}
+    for i, sp in ipairs(e.spots) do
+        parts[i] = sp[1] .. " " .. (me >= sp[2] and me <= sp[3] and "|cFF4FD66B" or "|cFFFFFFFF") .. Range(sp[2], sp[3]) .. "|r"
+    end
+    if #parts == 0 then return (e.from == e.to and "Level " or "Levels ") .. Range(e.from, e.to) end
+    return table.concat(parts, "  ")
+end
+local function ForMe(z)
+    local side = LEVELS[z.id] and LEVELS[z.id].side
+    local mine = side and UnitFactionGroup("player")
+    if mine and mine ~= side and (mine == "Horde" or mine == "Alliance") then return false end
+    if DB().level == "all" then return true end
+    local from, to = Levels(z)
+    local me = MyLevel()
+    return me >= from - EARLY and me <= to + LATE
+end
+BD.Levels, BD.ForMe = Levels, ForMe
 
 local function Zone(id, name, raid)
     local z = zones[name]
@@ -69,7 +162,7 @@ local function ReadItem(api, id)
             if s.type == "boe" or s.boe then it.boe = true end
             if s.npc and s.npc ~= "" and #it.who < 3 then it.who[#it.who + 1] = s.npc end
         elseif s.type == "quest" and s.zoneId and s.id then
-            questItems[#questItems + 1] = { zone = s.zoneId, item = id, quest = s.id, name = s.name }
+            questItems[#questItems + 1] = { zone = s.zoneId, item = id, quest = s.id, name = s.name, level = tonumber(s.reqLevel or s.minLevel) }
         end
     end
 end
@@ -102,18 +195,19 @@ local function Line(api)
 end
 
 -- What a dungeon is worth: its upgrades, and for every slot only the best one counts toward the totals
-local function Rate(z, gains)
+local function Rate(z, gains, needs)
     local ups, best = {}, {}
+    local cap = DB().level == "mine" and MyLevel() or nil -- quests you can't take yet don't count
     for id, it in pairs(z.items) do
         local gain = gains[id]
         if gain then
-            it.quest = nil
+            it.quest, it.wings = nil, nil
             local open = it.pct or it.boe or #it.who > 0 -- a drop; a quest reward counts only until the quest is done
-            for _, q in ipairs(it.quests or {}) do if not QuestDone(q.id) then open = true; it.quest, it.wings = q.name or true, q.wings end end
+            for _, q in ipairs(it.quests or {}) do if not QuestDone(q.id) and not (cap and q.level and q.level > cap) then open = true; it.quest, it.wings = q.name or true, q.wings end end
             if open and not Owned(id) then
                 local loc = EquipLoc(id)
                 local group = EQUIP_GROUP[loc or ""] or loc or "?"
-                ups[#ups + 1] = { id = id, gain = gain, loc = loc, src = it }
+                ups[#ups + 1] = { id = id, gain = gain, loc = loc, src = it, need = needs[id] }
                 best[group] = max(best[group] or 0, gain)
             end
         end
@@ -122,7 +216,8 @@ local function Rate(z, gains)
     table.sort(ups, function(a, b) if a.gain ~= b.gain then return a.gain > b.gain end return a.id < b.id end)
     local total = 0
     for _, v in pairs(best) do total = total + v end
-    return { name = z.name, raid = z.raid, ups = ups, count = #ups, total = total }
+    local from, to = Levels(z)
+    return { name = z.name, from = from, to = to, spots = Spots(z), raid = z.raid, ups = ups, count = #ups, total = total }
 end
 
 local worker = CreateFrame("Frame")
@@ -147,16 +242,28 @@ local function Work(kind, fn)
     worker:Show()
 end
 
+-- the level a piece asks for; nil while the game hasn't loaded it
+local function NeedLevel(id)
+    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local ok, name, _, _, _, need = pcall(get, id)
+    if ok and name then return tonumber(need) or 0 end
+end
+
 -- score every item once for the spec in use, then rank the dungeons
 local dirty
 function BD.Score()
     local api = API()
     if not (api and zones) then return end
     dirty = nil
-    local line, list, seen, gains = Line(api), {}, {}, {}
+    local line, list, seen, gains, needs, mine = Line(api), {}, {}, {}, {}, {}
     for _, z in pairs(zones) do
-        for id in pairs(z.items) do if not seen[id] then seen[id] = true; list[#list + 1] = id end end
+        if ForMe(z) then
+            mine[#mine + 1] = z
+            for id in pairs(z.items) do if not seen[id] then seen[id] = true; list[#list + 1] = id end end
+        end
     end
+    local me = MyLevel()
+    local soon = DB().level == "mine" and me < 60
     local least = tonumber(api.UPGRADE_GAIN) or 0.05
     local i, waiting = 0, false
     Work("scores", function()
@@ -166,19 +273,29 @@ function BD.Score()
             progress = i / #list
             local gain, loading = api.GetGain(id, line)
             if type(gain) == "number" and gain >= least then gains[id] = gain end
-            if loading then waiting = true end
+            if loading then waiting = true
+            elseif gain == nil and soon then
+                -- not wearable yet: a dungeon's own drops often ask for a level or two more
+                local later, wait = api.GetGain(id, line, { later = true })
+                if wait then waiting = true
+                elseif type(later) == "number" and later >= least then
+                    local need = NeedLevel(id)
+                    if not need then waiting = true
+                    elseif need > me and need <= me + SOON then gains[id], needs[id] = later, need end
+                end
+            end
             return
         end
         local out = {}
-        for _, z in pairs(zones) do
-            local r = Rate(z, gains)
+        for _, z in ipairs(mine) do
+            local r = Rate(z, gains, needs)
             if r then out[#out + 1] = r end
         end
         results, reading = out, nil
-        -- something wasn't loaded yet (right after login): once more in a moment
-        if waiting and not BD.retried then
-            BD.retried = true
-            C_Timer.After(2, function() if BD.IsOpen() then BD.Score() end end)
+        -- something wasn't loaded yet (right after login): again in a moment, a few times at most
+        if waiting and (BD.retries or 0) < 4 then
+            BD.retries = (BD.retries or 0) + 1
+            C_Timer.After(2, function() if BD.IsOpen() and not reading then BD.Score() end end)
         end
         return true
     end)
@@ -208,7 +325,7 @@ function BD.Read()
                         for _, z in ipairs(byID[q.zone] or {}) do
                             local it = ZoneItem(z, q.item)
                             it.quests = it.quests or {}
-                            it.quests[#it.quests + 1] = { id = q.quest, name = q.name, wings = #byID[q.zone] > 1 }
+                            it.quests[#it.quests + 1] = { id = q.quest, name = q.name, level = q.level, wings = #byID[q.zone] > 1 }
                         end
                     end
                     questItems, reading = nil, nil
@@ -252,6 +369,11 @@ function BD.IsOpen() return frame ~= nil and frame:IsShown() end
 
 local SHOW = { { "dungeon", "Dungeons" }, { "raid", "Raids" }, { "all", "Dungeons and raids" } }
 local SORT = { { "count", "Most upgrades" }, { "total", "Biggest gain" } }
+local LEVEL = { { "mine", "Right for my level" }, { "all", "Any level" } }
+local LEVEL_TIP = {
+    { "Right for my level", "dungeons you can run now, quests you can take, and drops you can wear within " .. SOON .. " levels" },
+    { "Any level", "every dungeon, also far above or below you" },
+}
 local SORT_TIP = {
     { "Most upgrades", "how many pieces beat what you wear" },
     { "Biggest gain", "what you gain with the best piece for every slot" },
@@ -286,6 +408,7 @@ local function SourceText(e)
     if s.quest then parts[#parts + 1] = "|cFFFFD100Quest|r" .. (type(s.quest) == "string" and (" " .. s.quest) or "") .. (s.wings and "  |cFF999999(some wing)|r" or "")
     elseif #s.who > 0 then parts[#parts + 1] = s.who[1] .. (#s.who > 1 and (" +" .. (#s.who - 1)) or "") end
     if s.boe then parts[#parts + 1] = "|cFF4FD66BBind on Equip|r" end
+    if e.need then table.insert(parts, 1, "|cFFFF9933Level " .. e.need .. "|r") end
     return table.concat(parts, "  |cFF555555-|r  ")
 end
 
@@ -298,21 +421,30 @@ local function LeftRow(i)
     r.tick = W.Texture(r, "ARTWORK", T.tint)
     r.tick:SetPoint("TOPLEFT"); r.tick:SetPoint("BOTTOMLEFT"); r.tick:SetWidth(2)
     r.name = W.Text(r, 13, { 1, 1, 1 })
-    r.name:SetPoint("TOPLEFT", 12, -5)
+    r.name:SetPoint("TOPLEFT", 12, -3)
     r.name:SetPoint("RIGHT", -58, 0)
     r.name:SetWordWrap(false)
     r.num = W.Text(r, 13, T.accent, "RIGHT")
-    r.num:SetPoint("TOPRIGHT", -12, -5)
+    r.num:SetPoint("TOPRIGHT", -12, -3)
+    r.spot = W.Text(r, 11, W.GREY)
+    r.spot:SetPoint("BOTTOMLEFT", 12, 7)
+    r.spot:SetPoint("RIGHT", -8, 0)
+    r.spot:SetWordWrap(false)
     r.track = W.Texture(r, "BORDER", T.card)
-    r.track:SetPoint("BOTTOMLEFT", 12, 7); r.track:SetSize(LIST_W - 24, 4)
+    r.track:SetPoint("BOTTOMLEFT", 12, 3); r.track:SetSize(LIST_W - 24, 2)
     r.bar = W.Texture(r, "ARTWORK", T.brand)
-    r.bar:SetPoint("LEFT", r.track, "LEFT"); r.bar:SetHeight(4)
+    r.bar:SetPoint("LEFT", r.track, "LEFT"); r.bar:SetHeight(2)
     r:SetScript("OnEnter", function(s)
         s.hl:Show()
         local e = s.entry
         if not e then return end
         GameTooltip:SetOwner(s, "ANCHOR_LEFT")
         GameTooltip:AddLine(e.name, 1, 0.82, 0)
+        GameTooltip:AddDoubleLine("Levels", Range(e.from, e.to), 0.7, 0.7, 0.7, 1, 1, 1)
+        for _, sp in ipairs(e.spots) do
+            local hit = MyLevel() >= sp[2] and MyLevel() <= sp[3]
+            GameTooltip:AddDoubleLine(sp[1] .. " sweet spot", Range(sp[2], sp[3]) .. (hit and " (you)" or ""), 0.7, 0.7, 0.7, hit and 0.31 or 1, hit and 0.84 or 1, hit and 0.42 or 1)
+        end
         GameTooltip:AddDoubleLine("Upgrades", tostring(e.count), 0.7, 0.7, 0.7, 1, 1, 1)
         GameTooltip:AddDoubleLine("With the best for every slot", format("+%.1f", e.total), 0.7, 0.7, 0.7, 1, 1, 1)
         GameTooltip:Show()
@@ -424,21 +556,32 @@ local function Build()
         if #out == 0 then out[1] = { 1, "My spec" } end
         return out
     end
-    f.spec = W.Dropdown(f, 226, Specs, function() local a = API(); return a and Line(a) or 1 end,
+    f.spec = W.Dropdown(f, 186, Specs, function() local a = API(); return a and Line(a) or 1 end,
         function(v) db.line = v; if zones and not reading then BD.Score() end; BD.Paint() end)
     f.spec:SetPoint("TOPLEFT", 12, -(HEADER_H + 10))
     f.show = W.Dropdown(f, 150, SHOW, function() return db.show end, function(v) db.show = v; offL, picked = 0, nil; BD.Paint() end)
     f.show:SetPoint("LEFT", f.spec, "RIGHT", 8, 0)
-    f.sort = W.Dropdown(f, 150, SORT, function() return db.sort end, function(v) db.sort = v; offL, picked = 0, nil; BD.Paint() end)
+    f.sort = W.Dropdown(f, 140, SORT, function() return db.sort end, function(v) db.sort = v; offL, picked = 0, nil; BD.Paint() end)
     f.sort:SetPoint("LEFT", f.show, "RIGHT", 8, 0)
-    f.sort:HookScript("OnEnter", function(s)
-        if s.open then return end
-        GameTooltip:SetOwner(s, "ANCHOR_TOP")
-        for _, t in ipairs(SORT_TIP) do GameTooltip:AddLine("|cFFFFD100" .. t[1] .. ":|r " .. t[2], 1, 1, 1) end
-        GameTooltip:Show()
+    f.level = W.Dropdown(f, 166, LEVEL, function() return db.level end, function(v)
+        db.level = v; offL, offR, picked = 0, 0, nil
+        BD.retries = 0
+        if zones and not (reading == "drops") then results = nil; BD.Score() end
+        BD.Paint()
     end)
-    f.sort:HookScript("OnLeave", function() GameTooltip:Hide() end)
-    f.sort:HookScript("OnClick", function() GameTooltip:Hide() end)
+    f.level:SetPoint("LEFT", f.sort, "RIGHT", 8, 0)
+    local function Tip(b, lines)
+        b:HookScript("OnEnter", function(s)
+            if s.open then return end
+            GameTooltip:SetOwner(s, "ANCHOR_TOP")
+            for _, t in ipairs(lines) do GameTooltip:AddLine("|cFFFFD100" .. t[1] .. ":|r " .. t[2], 1, 1, 1) end
+            GameTooltip:Show()
+        end)
+        b:HookScript("OnLeave", function() GameTooltip:Hide() end)
+        b:HookScript("OnClick", function() GameTooltip:Hide() end)
+    end
+    Tip(f.sort, SORT_TIP)
+    Tip(f.level, LEVEL_TIP)
 
     local top = W.Texture(f, "BORDER", T.line)
     top:SetPoint("TOPLEFT", 1, -(HEADER_H + BAR_H - 1)); top:SetPoint("TOPRIGHT", -1, -(HEADER_H + BAR_H - 1)); top:SetHeight(1)
@@ -464,6 +607,7 @@ local function Build()
     end)
     f:SetScript("OnShow", function()
         Listen()
+        BD.retries = 0
         if not zones then BD.Read() elseif dirty and not reading then BD.Score() end
         f.spec:Refresh()
         BD.Paint()
@@ -504,6 +648,7 @@ function BD.Paint()
             r:SetShown(e ~= nil)
             if e then
                 r.name:SetText(e.name)
+                r.spot:SetText(SpotText(e))
                 r.num:SetText(key == "count" and tostring(e.count) or format("+%.1f", e[key]))
                 r.bar:SetWidth(max(1, (LIST_W - 24) * (best > 0 and e[key] / best or 0)))
                 r.sel:SetShown(e == sel); r.tick:SetShown(e == sel)
@@ -534,7 +679,10 @@ function BD.Paint()
             frame.empty:SetText("This list needs the addon Forever Leveling BiS: it knows what drops where and scores it for your spec.")
         elseif reading then BD.PaintProgress()
         elseif results then
-            frame.empty:SetText(DB().show == "raid" and "No raid has an upgrade for you." or "Nothing here beats what you wear. Nice.")
+            local mine, me = DB().level == "mine", MyLevel()
+            frame.empty:SetText(mine and DB().show == "raid" and me < 60 and "Raids start at level 60."
+                or mine and me < 12 and "No dungeon is for your level yet. The first ones start around level 13."
+                or DB().show == "raid" and "No raid has an upgrade for you." or "Nothing here beats what you wear. Nice.")
         else frame.empty:SetText("") end
     end
     frame.foot:SetText(#list > 0 and "Drops and scores: Forever Leveling BiS.  Pieces you own are left out." or "")
