@@ -20,6 +20,11 @@ local SPOTLIGHT = {
     -- new lines on a page that has no item of its own
     also = { ["Cys's UI Users"] = { "Share my role with my group (tank and healer icons)" } },
     items = { -- class = "DRUID": only listed on that class
+        { title = "Recruit healers, tanks or DPS", page = "Guild Recruiter", module = "recruit",
+          icon = "Interface\\Icons\\Spell_Holy_FlashHeal",
+          text = "Pick who you are looking for and only those classes get a whisper, with a message of its own for each choice.",
+          where = "The recruiter window (/cuirecruit), or the Guild Recruiter page under Who to find.",
+          lines = { "Looking for" }},
         { title = "Answer recruits in one place", page = "Guild Recruiter", module = "recruit",
           icon = "Interface\\Icons\\INV_Letter_15",
           text = "Click a player who answered to read the whole conversation and answer beside the window. Ready answers holds your own texts, and the invite line to copy is right there.",

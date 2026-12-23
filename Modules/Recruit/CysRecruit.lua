@@ -46,6 +46,32 @@ if db.followShow == nil then db.followShow = true end
 db.followDays = db.followDays or 14
 if db.msg == nil then db.msg = DEFAULT_MSG end
 if db.welcomeMsg == nil then db.welcomeMsg = DEFAULT_WELCOME end
+-- Looking for: everyone, or only the classes that can heal / tank / deal damage, or a pick of your own.
+-- Each choice keeps its own classes and its own message (db.msg is the one for everyone).
+R.TARGETS = { { "any", "Everyone" }, { "healer", "Healers" }, { "tank", "Tanks" }, { "dps", "DPS" }, { "own", "Classes I pick" } }
+R.TARGET_MSG = {
+    healer = "Hi {first}! {guild} is looking for healers for our raid team. Would you like to heal with us on your {class}? Just reply and I'll send you an invite.",
+    tank = "Hi {first}! {guild} is looking for tanks for our raid team. Would you like to tank with us on your {class}? Just reply and I'll send you an invite.",
+    dps = "Hi {first}! {guild} is looking for DPS for our raid team. Would you like to raid with us on your {class}? Just reply and I'll send you an invite.",
+    own = "Hi {first}! {guild} is looking for a {class}. Want to join us? Just reply and I'll send you an invite.",
+}
+R.TARGET_CLASSES = {
+    healer = { PRIEST = true, PALADIN = true, SHAMAN = true, DRUID = true },
+    tank = { WARRIOR = true, PALADIN = true, DRUID = true },
+    dps = { WARRIOR = true, PALADIN = true, HUNTER = true, ROGUE = true, PRIEST = true, SHAMAN = true, MAGE = true, WARLOCK = true, DRUID = true },
+    own = { WARRIOR = true, PALADIN = true, HUNTER = true, ROGUE = true, PRIEST = true, SHAMAN = true, MAGE = true, WARLOCK = true, DRUID = true },
+}
+db.targets = db.targets or {} -- [healer / tank / dps / own] = { msg, classes = { [CLASS] = true } }
+for key, classes in pairs(R.TARGET_CLASSES) do
+    local t = db.targets[key] or {}
+    db.targets[key] = t
+    if t.msg == nil then t.msg = R.TARGET_MSG[key] end
+    if type(t.classes) ~= "table" or not next(t.classes) then
+        t.classes = {}
+        for c in pairs(classes) do t.classes[c] = true end
+    end
+end
+if not db.targets[db.target or ""] then db.target = "any" end
 db.lo = db.lo or 5
 db.hi = db.hi or 60
 db.gap = db.gap or 20
@@ -128,12 +154,35 @@ local function MaxLevel()
     local m = GetMaxLevelForPlayerExpansion and GetMaxLevelForPlayerExpansion()
     return (type(m) == "number" and m >= 60) and m or 60
 end
-local function Fill(text, name)
+local function Fill(text, name, class)
     local guild = GetGuildInfo("player") or "our guild"
     local first = (name or ""):match("^(%S+)") or name or ""
     text = (text or ""):gsub("{name}", function() return name or "" end)
     text = text:gsub("{first}", function() return first end)
+    text = text:gsub("{class}", function() return R.ClassName(class) or "character" end)
     return (text:gsub("{guild}", function() return guild end))
+end
+function R.ClassName(class)
+    if type(class) ~= "string" or Secret(class) then return nil end
+    return LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[class]
+end
+function R.ClassFile(label) -- "Priest" -> "PRIEST"
+    if type(label) ~= "string" or Secret(label) then return nil end
+    for _, c in ipairs(CLASSES) do if R.ClassName(c) == label then return c end end
+end
+function R.Msg()
+    local t = db.targets[db.target]
+    return (t and t.msg or not t and db.msg) or ""
+end
+function R.TargetName() -- "everyone", "healers", "tanks", "DPS", "classes I pick"
+    for _, o in ipairs(R.TARGETS) do
+        if o[1] == db.target then return o[1] == "dps" and o[2] or (o[2]:gsub("^%u", string.lower)) end
+    end
+end
+-- is this class one we are looking for?
+function R.Wants(class)
+    local t = db.targets[db.target]
+    return not t or (type(class) == "string" and not Secret(class) and t.classes[class] == true)
 end
 -- The game takes 255 characters per chat line; a longer one is refused with "Chat message limits exceeded", which
 -- reads like a block. A message that fits as typed can grow past it once names are filled in, so it is made to
@@ -141,13 +190,13 @@ end
 local MAX_CHAT = 255
 local WELCOME_LATE = 120 -- seconds after joining that a welcome still makes sense
 local function Trim(text) return (text:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")) end
-function R.Fit(template, name)
+function R.Fit(template, name, class)
     template = template or ""
-    local text = Trim(Fill(template, name))
+    local text = Trim(Fill(template, name, class))
     if #text <= MAX_CHAT then return text end
-    text = Trim(Fill((template:gsub("{name}", "{first}")), name))
+    text = Trim(Fill((template:gsub("{name}", "{first}")), name, class))
     if #text <= MAX_CHAT then return text end
-    text = Trim(Fill((template:gsub("%s*{name}", ""):gsub("%s*{first}", "")), name))
+    text = Trim(Fill((template:gsub("%s*{name}", ""):gsub("%s*{first}", "")), name, class))
     if #text <= MAX_CHAT then return text end
     text = text:sub(1, MAX_CHAT)
     return text:match("^(.+[%.!%?])%s") or text:match("^(.+)%s") or text
@@ -217,10 +266,17 @@ local function BuildSearches()
     wipe(searches)
     local lo, hi = max(1, db.lo), min(MaxLevel(), db.hi)
     if hi < lo then lo, hi = hi, lo end
+    -- looking for one class only: ask for that class right away
+    local only, count
+    for _, c in ipairs(CLASSES) do
+        if R.Wants(c) and R.ClassName(c) then only, count = c, (count or 0) + 1 end
+    end
+    if count ~= 1 then only = nil end
+    local label = only and R.ClassName(only)
     local a = lo
     while a <= hi do
         local b = min(hi, a + 4)
-        searches[#searches + 1] = { range = a .. "-" .. b }
+        searches[#searches + 1] = { range = a .. "-" .. b, class = label, classLabel = label, file = only }
         a = b + 1
     end
     searchIdx, foundThisSweep = 0, 0
@@ -398,7 +454,7 @@ local function DoWho()
         local quiet = foundThisSweep == 0
         searchIdx, foundThisSweep = 0, 0
         -- drop class searches added for a crowded range; they are added again if still needed
-        for i = #searches, 1, -1 do if searches[i].class then table.remove(searches, i) end end
+        for i = #searches, 1, -1 do if searches[i].part then table.remove(searches, i) end end
         if quiet then nextWho = GetTime() + SWEEP_REST; lastNote = "Nobody new in range, searching again soon"; return end
         searchIdx = 1
     end
@@ -425,16 +481,20 @@ local function OnWho()
     local n, total = C_FriendList.GetNumWhoResults()
     n, total = n or 0, total or 0
     local lo, hi = min(db.lo, db.hi), max(db.lo, db.hi)
-    local added, free = 0, 0 -- free = players without a guild on this list
+    local added, free, fit = 0, 0, 0 -- free = players without a guild on this list, fit = those of a class we want
     for i = 1, n do
         local info = C_FriendList.GetWhoInfo(i)
         local name = info and info.fullName
-        if info and not Secret(info.fullGuildName) and (info.fullGuildName or "") == "" then free = free + 1 end
+        local class = info and (info.filename or R.ClassFile(info.classStr) or s.file)
+        if info and not Secret(info.fullGuildName) and (info.fullGuildName or "") == "" then
+            free = free + 1
+            if R.Wants(class) then fit = fit + 1 end
+        end
         local _, removed
         if name and not Secret(name) then _, removed = R.RemovedBefore(name) end -- never whisper someone the guild removed
         if name and not removed and (info.fullGuildName or "") == "" and info.level and info.level >= lo and info.level <= hi
-            and Eligible(name) then
-            queue[#queue + 1] = { name = name, lvl = info.level, class = info.filename }
+            and R.Wants(class) and Eligible(name) then
+            queue[#queue + 1] = { name = name, lvl = info.level, class = class }
             queued[Key(name)] = true
             added = added + 1
         end
@@ -445,19 +505,20 @@ local function OnWho()
     -- same search keeps bringing the same 50. Search it again in smaller parts: one class at a time, then that class
     -- one level at a time, and when that is still full, by the vowels in the name. A class whose whole list of 50 is
     -- in a guild is left at that: the parts would take minutes and bring almost nobody.
-    if (n >= MAX_WHO or total > MAX_WHO) and (free > 0 or not s.class) then
+    -- (searches[searchIdx] ~= s: the levels or classes were changed while this search was out)
+    if (n >= MAX_WHO or total > MAX_WHO) and (free > 0 or not s.class) and searches[searchIdx] == s then
         local at = searchIdx
         local function Part(range, letter)
             at = at + 1
-            table.insert(searches, at, { range = range, class = s.class, classLabel = s.classLabel, letter = letter })
+            table.insert(searches, at, { range = range, class = s.class, classLabel = s.classLabel, file = s.file, letter = letter, part = true })
         end
         local a, b = s.range:match("^(%d+)%-(%d+)$")
         if not s.class then
             for _, c in ipairs(CLASSES) do
-                local label = LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[c]
+                local label = R.Wants(c) and R.ClassName(c)
                 if label then
                     at = at + 1
-                    table.insert(searches, at, { range = s.range, class = label, classLabel = label })
+                    table.insert(searches, at, { range = s.range, class = label, classLabel = label, file = c, part = true })
                 end
             end
         elseif a ~= b then
@@ -470,6 +531,7 @@ local function OnWho()
     if added > 0 then lastNote = "Found " .. added .. " to whisper: " .. where
     elseif n == 0 then lastNote = where .. ": nobody online"
     elseif free == 0 then lastNote = where .. ": all " .. n .. " have a guild"
+    elseif fit == 0 then lastNote = where .. ": " .. free .. " guildless, not your classes"
     else lastNote = where .. ": " .. free .. " of " .. n .. " guildless, none new" end
     if R.Refresh then R.Refresh() end
 end
@@ -532,7 +594,7 @@ function R.Step()
         local p = table.remove(queue, 1)
         queued[Key(p.name)] = nil
         if Recent(p.name) or InBox(p.name) then return R.Step() end
-        local text = R.Fit(db.msg, p.name)
+        local text = R.Fit(R.Msg(), p.name, p.class)
         if text == "" then R.Stop("Your message is empty"); return end
         local ok, why, limited = Whisper(text, p.name)
         if limited then
@@ -594,7 +656,7 @@ function R.SendByHand()
     local p = table.remove(queue, 1)
     queued[Key(p.name)] = nil
     if Recent(p.name) or InBox(p.name) then if R.Refresh then R.Refresh() end return end
-    local text = R.Fit(db.msg, p.name)
+    local text = R.Fit(R.Msg(), p.name, p.class)
     if text == "" then R.Stop("Your message is empty"); return end
     awaiting = { name = p.name, key = Key(p.name), t = now }
     R.known[Norm(p.name)] = { text = text, t = time(), lvl = p.lvl, class = p.class }
@@ -656,7 +718,7 @@ function R.Start()
     if not IsInGuild() then Print("You need to be in a guild to recruit."); return end
     if InCombatLockdown() then Print("Start the Guild Recruiter out of combat."); return end
     if not EnsureListeners() then return end
-    if (db.msg or "") == "" then Print("Your recruiting message is empty (Guild Recruiter page)."); return end
+    if Trim(R.Msg()) == "" then Print("Your recruiting message for " .. R.TargetName() .. " is empty (Guild Recruiter page)."); return end
     if session.whispered >= db.cap then session.whispered = 0 end
     BuildSearches()
     R.running = true
@@ -1040,6 +1102,41 @@ function R.RecruitBracket(lo, hi)
     if R.Refresh then R.Refresh() end
 end
 
+-- after a change of who we look for: players in line who no longer fit are let go (not marked as whispered)
+function R.Retarget()
+    for i = #queue, 1, -1 do
+        if not R.Wants(queue[i].class) then
+            queued[Key(queue[i].name)] = nil
+            table.remove(queue, i)
+        end
+    end
+    BuildSearches()
+    nextWho = min(nextWho, GetTime() + WHO_GAP) -- no long rest left over from the last search
+    if frame and frame.target then frame.target:Refresh() end
+    if R.PaintTarget then R.PaintTarget() end
+    if R.Refresh then R.Refresh() end
+end
+function R.SetTarget(key)
+    if key == db.target then return end
+    db.target = db.targets[key] and key or "any"
+    if R.running and Trim(R.Msg()) == "" then R.Stop("Your message for " .. R.TargetName() .. " is empty") end
+    R.Retarget()
+end
+-- switch a class on or off for the current choice; the last one stays on
+function R.ToggleClass(class)
+    local t = db.targets[db.target]
+    if not t then return end
+    if t.classes[class] then
+        local n = 0
+        for _ in pairs(t.classes) do n = n + 1 end
+        if n < 2 then return end
+        t.classes[class] = nil
+    else
+        t.classes[class] = true
+    end
+    R.Retarget()
+end
+
 local rosterPending
 local function RosterSoon()
     if rosterPending then return end
@@ -1079,7 +1176,7 @@ end
 --------------------------------------------------------------------------------
 -- The window: status, Start / Stop, and the players who answered
 --------------------------------------------------------------------------------
-local WIDTH, HEADER_H, STRIP_H, ROW_H, MAX_ROWS = 340, 26, 46, 36, 8
+local WIDTH, HEADER_H, STRIP_H, ROW_H, MAX_ROWS = 340, 26, 74, 36, 8
 local LEFT_HEAD, LEFT_ROW, MAX_LEFT = 24, 20, 8
 local LV_ROW, LV_BAR = 15, 170
 local rows, leftRows, lvRows = {}, {}, {}
@@ -1099,6 +1196,7 @@ local function ClassColored(name, class)
     local c = class and C_ClassColor and C_ClassColor.GetClassColor(class)
     return c and c:WrapTextInColorCode(name) or name
 end
+R.ClassColored = ClassColored
 
 local function MakeRow(i)
     local r = CreateFrame("Frame", nil, frame)
@@ -1318,6 +1416,28 @@ local function BuildWindow()
     f.toggle:SetScript("OnClick", function()
         if R.running then R.Stop() else R.Start() end
     end)
+    -- who to look for (the same choice as on the settings page)
+    local lf = W.Text(f, 11, T.dim)
+    lf:SetPoint("TOPLEFT", 10, -(HEADER_H + 49))
+    lf:SetText("Looking for")
+    f.target = W.Dropdown(f, 150, R.TARGETS, function() return db.target end, R.SetTarget)
+    f.target:SetPoint("LEFT", lf, "RIGHT", 8, 0)
+    f.target:HookScript("OnEnter", function(s)
+        if s.open then return end
+        GameTooltip:SetOwner(s, "ANCHOR_TOP")
+        GameTooltip:AddLine("Looking for " .. R.TargetName(), 1, 0.82, 0)
+        if db.targets[db.target] then
+            local list = {}
+            for _, c in ipairs(CLASSES) do
+                if R.Wants(c) and R.ClassName(c) then list[#list + 1] = R.ClassColored(R.ClassName(c), c) end
+            end
+            GameTooltip:AddLine(table.concat(list, ", "), 1, 1, 1, true)
+        end
+        GameTooltip:AddLine(R.Msg(), 0.8, 0.8, 0.8, true)
+        GameTooltip:AddLine("Classes and message: Settings", 0.6, 0.6, 0.6)
+        GameTooltip:Show()
+    end)
+    f.target:HookScript("OnClick", function() GameTooltip:Hide() end)
     local sline = W.Texture(f, "BORDER", T.line)
     sline:SetPoint("TOPLEFT", 8, -(HEADER_H + STRIP_H - 1)); sline:SetPoint("TOPRIGHT", -8, -(HEADER_H + STRIP_H - 1)); sline:SetHeight(1)
     f.empty = W.Text(f, 11, T.dim, "CENTER")
@@ -1431,8 +1551,8 @@ local function ShowAnswers(btn)
         menu:Hide()
     end
     local list = {}
-    for _, a in ipairs(R.Answers()) do list[#list + 1] = { text = R.Fit(a, chat.entry.name) } end
-    if Trim(db.remind) ~= "" then list[#list + 1] = { text = R.Fit(db.remind, chat.entry.name), remind = true } end
+    for _, a in ipairs(R.Answers()) do list[#list + 1] = { text = R.Fit(a, chat.entry.name, chat.entry.class) } end
+    if Trim(db.remind) ~= "" then list[#list + 1] = { text = R.Fit(db.remind, chat.entry.name, chat.entry.class), remind = true } end
     list[#list + 1] = { text = "|cFFFFD100Change these in Settings|r", settings = true }
     for i = 1, max(#list, #menu.rows) do
         local r = menu.rows[i]
@@ -1626,7 +1746,7 @@ function R.Draft(text, remind)
 end
 function R.Remind(e)
     R.OpenChat(e)
-    R.Draft(R.Fit(db.remind, e.name), true)
+    R.Draft(R.Fit(db.remind, e.name, e.class), true)
 end
 
 function R.PaintNote()
@@ -2147,6 +2267,48 @@ local function MessageBox(page, width, height, get, set)
     return holder
 end
 
+-- one button per class: lit in the class color when we look for it, grey when not
+function R.ClassButtons(page, width)
+    local box = CreateFrame("Frame", nil, page)
+    local gap, per = 4, 5
+    local w = floor((width - (per - 1) * gap) / per)
+    box:SetSize(width, 48)
+    box.btns = {}
+    for i, class in ipairs(CLASSES) do
+        local b = CreateFrame("Button", nil, box)
+        b:SetSize(w, 22)
+        b:SetPoint("TOPLEFT", ((i - 1) % per) * (w + gap), -floor((i - 1) / per) * 26)
+        b.bg = W.Texture(b, "BACKGROUND", T.field); b.bg:SetAllPoints()
+        b.edges = W.Border(b, 1, T.line, "BORDER")
+        b.text = W.Text(b, 11, T.dim, "CENTER")
+        b.text:SetPoint("CENTER")
+        b.text:SetText(R.ClassName(class) or class)
+        function b:Paint()
+            local on = R.Wants(class)
+            local c = on and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+            local r, g, bl = T.dim[1], T.dim[2], T.dim[3]
+            if on then r, g, bl = T.text[1], T.text[2], T.text[3] end
+            if c then r, g, bl = c.r, c.g, c.b end
+            self.text:SetTextColor(r, g, bl)
+            W.SetBorder(self.edges, self.hot and T.glow or on and { r, g, bl, 0.6 } or T.line)
+        end
+        b:SetScript("OnEnter", function(s) s.hot = true; s:Paint() end)
+        b:SetScript("OnLeave", function(s) s.hot = false; s:Paint() end)
+        b:SetScript("OnClick", function() R.ToggleClass(class) end)
+        box.btns[i] = b
+    end
+    function box:Paint()
+        local pick = db.targets[db.target] ~= nil -- Everyone: nothing to pick
+        self:SetAlpha(pick and 1 or 0.45)
+        for _, b in ipairs(self.btns) do
+            if pick then b:Enable() else b:Disable(); b.hot = false end
+            b:Paint()
+        end
+    end
+    box:Paint()
+    return box
+end
+
 CUI:RegisterPage("Guild Recruiter", function(page)
     local width = 480
     local y = -4
@@ -2160,6 +2322,14 @@ CUI:RegisterPage("Guild Recruiter", function(page)
 
     y = y - 66
     W.Header(page, "Who to find", width):SetPoint("TOPLEFT", 0, y)
+    local target = W.Dropdown(page, 240, R.TARGETS, function() return db.target end, R.SetTarget, "Looking for: ")
+    target:SetPoint("TOPLEFT", 4, y - 28)
+    local ch = W.Text(page, 11, T.desc)
+    ch:SetPoint("TOPLEFT", 4, y - 58)
+    ch:SetWidth(width - 8); ch:SetJustifyH("LEFT")
+    local classes = R.ClassButtons(page, width - 8)
+    classes:SetPoint("TOPLEFT", 4, y - 76)
+    y = y - 106
     W.Stepper(page, "Lowest level", function() return db.lo end, function(v) db.lo = v; BuildSearches() end, 1, MaxLevel(), 1)
         :SetPoint("TOPLEFT", 4, y - 28)
     W.Stepper(page, "Highest level", function() return db.hi end, function(v) db.hi = v; BuildSearches() end, 1, MaxLevel(), 1)
@@ -2169,7 +2339,14 @@ CUI:RegisterPage("Guild Recruiter", function(page)
 
     y = y - 116
     W.Header(page, "Your whisper", width):SetPoint("TOPLEFT", 0, y)
-    local msgBox = MessageBox(page, width - 8, 58, function() return db.msg end, function(v) db.msg = v end)
+    local forWho = W.Text(page, 11, T.desc)
+    forWho:SetPoint("TOPLEFT", 4, y - 27)
+    forWho:SetWidth(width - 8); forWho:SetJustifyH("LEFT")
+    y = y - 18
+    local msgBox = MessageBox(page, width - 8, 58, R.Msg, function(v)
+        local t = db.targets[db.target]
+        if t then t.msg = v else db.msg = v end
+    end)
     msgBox:SetPoint("TOPLEFT", 4, y - 26)
     local hint = W.Text(page, 11, T.desc)
     hint:SetPoint("TOPLEFT", 4, y - 90)
@@ -2177,15 +2354,29 @@ CUI:RegisterPage("Guild Recruiter", function(page)
     hint:SetJustifyH("LEFT")
     -- length with an ordinary name filled in; over the limit the name is shortened (R.Fit)
     local function Hint()
-        local n = #Trim(Fill(db.msg, "Firstname Lastname"))
-        hint:SetText("{first} = their first name, {name} = their whole name, {guild} = your guild.  "
+        local n = #Trim(Fill(R.Msg(), "Firstname Lastname", "WARLOCK"))
+        hint:SetText("{first}, {name}, {class} and {guild} are filled in for you.  "
             .. (n > MAX_CHAT and "|cFFFF9F43" or "|cFF999999") .. "Length: " .. n .. " of " .. MAX_CHAT .. "|r")
     end
     Hint()
     msgBox.eb:HookScript("OnTextChanged", Hint)
     local def = W.Button(page, 110, 20, "Default text")
-    def:SetPoint("TOPRIGHT", page, "TOPLEFT", width - 4, y - 2)
-    def:SetScript("OnClick", function() db.msg = DEFAULT_MSG; msgBox.eb:SetText(DEFAULT_MSG) end)
+    def:SetPoint("TOPRIGHT", page, "TOPLEFT", width - 4, y + 16)
+    def:SetScript("OnClick", function()
+        local t = db.targets[db.target]
+        if t then t.msg = R.TARGET_MSG[db.target] else db.msg = DEFAULT_MSG end
+        msgBox.eb:SetText(R.Msg())
+    end)
+    function R.PaintTarget()
+        local pick = db.targets[db.target] ~= nil
+        target:Refresh()
+        classes:Paint()
+        ch:SetText(pick and "Only these classes get a whisper. Click one to switch it on or off:" or "Every class gets a whisper.")
+        forWho:SetText("Used while looking for |cFFFFD100" .. R.TargetName() .. "|r. Each choice above keeps its own text.")
+        if msgBox.eb:GetText() ~= R.Msg() then msgBox.eb:SetText(R.Msg()) end
+        Hint()
+    end
+    R.PaintTarget()
     W.Stepper(page, "Seconds between whispers", function() return db.gap end, function(v) db.gap = v end, 5, 60, 1, " s")
         :SetPoint("TOPLEFT", 4, y - 112)
     W.Stepper(page, "Stop after this many whispers", function() return db.cap end, function(v) db.cap = v end, 10, 200, 10)
@@ -2252,6 +2443,8 @@ CUI:RegisterPage("Guild Recruiter", function(page)
     W.Notes(page, 4, y - 86, width, "", {
         { "How it runs", "Press Start, then play as usual. The game only allows /who from a real key press or click, so each key press or click on the game world takes one step: a /who search or one whisper. Your keys still work as normal. It pauses in combat, battlegrounds and arenas." },
         { "Who is whispered", "Players without a guild in your level range, never the same player twice within the days above. The game lists 50 players per search: a full range is searched again by class, then by level, then by letters in the name, as long as players without a guild turn up. The line in the window says how many it saw and how many of them have a guild." },
+        { "Looking for", "Healers, Tanks and DPS start with the classes that can do it, and you can switch classes on or off. Need two roles at once? Pick Classes I pick and write a text that names both. /who doesn't show how someone plays, so your text has to ask. You can switch in the window too, also while it runs." },
+        { "Filled in", "{first} = their first name, {name} = their whole name, {class} = their class, {guild} = your guild." },
         { "Length", "The game takes 255 characters per whisper, with the names filled in. If yours gets longer, the player's last name is left out, then the first name; only after that is the end cut off." },
         { "Invites", "The game only lets you invite yourself, never an addon. Click Invite, or the /ginvite line in the chat beside the window: Ctrl+C, then Enter, Ctrl+V, Enter (your guild rank must be allowed to invite)." },
         { "Chat", "Click a player in the window to read and answer beside it. Ready answers puts one of your texts in the box, so you can change it first; Enter or Send sends it. A gold line on the left means you haven't read their last message." },

@@ -602,6 +602,8 @@ if CysChangelog then
             { version = "0.58.64", date = "2026-12-22",
               added = {
                   "Settings: a gold dot now also marks each new setting line on a page, until you close the settings. Pages only get a dot when there is a new line on them; everything else new is under What's new.",
+                  "Guild Recruiter, Looking for: recruit only healers, tanks or DPS, or only the classes you pick. Each choice has its own classes and its own message, and only those classes get a whisper. Switch in the recruiter window or in the settings.",
+                  "Guild Recruiter: {class} in your messages fills in the player's class.",
                   "Guild Recruiter: chat beside the window: click a player who answered to read the whole conversation and answer there. Messages you type in the normal chat show in it too, and a gold line marks players whose last message you haven't read.",
                   "Guild Recruiter: ready answers: pick one of your own texts from the list, change it if you like, and press Enter. Five answers and a reminder, under Your answers in the settings.",
                   "Guild Recruiter: the /ginvite line to copy now sits at the bottom of that chat. Invite takes you to it.",
