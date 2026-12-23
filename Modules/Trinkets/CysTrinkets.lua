@@ -219,11 +219,6 @@ local function Under(slot)
     local c = CysUICharDB and CysUICharDB.carrot
     if c and c.slot == slot and c.old and GetInventoryItemID("player", slot) == CARROT then return c end
 end
--- for Upgrade: compare with your own trinket, not with the carrot
-function TR.WornLink(slot)
-    local c = Under(slot)
-    return c and c.link or GetInventoryItemLink("player", slot)
-end
 -- off the mount in a fight: your trinket has to wait
 local function CarrotWaits(slot)
     local c = Under(slot)

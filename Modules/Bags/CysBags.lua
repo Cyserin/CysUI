@@ -1959,8 +1959,6 @@ function CysBags:Refresh()
     self:UpdateSidebar()
     self:UpdateHeader()
     self:UpdateFooter()
-    -- Trigger CysUpgrade overlay check (true = only the bags changed, so known verdicts are kept)
-    if _G.UpdateCysBagsUpgradeOverlays then pcall(_G.UpdateCysBagsUpgradeOverlays, true) end
     -- an item the game had not loaded yet: look again in a moment (a few times at most)
     if self.needInfo then
         self.needInfo = nil

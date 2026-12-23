@@ -195,15 +195,6 @@ local function PutWeaponsBack(after)
     Step()
 end
 
--- for Upgrade: compare with your own weapons while the pole is on
-function F.WornLink(slot)
-    if me.owed and me.last and PoleOn() then
-        if slot == MH then return me.last.mhLink end
-        if slot == OH then return me.last.ohLink end
-    end
-    return GetInventoryItemLink("player", slot)
-end
-
 --------------------------------------------------------------------------------
 -- The game's Interact reach, wider while the line is out
 --------------------------------------------------------------------------------

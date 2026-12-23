@@ -25,7 +25,7 @@ Every item below has its own switch in `/cui settings`. Anything marked *(layout
 - **Trinkets** *(layout)*: two buttons to use your trinkets; point at one to swap in another from your bags, and swaps in combat go on after the fight. Can put your **Carrot on a Stick** on while you ride and your own trinket back when you get off.
 - **Click-Casting** (WoW Forever): mouse button + Shift / Ctrl / Alt on Cys's unit frames casts a spell or macro on that unit (or targets it). Bind straight from the spellbook: point at a spell and press the click. Highest or exact rank, friendly units only, cast on press or release. Opens in a panel beside the spellbook (or /cuiclick). Saved per character.
 - **Guild Recruiter** (WoW Forever): searches /who for players without a guild in your level range and whispers them your message, one step per key press or click (the game allows /who only from a real key press). Look for everyone, healers, tanks, DPS or the classes you pick, each with its own message. Never the same player twice within the days you pick. Players who answer show in the window (tabs for replies, follow up, left the guild and guild levels; it folds down to its controls) with an Invite button (invites are never automatic). Optional welcome in guild chat, sent by itself a few seconds after someone joins, one per new member. A "Left the guild" list shows who left or was removed (also while you were offline) and clears each name after the days you pick. Players who were removed are remembered: no whisper, and a red "removed before" note when they answer or join again. A Guild levels section shows members per level bracket (thin brackets marked; click one to recruit those levels). `/cuirecruit`.
-- **CysUI Home**: one window for everything, from `/cui`, its minimap button or a key of your own. What a command opens (Best Dungeons, the recruiter, the fight report, Guild Hall and so on) shows inside it, with an arrow back to Home, and the settings are its last tab (`/cui settings`). Only Talent Planner and Spell ranks open outside: they sit on the game's own windows. Your character in 3D (drag to turn, scroll to zoom) with item level, gold and durability; four Favorites with a live line each (upgrades in your bags, challenges nearly done, guildmates online); every other command in one list, with a search; and your characters. **Characters** (`/cuichars`): level, rested XP and when it is full, gold and last played, plus the gear, currencies and professions of the one you click. **Items**: search everyone's gear, bags and bank. **Currencies**: who holds how much. **Legacy** (`/cyslegacy`): unfinished challenges, closest to done first.
+- **CysUI Home**: one window for everything, from `/cui`, its minimap button or a key of your own. What a command opens (Best Dungeons, the recruiter, the fight report, Guild Hall and so on) shows inside it, with an arrow back to Home, and the settings are its last tab (`/cui settings`). Only Talent Planner and Spell ranks open outside: they sit on the game's own windows. Your character in 3D (drag to turn, scroll to zoom) with item level, gold and durability; four Favorites with a live line each (your best dungeon, challenges nearly done, guildmates online); every other command in one list, with a search; and your characters. **Characters** (`/cuichars`): level, rested XP and when it is full, gold and last played, plus the gear, currencies and professions of the one you click. **Items**: search everyone's gear, bags and bank. **Currencies**: who holds how much. **Legacy** (`/cyslegacy`): unfinished challenges, closest to done first.
 - **Cys's UI Users**: other players in your group or guild who run Cys's UI get a Cys's UI line (with their version) on their tooltip and a small Cys mark on your target, focus and party frames. Hidden addon messages, version only, never in combat; optional chat note when one joins your group. `/cuiusers`.
 - **UI scale**: pixel-perfect scale for your resolution.
 - **Friends window** *(layout)*: game and Battle.net friends grouped by what they're playing, Guild, Raids (move and swap players between raid groups, ready check, plus what you are saved to, bosses down, reset time) and Ignore, search, whisper and invite. `/cfriends`. Adds **Guild invite** to the right-click menu of players without a guild (for ranks that can invite).
@@ -33,7 +33,7 @@ Every item below has its own switch in `/cui settings`. Anything marked *(layout
 
 ## Cys's modules
 - **Bags** *(layout)*: one categorized window with a sidebar, search, sort, an "All slots" view, drag to recategorize. Or pick the **One bag** layout: every slot in one compact grid that never scrolls, 10 to 20 columns, equipment sets together or in their slots with a color strip per set, empty slots all or as one, optional split by bag, dots on new items, faded junk. Layout choices on the Bags page (or the gear in the bag window).
-- **Upgrade**: scores gear with stat weights you choose, shows the score and Upgrade / Downgrade on item tooltips, marks bag items that beat what you wear. SixtyUpgrades CSV import, weapon speed counts, profiles switch with your talent spec. With the addon **Forever Leveling BiS** installed it uses that addon's stat weights for your spec and level instead (switch on the Upgrade page). **Best Dungeons** (`/cysbest`, needs the addon Forever Leveling BiS) ranks the dungeons (or raids) for your level by the upgrades they have for you; Any level shows them all. Sweet spot levels for the roles your class can play.
+- **Best Dungeons** (`/cysbest`, needs the addon Forever Leveling BiS) ranks the dungeons (or raids) for your level by the upgrades they have for you; Any level shows them all. Sweet spot levels for the roles your class can play.
 - **Skills** *(layout)*: when a weapon skill, Defense or profession goes up, a short line like "Axes 13 / 85" floats up above the player frame and fades.
 - **Mail**: tick mails, shift-click for a range, Open or Return the ticked ones.
 - **Roll Tracker** *(layout)*: tracks /roll and pass results for loot and announces the winner; in raids only the leader, assistants and master looter announce. Item rounds (drop an item on the window, `/crt start [item]`, or a raid leader typing roll and an item link), first 1-100 roll counts, ties re-roll among the tied players, waits out chat locks mid-fight, `/crt history`. Main spec / off spec rolls (`/roll` beats `/roll 99`), alt-click an item to call a roll, raid countdown (5, 3, 2, 1). Master looter: a loot list beside the window with Roll and Give buttons. Won items go in the trade window when you trade the winner. Award history copy box (header note button or `/crt export`). In raids the top roll waits for an Award click, late rolls are listed as too late, and Re-roll takes an award back. +1 switch (fewest main spec wins tonight goes first). Raid attendance per boss pull (`/crt att`, copy as CSV).
@@ -82,7 +82,7 @@ Gold-and-dark look for the Blizzard windows: Esc menu, character, reputation, sk
 ## Profiles (`/cui settings` -> Profiles)
 
 - **Profiles**: whole setups (settings, frame positions, module switches) saved by name, for example General and Healer. Pick one from the Profile dropdown at the bottom of the settings window or on the Profiles page; it loads when you press Reload UI. New, Copy, Rename, Delete, Export one profile as a text line and Import it as a new profile.
-- **Swap by spec**: tie a profile to your Primary and Secondary spec; changing spec asks whether to load it. Character lists, run history, recruiter lists, Upgrade weights, talent plans and bug reports are shared by every profile.
+- **Swap by spec**: tie a profile to your Primary and Secondary spec; changing spec asks whether to load it. Character lists, run history, recruiter lists, talent plans and bug reports are shared by every profile.
 - **Backups**: settings are copied by themselves before an import, a reset and an update; the last six can be put back with one button.
 
 ## Settings window
@@ -103,7 +103,6 @@ Gold-and-dark look for the Blizzard windows: Esc menu, character, reputation, sk
 - **Window stacking**: the settings, Friends and Heal Advisor windows open side by side with Blizzard's windows and push or close each other like Blizzard's own (switch under Home).
 - **Forever debuffs in combat**: target frame buffs and debuffs and your debuffs on nameplates keep working while the game locks aura details.
 - **Forever map and quest log** fully skinned; **weapon imbue timer** on the Totem Bar; **Rockbiter counts as tank** for nameplate threat colors.
-- **Upgrade leveling profiles (Forever only)** for every spec, shown only for your class, that switch by level; **Follow my talents** picks the set for your main talent tree. **Expertise** and **Armor Penetration** stats added.
 - **Forever unit frames**: health and mana numbers and percentages, plus the **mana cost** of the spell you are casting.
 - **Forever cast bars**: target and nameplate cast bars run off the game's own cast timer.
 - **Kill Tracker** and **dropped totems** work in combat on Forever; skin errors link to **GitHub issues** with a click-to-copy box; settings search forgives longer words.
@@ -128,15 +127,13 @@ Gold-and-dark look for the Blizzard windows: Esc menu, character, reputation, sk
 
 ## Works with other addons
 
-Cys's UI runs on its own: none of these are required. Two features get their information from another addon, and a few others do a little more when you have one.
+Cys's UI runs on its own: none of these are required. One feature gets its information from another addon, and a few others do a little more when you have one.
 
 | Addon | What it's for in Cys's UI | Without it |
 | --- | --- | --- |
 | **Forever Leveling BiS** | **Best Dungeons** (`/cysbest`) needs it: it knows what drops where and what each piece is worth to your spec | Best Dungeons stays empty and tells you why |
-| **Forever Leveling BiS** | **Upgrade** scores gear with its stat weights for your spec and level. On by itself when the addon is installed, with a switch on the Upgrade page | Upgrade uses your own stat weights or a SixtyUpgrades import |
 | **Auctionator** or **TradeSkillMaster** | Auction prices in the disenchant window: what the materials are worth, and which gear is worth more sold | Vendor prices only |
 | **Auctionator** or **TradeSkillMaster** | Crate Tracker: price estimates while the Auction House is closed | Prices only at the Auction House |
-| **Auctionator** | The price next to armor kit suggestions on tooltips | The suggestion shows without a price |
 | **Cys's Guild Hall**, **Cys's Audit** | Get their own entry in CysUI Home | CysUI Home leaves them out |
 | **Cys's Guild Hall** | The Guild Recruiter skips players on your guild's do not invite list | The recruiter only knows the removals it saw itself |
 | **BigWigs** | Cys's UI leaves the "fixated on you" sound to BigWigs, so it doesn't play twice | Cys's UI plays the sound |
@@ -152,6 +149,6 @@ What each class-dependent module covers today. Guides and class modules are adde
 | Curses & Shards | Warlock | |
 | Heal Advisor | Shaman, Priest, Druid, Paladin (healing spells) | Paladin Judgement/Holy Shock extras |
 | Battle Shout missing | Warrior; "ask your Warrior" for Rogue, Hunter, Paladin, Shaman, Druid | |
-| Interrupts, Waypoints, Upgrade, Damage Meter, Warnings, Missing list, Consumables, Automation, Durability | all classes | |
+| Interrupts, Waypoints, Best Dungeons, Damage Meter, Warnings, Missing list, Consumables, Automation, Durability | all classes | |
 
 Once you visit your class trainer, the Shaman, Paladin, Druid, Hunter, Mage, Priest, Rogue, Warlock and Warrior guides use its real levels.

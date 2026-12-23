@@ -337,7 +337,7 @@ end
 -- Swapping needs a reload (modules read their settings when they load), so a swap is written down as
 -- "pending" and done at the very start of the next load, before anything reads the settings.
 -- Data that belongs to you rather than to a layout (character lists, run history, recruiter lists, bug
--- reports, Upgrade weights...) is shared by every profile and never swapped.
+-- reports...) is shared by every profile and never swapped.
 --------------------------------------------------------------------------------
 local SHARED = {
     backups = true, profiles = true, characters = true, runs = true, recruit = true, rested = true, bugs = true,
@@ -894,7 +894,7 @@ CUI:RegisterPage("Profiles", function(page)
 
     local notes = W.Notes(page, 4, -544, width - 8, "", {
         { "Backups", "made by themselves before an import, a reset and an update. The newest " .. KEEP .. " are kept. Putting one back first saves what you have now, so you can always go back." },
-        { "Shared by every profile", "character lists, run history, recruiter lists, Upgrade weights, talent plans and bug reports." },
+        { "Shared by every profile", "character lists, run history, recruiter lists, talent plans and bug reports." },
         { "Healer layout", "press Copy on your main profile, pick the copy, reload, then move and resize frames in Layout mode." },
     })
     At(notes, 4, -348)

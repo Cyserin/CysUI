@@ -62,8 +62,7 @@ Skins.lua
 Friends.lua
 Modules\Bags\CysWorth.lua
 Modules\Bags\CysBags.lua
-Modules\Upgrade\CysUpgrade.lua
-Modules\Upgrade\CysBestDungeons.lua
+Modules\Dungeons\CysBestDungeons.lua
 Modules\Skills\CysSkills.lua
 Modules\Mail\CysMail.lua
 Modules\Totems\CysTotems.lua

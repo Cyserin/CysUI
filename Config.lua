@@ -31,7 +31,7 @@ local GROUPS = {
                             "Warnings", "Swing Timer", "Threat", "Buff Helper", "Mana Tick",
                             "Marker Wheel", "Weapon Swap", "Trinkets", "Fishing", "Flight Timer", "Quest Starter",
                             "Combat Text", "Cooldown Manager", "Resource Bar", "Interrupts", "PvP Timers", "Kill Streak", "AV Reputation" } },
-    { "Items & Leveling", { "Vendor", "Bags", "Consumables", "Loot", "Roll Tracker", "Crate Tracker", "Tracked Recipes", "Upgrade",
+    { "Items & Leveling", { "Vendor", "Bags", "Consumables", "Loot", "Roll Tracker", "Crate Tracker", "Tracked Recipes",
                             "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Characters", "Waypoints" } },
 }
 
@@ -431,7 +431,7 @@ end
 local MODULE_GROUPS = {
     { "Frames & Combat",  { "unitframes", "raidframes", "bossframes", "actionbars", "castbar", "nameplates", "raiddebuffs", "playerAuras", "meter", "swing", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "alerts", "missingbuffs", "buffhelper", "druidbuffs", "manatick", "combattext", "cooldowns", "resource", "interrupt", "pvptimers", "killstreak", "avrep" } },
     { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "xpbar", "characters", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight", "fishing", "waypoints" } },
-    { "Bags & Loot",      { "bags", "vendor", "consumables", "grouploot", "rolls", "upgrade", "crates", "recipes" } },
+    { "Bags & Loot",      { "bags", "vendor", "consumables", "grouploot", "rolls", "dungeons", "crates", "recipes" } },
     { "Character & Class", { "skills", "totems", "healadvisor", "warrior", "warlock", "classmacros" } },
     { "Leveling tools",   { "killtracker", "runs", "levelup", "ranks", "talentplan", "queststart" } },
 }
@@ -469,7 +469,7 @@ local SHORT = {
     skins = "The Cys look on the game's own windows",
     friends = "A light friends window, with ignore list",
     bags = "All your bags in one window, sorted into categories",
-    upgrade = "Scores gear with your stat weights and marks upgrades",
+    dungeons = "Which dungeon has the most upgrades for you",
     skills = "A short line when a weapon skill or profession goes up",
     mail = "Tick mails, then open or return them together",
     totems = "A totem bar with timers and loadouts",

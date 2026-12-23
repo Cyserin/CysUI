@@ -15,7 +15,6 @@ A light, flat, gold-and-dark UI for **WoW Forever**: one addon instead of a stac
 | **Details!** | A damage meter window fed by the game's own meter data (damage, healing, damage taken, interrupts, dispels) with a spell breakdown on hover. |
 | **WeakAuras (cooldowns)** | The Cys look for the game's Cooldown Manager, plus your own cooldown bars that can show by stance or form, a resource bar and a swing timer |
 | **Postal** | Tick mails in the inbox (shift-click for a range), then Open or Return the ticked ones |
-| **Pawn** | Scores gear with stat weights you choose, shows Upgrade / Downgrade on item tooltips and marks bag items that beat what you wear. Uses the weights of **Forever Leveling BiS** when you have it |
 | **Bagnon / AdiBags** | One categorized, searchable, sortable bag window with your own categories and sub-categories |
 | **TomTom** | A waypoint arrow with distance and time left |
 | **Clique** | Click-casting on Cys's unit and raid frames |
@@ -29,15 +28,13 @@ The full list of what each module does is in **[FEATURES.md](FEATURES.md)**.
 
 ## Works with other addons
 
-Cys's UI runs on its own: none of these are required. Two features get their information from another addon, and a few others do a little more when you have one.
+Cys's UI runs on its own: none of these are required. One feature gets its information from another addon, and a few others do a little more when you have one.
 
 | Addon | What it's for in Cys's UI | Without it |
 | --- | --- | --- |
 | **Forever Leveling BiS** | **Best Dungeons** (`/cysbest`) needs it: it knows what drops where and what each piece is worth to your spec | Best Dungeons stays empty and tells you why |
-| **Forever Leveling BiS** | **Upgrade** scores gear with its stat weights for your spec and level. On by itself when the addon is installed, with a switch on the Upgrade page | Upgrade uses your own stat weights or a SixtyUpgrades import |
 | **Auctionator** or **TradeSkillMaster** | Auction prices in the disenchant window: what the materials are worth, and which gear is worth more sold | Vendor prices only |
 | **Auctionator** or **TradeSkillMaster** | Crate Tracker: price estimates while the Auction House is closed | Prices only at the Auction House |
-| **Auctionator** | The price next to armor kit suggestions on tooltips | The suggestion shows without a price |
 | **Cys's Guild Hall**, **Cys's Audit** | Get their own entry in CysUI Home | CysUI Home leaves them out |
 | **Cys's Guild Hall** | The Guild Recruiter skips players on your guild's do not invite list | The recruiter only knows the removals it saw itself |
 | **BigWigs** | Cys's UI leaves the "fixated on you" sound to BigWigs, so it doesn't play twice | Cys's UI plays the sound |
@@ -92,15 +89,11 @@ By hand:
 
 ![Bags](Screenshots/readme/bags.png)
 
-**Tooltips** with an item score, and **nameplates**
+**Tooltips** and **nameplates**
 
-![Tooltip](Screenshots/readme/tooltip.png) ![Upgrade tooltip](Screenshots/readme/tooltip-upgrade.png)
+![Tooltip](Screenshots/readme/tooltip.png)
 
 ![Nameplate](Screenshots/readme/nameplate.png)
-
-**Upgrade**: choose your stat weights, get an upgrade arrow on better gear
-
-![Upgrade settings](Screenshots/readme/upgrade.png) ![Stat weights](Screenshots/readme/upgrade-weights.png)
 
 **Minimap button tray**: addon buttons collected into one tidy flyout
 

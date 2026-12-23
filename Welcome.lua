@@ -179,7 +179,7 @@ local function Build()
     t3:SetText("That is all you need to get going. I encourage you to explore the Cys's UI settings with |cFFFFD100/cui|r: every part of the UI can be switched on or off, and almost everything has its own options.\n\n"
         .. "|cFFFFD100/cui layout|r moves and resizes any frame.\n"
         .. "The Class section has tools for your class, like Level-Up Spells and the Heal Advisor.\n"
-        .. "The Upgrade page scores gear with stat weights; SixtyUpgrades has ready-made weights you can paste into its Import / Export box.\n"
+        .. "|cFFFFD100/cysbest|r shows which dungeon has the most upgrades for you. It needs the addon Forever Leveling BiS.\n"
         .. "Questie: Cys's UI only gives Questie's quest tracker the dark gold-edged look. Moving and using it works exactly as it did before.\n"
         .. "/cui welcome shows this window again.")
     local open = W.Button(p3, 180, 26, "Open the settings", true)

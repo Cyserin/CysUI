@@ -2,12 +2,20 @@
 -- Cys's UI - Best Dungeons
 --
 -- Which dungeon has the most upgrades for you: every dungeon (or raid) with the pieces in it that beat what you
--- wear, the best places on top. Opened with /cysbest or the button on the Upgrade page.
+-- wear, the best places on top. Opened with /cysbest or from CysUI Home.
 --
 -- Where items drop and what they are worth to you both come from Forever Leveling BiS, asked through its public API
 -- (ForeverLevelingBiS_API: GetSources, GetGain). Nothing of its data is stored here: the drop list is asked for once
 -- per session, a few milliseconds per frame while the window is open, and the scores again when your gear changes.
 --------------------------------------------------------------------------------
+CysUI:RegisterModule({
+    key = "dungeons", name = "Best Dungeons",
+    desc = "Which dungeon or raid has the most upgrades for you, and who drops them. Needs the addon Forever Leveling BiS: it knows what drops where and scores it for your spec.",
+    open = function()
+        local Home = CysUI.Home
+        if not (Home and Home.Tool and Home.Tool("best")) then CysUI.BestDungeons.Toggle() end
+    end,
+    body = function()
 local CUI = CysUI
 local W = CUI.W
 local T = W.T
@@ -714,3 +722,5 @@ end
 
 SLASH_CYSBEST1 = "/cysbest"
 SlashCmdList.CYSBEST = function() BD.Toggle() end
+end,
+})

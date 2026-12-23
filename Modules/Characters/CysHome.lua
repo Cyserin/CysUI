@@ -32,7 +32,7 @@ local CLASS_SHEET = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASS
 local CIRCLE = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local WHITE, SOFT, GREY = { 0.95, 0.95, 0.95 }, { 0.79, 0.81, 0.84 }, W.GREY
 local BLUE, GREEN = { 0.29, 0.53, 0.86 }, { 0.31, 0.84, 0.42 }
-local FAVS = { "best", "upgrade", "legacy", "guildhall" } -- to start with
+local FAVS = { "best", "items", "legacy", "guildhall" } -- to start with
 local MAX_FAVS = 4
 
 BINDING_NAME_CYSUI_HOME = "CysUI Home"
@@ -41,6 +41,7 @@ function Home.DB()
     CysUIDB.home = CysUIDB.home or {}
     local db = CysUIDB.home
     if not db.favs then db.favs = { unpack(FAVS) } end
+    for i = #db.favs, 1, -1 do if db.favs[i] == "upgrade" then table.remove(db.favs, i) end end -- that module is gone (0.58.67)
     return db
 end
 local DB = Home.DB
@@ -69,7 +70,7 @@ local function Plural(n, one, many) return n .. " " .. (n == 1 and one or many) 
 -- module: only listed when that module is running. live: the line under it in Favorites.
 local COMMANDS = {
     { group = "Gear",
-        { id = "best", label = "Best Dungeons", icon = "dungeon", module = "upgrade", cmd = "CYSBEST", frame = "CysBestDungeonsFrame", type = "/cysbest",
+        { id = "best", label = "Best Dungeons", icon = "dungeon", module = "dungeons", cmd = "CYSBEST", frame = "CysBestDungeonsFrame", type = "/cysbest",
           text = "Which dungeon at your level has the most upgrades for you, and who drops them.", sub = "Upgrades by dungeon",
           live = function()
               local bd = CUI.BestDungeons
@@ -78,13 +79,6 @@ local COMMANDS = {
               local name, n = bd.Top()
               if name then return Plural(n, "upgrade", "upgrades") .. " in " .. name end
               if name == false then return "No upgrades right now" end
-          end },
-        { id = "upgrade", label = "Upgrade", icon = "up", module = "upgrade", page = "Upgrade",
-          text = "Stat weights and profiles: what counts as an upgrade for you.", sub = "Stat weights and profiles",
-          live = function()
-              if not (CysUpgrade and CysUpgrade.BagUpgrades) then return end
-              local n = CysUpgrade.BagUpgrades()
-              return n == 0 and "No upgrades in your bags" or Plural(n, "upgrade", "upgrades") .. " in your bags"
           end },
         { id = "items", label = "Search my items", icon = "search", run = function() Home.Open("items") return true end,
           text = "Find an item in the gear, bags and bank of all your characters.", sub = "All your characters" },

@@ -20,6 +20,10 @@ local SPOTLIGHT = {
     version = "0.58.67", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Upgrade is gone", since = "0.58.67", page = "Modules", module = "dungeons",
+          icon = "Interface\\Icons\\INV_Misc_Map_01",
+          text = "Gear scores, upgrade arrows and stat weights are out of Cys's UI. The addon Forever Leveling BiS does all of that for your spec and level. Best Dungeons stays and still uses it.",
+          where = "Best Dungeons: /cysbest, or CysUI Home."},
         { title = "Bigger debuffs on nameplates", since = "0.58.67", page = "Nameplates", module = "nameplates",
           icon = "Interface\\Icons\\Ability_Warrior_Sunder",
           text = "The debuff icons over a mob are bigger and the time on them is smaller, so you can see what is on it.",

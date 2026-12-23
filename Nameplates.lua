@@ -356,7 +356,7 @@ do
     end
     pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", "player")
     ev:SetScript("OnEvent", function() pcall(NP.RefreshRole) end)
-    -- also look now and then, so switching your Upgrade profile is picked up too
+    -- also look now and then, for a change no event told us about
     if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(3, function() pcall(NP.RefreshRole) end) end
 end
 
