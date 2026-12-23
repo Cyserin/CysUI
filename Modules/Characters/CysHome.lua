@@ -1190,12 +1190,12 @@ Fit = function()
         frame.bar:SetPoint("TOPRIGHT", -1, -1 - HEAD_H)
     end
     local room, high = WIDTH - 2 - left, BODY_H - BAR_H
-    local s = min(1.2, room / w, high / h)
+    local s = min(1.35, room / w, high / h)
     if s > 1 then s = min(s, (high - 24) / h) end -- keep some air around it
     if s > 1 and (s < 1.1 or c.left) then s = 1 end -- small windows a bit bigger, but not by a hair
     if s < 0.75 and room / w >= 0.75 then s = min(1, room / w) end -- too small to read: keep it readable and scroll
-    local x = c.left and 14 or floor((room - w * s) / 2)
-    local y = floor(min(14, (high - h * s) / 2))
+    local x = (c.left or w * s < room * 0.85) and 14 or floor((room - w * s) / 2) -- a small one starts where a page does
+    local y = floor(min(10, (high - h * s) / 2))
     local over = max(0, floor(h * s - high + 0.5))
     docked.over, docked.scroll = over, min(docked.scroll or 0, over)
     if over > 0 then
@@ -1220,18 +1220,154 @@ local function Place(f, d) -- move it to a parent and layer, keeping parts that 
     Real.SetFrameLevel(f, d.level)
     Real.SetToplevel(f, d.top)
     Real.SetClampedToScreen(f, d.clamp)
-    for child, strata in pairs(d.layers) do child:SetFrameStrata(strata) end
+    for _, l in ipairs(d.layers) do l[1]:SetFrameStrata(l[2]) end -- (parents come before their children)
+end
+
+local STRATA = {}
+for i, s in ipairs({ "WORLD", "BACKGROUND", "LOW", "MEDIUM", "HIGH", "DIALOG", "FULLSCREEN", "FULLSCREEN_DIALOG", "TOOLTIP" }) do STRATA[s] = i end
+
+-- The game can leave parts of a window BEHIND the window itself when windows are moved or brought to the front (an old
+-- bug: the window's own title shows, the rest of it looks empty). This puts every part back in front of its parent.
+-- cysUnder = true on a part that belongs behind (a shadow). depth: how far down to look (nil = everything).
+local function InFront(p, depth, strict)
+    local ps, pl = STRATA[p:GetFrameStrata()] or 0, p:GetFrameLevel()
+    for _, child in ipairs({ p:GetChildren() }) do
+        if not (child.IsForbidden and child:IsForbidden()) and not child.cysUnder
+            and not (InCombatLockdown() and child.IsProtected and child:IsProtected()) then
+            local s = STRATA[child:GetFrameStrata()] or 0
+            if s < ps then child:SetFrameStrata(p:GetFrameStrata()); s = ps end
+            local l = child:GetFrameLevel()
+            if s == ps and (l < pl or strict and l == pl) then child:SetFrameLevel(pl + 1) end
+            if depth ~= 1 then InFront(child, depth and depth - 1, strict) end
+        end
+    end
+end
+local Tone, Bare
+local function Settle(depth)
+    if not (frame and frame:IsShown()) then return end
+    local base = frame:GetFrameLevel()
+    if docked then
+        local f, want = docked.f, base + 10
+        if docked.c ~= SETTINGS and frame.host:GetFrameLevel() ~= base + 9 then frame.host:SetFrameLevel(base + 9) end
+        if Real.GetFrameStrata(f) ~= frame:GetFrameStrata() then Real.SetFrameStrata(f, frame:GetFrameStrata()) end
+        if f:GetFrameLevel() ~= want then Real.SetFrameLevel(f, want) end
+        InFront(f, depth, docked.c == SETTINGS)
+        if not depth and docked.c ~= SETTINGS then Tone(docked); Bare(docked) end -- parts the addon made since
+    end
+    InFront(frame, 2)
+    for _, bar in ipairs({ frame.header, frame.footer, frame.bar }) do -- these stay above whatever is inside
+        if bar:GetFrameLevel() < base + ABOVE then bar:SetFrameLevel(base + ABOVE) end
+        InFront(bar, depth, true)
+    end
+end
+
+-- An addon with gold edges of its own gets Home's quiet grey ones while it is in here, and its gold back outside.
+-- Backdrops are found by themselves; an addon lists lines it drew by hand in cysEdges = { { texture, r, g, b, a }, ... }
+local function Goldish(r, g, b) return r and g and b and r > 0.6 and r > g and g > b and r - b > 0.25 end
+Tone = function(d)
+    local function Look(o, top)
+        if o.IsForbidden and o:IsForbidden() then return end
+        if not d.toned[o] and o.SetBackdropBorderColor and o.GetBackdropBorderColor and o.GetBackdropColor and Goldish(o:GetBackdropBorderColor()) then
+            local t = { edge = { o:GetBackdropBorderColor() }, fill = { o:GetBackdropColor() },
+                rawEdge = rawget(o, "SetBackdropBorderColor") or false, rawFill = rawget(o, "SetBackdropColor") or false }
+            local setEdge, setFill = o.SetBackdropBorderColor, o.SetBackdropColor
+            d.toned[o] = t
+            function o:SetBackdropBorderColor(r, g, b, a) -- what the addon asks for is kept for outside
+                t.edge = { r, g, b, a }
+                if Goldish(r, g, b) then
+                    local c = r > 0.95 and T.tint or T.line -- the brighter gold: under the mouse
+                    setEdge(self, c[1], c[2], c[3], 1)
+                else setEdge(self, r, g, b, a) end
+            end
+            function o:SetBackdropColor(r, g, b, a) t.fill = { r, g, b, a }; setFill(self, r, g, b, a) end
+            o:SetBackdropBorderColor(unpack(t.edge, 1, 4))
+            local c = top and T.bg or o:GetObjectType() == "Button" and T.button or T.field
+            setFill(o, c[1], c[2], c[3], 1)
+        end
+        for _, child in ipairs({ o:GetChildren() }) do Look(child) end
+    end
+    Look(d.f, true)
+    for _, e in ipairs(d.f.cysEdges or {}) do e[1]:SetColorTexture(T.line[1], T.line[2], T.line[3], 1) end
+end
+
+-- A window in here reads as a page of Home, not as a box in a box: its own frame, background and the fill of its title
+-- strip are put away (and come back outside). Found by where they are, so every addon's window gets it.
+Bare = function(d)
+    local f = d.f
+    local L, B, w, h = f:GetRect()
+    if not (L and w and w > 0 and h > 0) then return end
+    local R, Top = L + w, B + h
+    local function Look(o, strip)
+        for _, t in ipairs({ o:GetRegions() }) do
+            if t:GetObjectType() == "Texture" and t:IsShown() then
+                local l, b, tw, th = t:GetRect()
+                if l and tw then
+                    local r, top = l + tw, b + th
+                    local wide, tall = l <= L + 3 and r >= R - 3, b <= B + 3 and top >= Top - 3
+                    local edge = wide and th <= 2.6 and (top >= Top - 3 or b <= B + 3)
+                        or tall and tw <= 2.6 and (l <= L + 3 or r >= R - 3)
+                    local fill = wide and (tall or top >= Top - 3 and th <= 60 and th > 2.6 and t:GetDrawLayer() ~= "HIGHLIGHT")
+                    if edge or fill then t:Hide(); d.hidden[#d.hidden + 1] = t end
+                end
+            end
+        end
+        if strip then return end
+        for _, child in ipairs({ o:GetChildren() }) do
+            if not (child.IsForbidden and child:IsForbidden()) and child:IsShown() and child:GetObjectType() ~= "Button" then
+                local l, b, cw, ch = child:GetRect()
+                if l and cw and l <= L + 3 and l + cw >= R - 3 and b + ch >= Top - 3 and (b <= B + 3 or ch <= 60) then Look(child, true) end
+            end
+        end
+    end
+    Look(f)
+end
+
+-- The game doesn't always draw a window that was just moved in here until something moves (a page stayed black until
+-- Home was dragged a little). So Home moves by one pixel for one frame, and the settings' big parts blink with it.
+local redrawing
+local function SettleSoon()
+    if redrawing then return end
+    redrawing = true
+    C_Timer.After(0, function()
+        Settle()
+        if not (docked and frame:IsShown()) then redrawing = nil return end
+        local p, rel, rp, x, y = frame:GetPoint(1)
+        local parts = {}
+        if docked.c == SETTINGS then
+            local f = docked.f
+            for _, o in ipairs({ f.sidebar, f.footer, f.scroll, f.tabBar }) do
+                if o:IsShown() then parts[#parts + 1] = o; o:Hide() end
+            end
+        end
+        if p then frame:SetPoint(p, rel, rp, x + 1, y) end
+        C_Timer.After(0, function()
+            redrawing = nil
+            for _, o in ipairs(parts) do o:Show() end
+            local p2, _, _, x2 = frame:GetPoint(1)
+            if p and p2 == p and math.abs((x2 or 0) - x - 1) < 0.01 then frame:SetPoint(p, rel, rp, x, y) end -- (not dragged meanwhile)
+            Settle()
+            SyncReload()
+        end)
+    end)
+end
+local function Untone(d)
+    for o, t in pairs(d.toned) do
+        o.SetBackdropBorderColor, o.SetBackdropColor = t.rawEdge or nil, t.rawFill or nil
+        o:SetBackdropBorderColor(unpack(t.edge, 1, 4))
+        o:SetBackdropColor(unpack(t.fill, 1, 4))
+    end
+    for _, e in ipairs(d.f.cysEdges or {}) do e[1]:SetColorTexture(e[2], e[3], e[4], e[5] or 1) end
 end
 
 local function Enter(c, f, was)
     local d = { c = c, f = f, was = was, out = { parent = UIParent, strata = f:GetFrameStrata(), level = f:GetFrameLevel(),
         top = f:IsToplevel() and true or false, clamp = f:IsClampedToScreen() and true or false, layers = {} },
-        scale = f:GetScale(), points = {}, raw = {}, hidden = {}, drags = {} }
+        scale = f:GetScale(), points = {}, raw = {}, hidden = {}, drags = {}, toned = {} }
     for i = 1, f:GetNumPoints() do d.points[i] = { f:GetPoint(i) } end
     local function Look(p)
         for _, child in ipairs({ p:GetChildren() }) do
-            local s = child:GetFrameStrata()
-            if s ~= p:GetFrameStrata() then d.out.layers[child] = s end
+            local s = child:GetFrameStrata() -- (one that sits lower than its window got there by the game's bug)
+            if (STRATA[s] or 0) > (STRATA[p:GetFrameStrata()] or 0) then d.out.layers[#d.out.layers + 1] = { child, s } end
             Look(child)
         end
     end
@@ -1300,7 +1436,10 @@ local function Enter(c, f, was)
     end
     Place(f, { parent = c == SETTINGS and frame or frame.host, strata = Real.GetFrameStrata(frame), level = frame:GetFrameLevel() + 10, top = false, clamp = false, layers = d.out.layers })
     Fit()
+    if c ~= SETTINGS then Tone(d); Bare(d) end
     if f.cysOnHome then f.cysOnHome(true) end
+    Settle()
+    SettleSoon() -- once more after the game has shown it
     SyncReload()
 end
 
@@ -1319,7 +1458,9 @@ local function Leave()
         f:EnableMouseWheel(d.wheel[2])
     end
     f.cysInHome = nil
+    Untone(d)
     Place(f, d.out)
+    InFront(f, nil, c == SETTINGS)
     f:ClearAllPoints()
     for _, p in ipairs(d.points) do f:SetPoint(p[1], p[2], p[3], p[4], p[5]) end
     f:SetScale(d.scale)
@@ -1436,6 +1577,7 @@ SetTab = function(key)
         local f = CUI:SettingsWindow()
         Enter(SETTINGS, f, false)
         f:Show()
+        Settle()
     end
     Home.Refresh()
     Home.Hint()
@@ -1488,6 +1630,7 @@ local function Build()
     W.Border(f, 1, T.border, "BORDER")
 
     local header = CreateFrame("Frame", nil, f)
+    f.header = header
     header:SetPoint("TOPLEFT", 1, -1); header:SetPoint("TOPRIGHT", -1, -1); header:SetHeight(HEAD_H)
     header:SetFrameLevel(f:GetFrameLevel() + ABOVE)
     W.Texture(header, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 1 }):SetAllPoints()
@@ -1599,8 +1742,16 @@ local function Build()
 
     local ev = CreateFrame("Frame")
     for _, e in ipairs({ "UNIT_MODEL_CHANGED", "PLAYER_EQUIPMENT_CHANGED", "UPDATE_INVENTORY_DURABILITY", "GUILD_ROSTER_UPDATE" }) do pcall(ev.RegisterEvent, ev, e) end
-    local queued
+    -- a click brings Home to the front, which is when the game can mix the layers up: a quick look right after it
+    pcall(ev.RegisterEvent, ev, "GLOBAL_MOUSE_DOWN")
+    local queued, looking
     ev:SetScript("OnEvent", function(_, e, unit)
+        if e == "GLOBAL_MOUSE_DOWN" then
+            if looking or not docked or not f:IsShown() then return end
+            looking = true
+            C_Timer.After(0, function() looking = nil; Settle(3) end)
+            return
+        end
         if not f:IsShown() or (e == "UNIT_MODEL_CHANGED" and (CysUICompat.Secret and CysUICompat.Secret(unit) or unit ~= "player")) or queued then return end
         queued = true
         C_Timer.After(0.3, function()
@@ -1654,6 +1805,8 @@ end
 function Home.Settings(page)
     Home.Open("settings")
     if page then CUI:ShowSettingsPage(page) end
+    Settle() -- the page may have just been built
+    SettleSoon()
 end
 
 function Home.Toggle(key)

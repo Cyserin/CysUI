@@ -101,6 +101,7 @@ local function Outline(f, color)
     shade:SetPoint("TOPLEFT", -1, 1)
     shade:SetPoint("BOTTOMRIGHT", 1, -1)
     shade:SetFrameLevel(max(0, f:GetFrameLevel() - 1))
+    shade.cysUnder = true
     Border(shade, { 0, 0, 0 }, 0.8)
     f:HookScript("OnShow", RepixelEdges)
     return e

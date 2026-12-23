@@ -302,7 +302,7 @@ local function Build()
     close:SetPoint("TOPRIGHT", -5, -4)
     close:SetFrameLevel(strip:GetFrameLevel() + 2)
     close:SetScript("OnClick", function() box:Hide() end)
-    box.cysHide = { close } -- inside CysUI Home
+    box.cysHide, box.cysTrim = { close, strip, line }, 23 -- inside CysUI Home, which shows the name and your level
 
     box.rows = {}
     for i = 1, MAXROWS do
