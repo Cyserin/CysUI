@@ -222,6 +222,7 @@ function W.InSettings(frame)
     for _ = 1, 12 do
         if not frame then return false end
         if frame.cysSettings then return true end
+        if frame.cysInHome then return false end -- a tool shown inside CysUI Home keeps its own look
         frame = frame.GetParent and frame:GetParent()
     end
     return false

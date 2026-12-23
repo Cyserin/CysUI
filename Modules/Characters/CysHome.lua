@@ -8,6 +8,8 @@
 --   Items        search the gear, bags and bank of all characters
 --   Currencies   who holds how much of each currency
 --   Legacy       unfinished Legacy challenges, closest to done first (CysLegacy.lua)
+--   Settings     the settings window (Config.lua)
+-- What a command opens stays in here too: its window is moved inside while it is open ("Windows inside Home" below).
 -- The character data comes from CysCharacters.lua.
 --
 -- Commands only call Cys's UI's own functions and the slash commands of Cys's other addons (looked up when the
@@ -60,12 +62,14 @@ local function Key(action, fallback)
 end
 local function Plural(n, one, many) return n .. " " .. (n == 1 and one or many) end
 
+-- frame: the name of the window that cmd opens; it is shown inside Home. toggle: close it with cmd too (the addon
+-- remembers that it was closed). none: said when there is nothing to open.
 -- run: opens it. It answers true when Home should stay open, or with a line to show at the bottom.
 -- cmd: the slash command's name in SlashCmdList (then no run is needed). type: what the player can type.
 -- module: only listed when that module is running. live: the line under it in Favorites.
 local COMMANDS = {
     { group = "Gear",
-        { id = "best", label = "Best Dungeons", icon = "dungeon", module = "upgrade", cmd = "CYSBEST", type = "/cysbest",
+        { id = "best", label = "Best Dungeons", icon = "dungeon", module = "upgrade", cmd = "CYSBEST", frame = "CysBestDungeonsFrame", type = "/cysbest",
           text = "Which dungeon at your level has the most upgrades for you, and who drops them.", sub = "Upgrades by dungeon",
           live = function()
               local bd = CUI.BestDungeons
@@ -84,9 +88,9 @@ local COMMANDS = {
           end },
         { id = "items", label = "Search my items", icon = "search", run = function() Home.Open("items") return true end,
           text = "Find an item in the gear, bags and bank of all your characters.", sub = "All your characters" },
-        { id = "crates", label = "Crates", icon = "crate", module = "crates", cmd = "CYSCRATES", type = "/cuicrates",
+        { id = "crates", label = "Crates", icon = "crate", module = "crates", cmd = "CYSCRATES", frame = "CysCratesFrame", type = "/cuicrates",
           text = "What your Waylaid Crates still need.", sub = "What they still need" },
-        { id = "audit", label = "Raid audit", icon = "eye", cmd = "CYSAUDIT", type = "/cysaudit",
+        { id = "audit", label = "Raid audit", icon = "eye", cmd = "CYSAUDIT", frame = "CysAuditFrame", type = "/cysaudit",
           text = "Gear, enchants and consumables of your raid.", sub = "Is the raid ready?" },
     },
     { group = "Character",
@@ -107,7 +111,7 @@ local COMMANDS = {
               if CUI.TalentPlan.Open() then return end
               return "The planner is ready: press " .. Key("TOGGLETALENTS", "N") .. " to open your talents."
           end },
-        { id = "scout", label = "Spell Scout", icon = "book", module = "levelup", cmd = "CYSLEVELUP", type = "/cuilevel",
+        { id = "scout", label = "Spell Scout", icon = "book", module = "levelup", cmd = "CYSLEVELUP", frame = "CysLevelUpBox", type = "/cuilevel",
           text = "Which spells to buy at your level and which to skip.", sub = "What to train now" },
         { id = "ranks", label = "Spell ranks", icon = "ranks", module = "ranks", type = "/cuiranks",
           text = "Ranks you are missing and what they cost. It shows beside your spellbook.", sub = "Ranks you are missing",
@@ -116,20 +120,23 @@ local COMMANDS = {
               return "Spell ranks are ready: press " .. Key("TOGGLESPELLBOOK", "P") .. " to open your spellbook."
           end },
         { id = "recipes", label = "Recipes", icon = "flask", module = "recipes", cmd = "CYSRECIPES", type = "/cuirecipes",
+          frame = "CysRecipesFrame", toggle = true, none = "No recipe tracked yet: tick Track Recipe in a profession window.",
           text = "The recipes you track, with the materials you have and still need.", sub = "Tracked recipes" },
         { id = "macros", label = "Class macros", icon = "macro", module = "classmacros", page = "Class Macros", type = "/cuimacros",
           text = "A set of macros for each class, saved and loaded for you.", sub = "Saved per class" },
-        { id = "click", label = "Click-casting", icon = "mouse", module = "clickcast", cmd = "CYSUICLICK", type = "/cuiclick",
+        { id = "click", label = "Click-casting", icon = "mouse", module = "clickcast", page = "Click-Casting", type = "/cuiclick",
           text = "Cast on unit frames with a click.", sub = "Cast on frames" },
     },
     { group = "Group",
         { id = "ready", label = "Ready window", icon = "check", module = "readycheck", cmd = "CYSREADY", type = "/cysready",
+          frame = "CysReadyCheckFrame", none = "The Ready window can't open during a fight.",
           text = "One row per player: ready or not, buffs, flask and food.", sub = "Buffs, flasks and food" },
         { id = "recruit", label = "Recruiter", icon = "horn", module = "recruit", cmd = "CYSRECRUIT", type = "/cuirecruit",
+          frame = "CysRecruitFrame", toggle = true, left = true, hold = true, -- left: conversations open beside it
           text = "Find players for your guild and answer them in one place.", sub = "Find guild members" },
-        { id = "rolls", label = "Roll Tracker", icon = "dice", module = "rolls", cmd = "CYSROLLTRACKER", type = "/crt",
+        { id = "rolls", label = "Roll Tracker", icon = "dice", module = "rolls", cmd = "CYSROLLTRACKER", frame = "CysRollTrackerFrame", toggle = true, type = "/crt",
           text = "Every roll in one list, with the winner on top.", sub = "Rolls and loot" },
-        { id = "meter", label = "Damage meter", icon = "bars", cmd = "CYSMETER", type = "/cysmeter",
+        { id = "meter", label = "Damage meter", icon = "bars", cmd = "CYSMETER", frame = "CysMeterReportFrame", type = "/cysmeter",
           text = "The fight report: damage, healing, deaths and more for each fight.", sub = "Fight report" },
         { id = "runs", label = "Runs", icon = "clock", module = "runs", page = "Dungeon Runs", type = "/cuiruns",
           text = "Your dungeon runs: time, XP and gold.", sub = "Time, XP and gold",
@@ -138,6 +145,7 @@ local COMMANDS = {
               return r and r.name and "Last: " .. r.name or "No runs saved yet"
           end },
         { id = "friends", label = "Friends", icon = "friends", module = "friends", cmd = "CYSFRIENDS", type = "/cfriends",
+          frame = "CysFriendsFrame", size = { 600, 552 },
           text = "Friends, guild and raid in one window.", sub = "Friends, guild and raid",
           live = function()
               local n = C_FriendList and C_FriendList.GetNumOnlineFriends and C_FriendList.GetNumOnlineFriends() or 0
@@ -146,9 +154,9 @@ local COMMANDS = {
           end },
     },
     { group = "My addons",
-        { id = "pvp", label = "PvP Planner", icon = "flag", cmd = "CYSPVPPLANNER", type = "/cyspvp",
+        { id = "pvp", label = "PvP Planner", icon = "flag", cmd = "CYSPVPPLANNER", frame = "CysPvPPlannerFrame", type = "/cyspvp",
           text = "Pick PvP gear and see the honor, marks and reputation you still need.", sub = "Honor, marks and rep" },
-        { id = "guildhall", label = "Guild Hall", icon = "hall", cmd = "CYSGUILDHALL", type = "/guildhall",
+        { id = "guildhall", label = "Guild Hall", icon = "hall", cmd = "CYSGUILDHALL", frame = "CysGuildHallFrame", type = "/guildhall",
           text = "Roster, crafters, guild bank and calendar of your guild.", sub = "Your guild",
           live = function()
               if not IsInGuild() then return "Not in a guild" end
@@ -156,20 +164,23 @@ local COMMANDS = {
               on = max(0, (on or 1) - 1) -- not counting you
               return on == 0 and "No one else online" or Plural(on, "guildmate", "guildmates") .. " online"
           end },
-        { id = "farm", label = "Farm Ledger", icon = "coin", cmd = "CYSFARM", type = "/cysfarm",
+        { id = "farm", label = "Farm Ledger", icon = "coin", cmd = "CYSFARM", frame = "CysFarmFrame", toggle = true, hold = true, type = "/cysfarm",
           text = "Gold per hour and what your farming session brought in.", sub = "Gold per hour" },
-        { id = "attune", label = "Attune guide", icon = "key", cmd = "CYSATTUNE", type = "/cysattune",
+        { id = "attune", label = "Attune guide", icon = "key", cmd = "CYSATTUNE", frame = "CysAttuneGuideFrame", reopen = true, type = "/cysattune",
           text = "Attunements, dungeon quests and Tier 0.5, step by step.", sub = "Step by step" },
-        { id = "rotation", label = "Rotation", icon = "turn", cmd = "CYSROTATION", type = "/cysrot", class = "WARRIOR",
+        { id = "rotation", label = "Rotation", icon = "turn", cmd = "CYSROTATION", frame = "CysRotationSettings", type = "/cysrot", class = "WARRIOR",
           text = "Settings of the next-ability helper.", sub = "Next-ability helper" },
-        { id = "family", label = "Family chat", icon = "chat", cmd = "CYSFAMILY", type = "/cysfam",
+        { id = "family", label = "Family chat", icon = "chat", cmd = "CYSFAMILY", frame = "CysFamilySettings", type = "/cysfam",
           text = "Chat windows of their own for the friends you pick.", sub = "Pop-out chats" },
-        { id = "paladin", label = "Paladin guide", icon = "shield", cmd = "CYSPAL", type = "/cyspal", class = "PALADIN",
+        { id = "paladin", label = "Paladin guide", icon = "shield", cmd = "CYSPAL", frame = "CysPalFrame", reopen = true, type = "/cyspal", class = "PALADIN",
           text = "Leveling a Paladin with AoE, step by step.", sub = "AoE leveling" },
     },
 }
 local BY_ID = {}
 for _, g in ipairs(COMMANDS) do for _, c in ipairs(g) do BY_ID[c.id] = c end end
+-- not in the list, only opened from its settings page
+BY_ID.heal = { id = "heal", label = "Heal Advisor", module = "healadvisor", cmd = "CYSRANK", arg = "open", frame = "CysHealAdvisorFrame",
+    text = "Which heal rank to use for what.", none = "The Heal Advisor covers Druids, Paladins, Priests and Shamans." }
 
 local function Available(c)
     if c.class then
@@ -184,9 +195,10 @@ local function Available(c)
 end
 
 local function Run(c)
+    if c.page then Home.Settings(c.page) return end
+    if c.frame then Home.OpenTool(c) return end
     local ok, say
     if c.run then ok, say = xpcall(c.run, geterrorhandler())
-    elseif c.page then ok = xpcall(function() CUI:OpenConfig(c.page) end, geterrorhandler())
     else ok = xpcall(function() Slash(c.cmd)("") end, geterrorhandler()) end
     if not ok then return end
     if type(say) == "string" then Home.Say(say)
@@ -1055,6 +1067,265 @@ local function PaintLeft(p)
 end
 
 --------------------------------------------------------------------------------
+-- Windows inside Home
+--
+-- A command's own window is moved into Home while it is open there and put back when you leave: same frame, so
+-- everything in it works as before. While it is inside, its place, scale and layer are only written down
+-- (Enter swaps those methods on that one frame), so the addon, layout mode and window stacking can go on placing it
+-- without pulling it out, and what they save is its place outside.
+-- Secure click buttons (Recipes, Crates, Friends, Reload UI) belong to UIParent and are placed by numbers. They must
+-- stay that way: one parented or anchored in here would lock Home in combat.
+-- A window can help with: cysHide = { parts to hide in here }, cysTrim = height of the header it hides,
+-- cysOnHome(inside) = called after it moved in or out. cysInHome is true while it is in here.
+--------------------------------------------------------------------------------
+local ABOVE = 200                    -- header, footer and back bar lie this far above the window inside
+local BAR_H = 28                     -- the bar with the way back
+local SET_W = 820                    -- the settings window; the character gets what is left beside it
+local SETTINGS = { id = "settings", label = "Settings", frame = "CysUIConfigFrame", size = { SET_W, HEIGHT } }
+local Real = getmetatable(UIParent).__index
+local docked                         -- the window that is in here: { c = command, f = frame, was = it was open before, ... }
+local watched = {}
+local SetTab
+
+local function SyncReload() -- the secure button over Reload UI is placed by numbers: move it along
+    for _, s in ipairs(CysUICompat.reloadSpots or {}) do s.sync() end
+end
+
+-- how wide the character on the left is; 0 = away
+local function Side(w)
+    local p = frame.left
+    p:SetShown(w > 0)
+    if w > 0 then
+        p:SetWidth(w)
+        p.name:SetWidth(w - 36); p.sub:SetWidth(w - 36)
+    end
+end
+
+local Fit
+local function Scroll(_, delta)
+    if not docked or (docked.over or 0) <= 0 then return end
+    docked.scroll = max(0, min(docked.over, docked.scroll - delta * 50))
+    GameTooltip:Hide()
+    Fit()
+end
+
+local function BuildBar(f)
+    local bar = CreateFrame("Frame", nil, f)
+    f.bar = bar
+    bar:SetHeight(BAR_H)
+    bar:SetFrameLevel(f:GetFrameLevel() + ABOVE)
+    bar:EnableMouse(true)
+    W.Texture(bar, "BACKGROUND", { T.sidebar[1], T.sidebar[2], T.sidebar[3], 1 }):SetAllPoints()
+    local line = W.Texture(bar, "BORDER", T.line)
+    line:SetPoint("BOTTOMLEFT"); line:SetPoint("BOTTOMRIGHT"); line:SetHeight(1)
+    local back = CreateFrame("Button", nil, bar)
+    back:SetPoint("TOPLEFT"); back:SetPoint("BOTTOMLEFT")
+    local arrow = W.Glyph(back, "left", 9, SOFT, 1.5)
+    arrow:SetPoint("LEFT", 16, 0)
+    local label = Text(back, 14, SOFT)
+    label:SetPoint("LEFT", 32, 0)
+    label:SetText("Home")
+    back:SetWidth(32 + ceil(label:GetStringWidth() or 36) + 12)
+    back:SetScript("OnEnter", function() arrow:SetColor(T.accent); label:SetTextColor(T.accent[1], T.accent[2], T.accent[3]) end)
+    back:SetScript("OnLeave", function() arrow:SetColor(SOFT); label:SetTextColor(SOFT[1], SOFT[2], SOFT[3]) end)
+    back:SetScript("OnClick", function() SetTab("home") end)
+    local slash = Text(bar, 14, GREY)
+    slash:SetPoint("LEFT", back, "RIGHT", 0, 0)
+    slash:SetText("/")
+    bar.name = Text(bar, 14, T.accent)
+    bar.name:SetPoint("LEFT", slash, "RIGHT", 12, 0)
+    bar:Hide()
+    -- the room under it: a window that is too tall for it scrolls
+    local host = CreateFrame("Frame", nil, f)
+    f.host = host
+    host:SetPoint("TOPLEFT", bar, "BOTTOMLEFT")
+    host:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1, 1 + FOOT_H)
+    host:SetFrameLevel(f:GetFrameLevel() + 9)
+    host:SetClipsChildren(true)
+    host:EnableMouseWheel(true)
+    host:SetScript("OnMouseWheel", Scroll)
+    host:Hide()
+    host.thumb = W.Texture(bar, "ARTWORK", { 0.42, 0.45, 0.5 })
+    host.thumb:SetWidth(3)
+    host.thumb:Hide()
+end
+
+-- the size and place inside Home; again whenever the window changes its size
+Fit = function()
+    local f, c = docked.f, docked.c
+    Real.ClearAllPoints(f)
+    if c == SETTINGS then
+        Real.SetScale(f, 1)
+        Real.SetPoint(f, "TOPLEFT", frame, "TOPLEFT", WIDTH - SET_W, 0)
+        return
+    end
+    local trim = f.cysTrim or 0
+    local w, h = max(1, f:GetWidth()), max(1, f:GetHeight() - trim)
+    -- beside the character; a wider window leaves it less room, or none
+    local left = w <= WIDTH - 22 - LEFT_W and LEFT_W or w <= SET_W and WIDTH - 1 - SET_W or 0
+    if left ~= docked.left then
+        docked.left = left
+        Side(left)
+        frame.bar:ClearAllPoints()
+        frame.bar:SetPoint("TOPLEFT", 1 + left, -1 - HEAD_H)
+        frame.bar:SetPoint("TOPRIGHT", -1, -1 - HEAD_H)
+    end
+    local room, high = WIDTH - 2 - left, BODY_H - BAR_H
+    local s = min(1.2, room / w, high / h)
+    if s > 1 then s = min(s, (high - 24) / h) end -- keep some air around it
+    if s > 1 and (s < 1.1 or c.left) then s = 1 end -- small windows a bit bigger, but not by a hair
+    if s < 0.75 and room / w >= 0.75 then s = min(1, room / w) end -- too small to read: keep it readable and scroll
+    local x = c.left and 14 or floor((room - w * s) / 2)
+    local y = floor(min(14, (high - h * s) / 2))
+    local over = max(0, floor(h * s - high + 0.5))
+    docked.over, docked.scroll = over, min(docked.scroll or 0, over)
+    if over > 0 then
+        y = -docked.scroll
+        if not docked.wheel then
+            docked.wheel = { f:GetScript("OnMouseWheel") or false, f:IsMouseWheelEnabled() and true or false }
+            f:EnableMouseWheel(true)
+            f:SetScript("OnMouseWheel", Scroll)
+        end
+        local size = max(30, high * high / (h * s))
+        frame.host.thumb:SetHeight(size)
+        frame.host.thumb:SetPoint("TOPRIGHT", frame.host, "TOPRIGHT", -4, -(high - size) * docked.scroll / over)
+    end
+    frame.host.thumb:SetShown(over > 0)
+    Real.SetScale(f, s)
+    Real.SetPoint(f, "TOPLEFT", frame.host, "TOPLEFT", x / s, -y / s + trim)
+end
+
+local function Place(f, d) -- move it to a parent and layer, keeping parts that have a layer of their own
+    Real.SetParent(f, d.parent)
+    Real.SetFrameStrata(f, d.strata)
+    Real.SetFrameLevel(f, d.level)
+    Real.SetToplevel(f, d.top)
+    Real.SetClampedToScreen(f, d.clamp)
+    for child, strata in pairs(d.layers) do child:SetFrameStrata(strata) end
+end
+
+local function Enter(c, f, was)
+    local d = { c = c, f = f, was = was, out = { parent = UIParent, strata = f:GetFrameStrata(), level = f:GetFrameLevel(),
+        top = f:IsToplevel() and true or false, clamp = f:IsClampedToScreen() and true or false, layers = {} },
+        scale = f:GetScale(), points = {}, raw = {}, hidden = {}, drags = {} }
+    for i = 1, f:GetNumPoints() do d.points[i] = { f:GetPoint(i) } end
+    local function Look(p)
+        for _, child in ipairs({ p:GetChildren() }) do
+            local s = child:GetFrameStrata()
+            if s ~= p:GetFrameStrata() then d.out.layers[child] = s end
+            Look(child)
+        end
+    end
+    Look(f)
+    if not watched[f] then
+        watched[f] = true
+        f:HookScript("OnHide", function(s) -- closed by its own button or by itself: back to the commands
+            if not (docked and docked.f == s) or s:IsShown() then return end
+            docked.was = false
+            if frame:IsShown() then SetTab("home") end
+        end)
+        f:HookScript("OnSizeChanged", function(s) if docked and docked.f == s then Fit() end end)
+    end
+    -- its place outside, written down instead of done
+    local points = d.points
+    local swap = {
+        ClearAllPoints = function() wipe(points) end,
+        SetPoint = function(_, p, a, b, x, y)
+            local rel, rp
+            if type(b) == "string" then rel, rp = a, b
+            elseif type(a) == "number" or a == nil then rp, x, y = p, a, b
+            else rel, rp, x, y = a, p, b, x end
+            for i = #points, 1, -1 do if points[i][1] == p then table.remove(points, i) end end
+            points[#points + 1] = { p, rel or UIParent, rp, x or 0, y or 0 }
+        end,
+        GetPoint = function(_, i) local p = points[i or 1]; if p then return p[1], p[2], p[3], p[4], p[5] end end,
+        GetNumPoints = function() return #points end,
+        SetScale = function(_, v) d.scale = v end,
+        GetScale = function() return d.scale end,
+        SetFrameStrata = function(_, v) d.out.strata = v end,
+        SetClampedToScreen = function(_, v) d.out.clamp = v and true or false end,
+        StartMoving = function() end,
+        StopMovingOrSizing = function() end,
+    }
+    if c.hold then swap.GetLeft = function() end end -- it saves its place by its left edge: not while in here
+    for name, fn in pairs(swap) do
+        d.raw[name] = rawget(f, name) or false
+        f[name] = fn
+    end
+    docked = d
+    f.cysInHome = true
+    -- no dragging, resizing or own close button in here
+    local function Still(o)
+        if o:HasScript("OnDragStart") and o:GetScript("OnDragStart") then o:RegisterForDrag(); d.drags[#d.drags + 1] = o end
+    end
+    local function Hide(o) if o:IsShown() then o:Hide(); d.hidden[#d.hidden + 1] = o end end
+    Still(f)
+    for _, child in ipairs({ f:GetChildren() }) do
+        Still(child)
+        if child:GetObjectType() == "Button" and child:GetScript("OnMouseDown") and child:GetWidth() <= 16
+            and child:GetPoint(1) == "BOTTOMRIGHT" then Hide(child) end
+    end
+    for _, o in ipairs(f.cysHide or {}) do Hide(o) end
+    if c.size then
+        d.w, d.h = f:GetWidth(), f:GetHeight()
+        f:SetSize(c.size[1], c.size[2])
+    end
+    if c == SETTINGS then
+        Side(WIDTH - 1 - SET_W)
+        frame.footer:SetWidth(WIDTH - 1 - SET_W) -- the settings have their own on the right
+        frame.hint:Hide()
+    else
+        frame.bar.name:SetText(c.label)
+        frame.bar:Show()
+        frame.host:Show()
+    end
+    Place(f, { parent = c == SETTINGS and frame or frame.host, strata = Real.GetFrameStrata(frame), level = frame:GetFrameLevel() + 10, top = false, clamp = false, layers = d.out.layers })
+    Fit()
+    if f.cysOnHome then f.cysOnHome(true) end
+    SyncReload()
+end
+
+local function Leave()
+    local d = docked
+    if not d then return end
+    docked = nil
+    local f, c = d.f, d.c
+    if not d.was then
+        if c.toggle and f:IsShown() then xpcall(function() Slash(c.cmd)("") end, geterrorhandler()) end
+        f:Hide()
+    end
+    for name, fn in pairs(d.raw) do f[name] = fn or nil end
+    if d.wheel then
+        f:SetScript("OnMouseWheel", d.wheel[1] or nil)
+        f:EnableMouseWheel(d.wheel[2])
+    end
+    f.cysInHome = nil
+    Place(f, d.out)
+    f:ClearAllPoints()
+    for _, p in ipairs(d.points) do f:SetPoint(p[1], p[2], p[3], p[4], p[5]) end
+    f:SetScale(d.scale)
+    for _, o in ipairs(d.hidden) do o:Show() end
+    for _, o in ipairs(d.drags) do o:RegisterForDrag("LeftButton") end
+    if d.w then f:SetSize(d.w, d.h) end
+    if f.cysOnHome then f.cysOnHome(false) end
+    if d.was and c.reopen then -- closing Home counted as closing it, and it remembers that: open it properly again
+        C_Timer.After(0, function()
+            if not f:IsShown() or f.cysInHome then return end
+            f:Hide()
+            Slash(c.cmd)("")
+        end)
+    end
+    if c == SETTINGS then
+        CUI:SearchSettings("")
+        frame.footer:SetWidth(WIDTH - 2)
+        frame.hint:Show()
+    end
+    Side(LEFT_W)
+    frame.bar:Hide()
+    frame.host:Hide()
+end
+
+--------------------------------------------------------------------------------
 -- Window
 --------------------------------------------------------------------------------
 local TABS = {
@@ -1063,8 +1334,9 @@ local TABS = {
     { "items", "Items", BuildItems, PaintItems, "Search every character", "Gear, bags and bank. Open the bank once on each character to save it. Shift-click links an item." },
     { "currency", "Currencies", BuildCurrencies, PaintCurrencies, nil, "Each character's own currencies: they can't be shared." },
     { "legacy", "Legacy", BuildLegacy, PaintLegacy, "Find a challenge", "Point at a challenge to see what is left. Shift-click links it." },
+    { "settings", "Settings", nil, nil, "Search settings", "" },
 }
-local TAB = {}
+local TAB = { tool = { "tool", "" } } -- "tool" = the window of a command
 for _, t in ipairs(TABS) do TAB[t[1]] = t end
 
 local sayToken = 0
@@ -1078,7 +1350,7 @@ function Home.Say(text) -- a line at the bottom for a few seconds
 end
 function Home.Hint()
     sayToken = sayToken + 1
-    local text = TAB[tab][6]
+    local text = tab == "tool" and docked and docked.c.text or TAB[tab][6] or ""
     if tab == "characters" then
         local e = Sel()
         if e and e.rec.bankTime then text = "Bank last seen " .. date("%b %d", e.rec.bankTime) .. ". Open the bank on a character to update it." end
@@ -1094,6 +1366,8 @@ function Home.Refresh(what)
     everyone, total = Chars.All()
     PaintLeft(frame.left)
     for key, p in pairs(pages) do p:SetShown(key == tab) end
+    for _, b in ipairs(tabs) do b:Paint() end
+    if not TAB[tab][3] then return end -- a window inside Home, or the settings
     if not pages[tab] then
         local p = CreateFrame("Frame", nil, frame)
         p:SetPoint("TOPLEFT", 1 + LEFT_W, -1 - HEAD_H)
@@ -1102,7 +1376,6 @@ function Home.Refresh(what)
         TAB[tab][3](p)
     end
     TAB[tab][4](pages[tab])
-    for _, b in ipairs(tabs) do b:Paint() end
 end
 
 function Home.OnLegacy() return frame ~= nil and frame:IsShown() and tab == "legacy" end
@@ -1130,15 +1403,51 @@ function Home.Live()
     C_Timer.After(0, Next)
 end
 
-local function SetTab(key)
+SetTab = function(key)
+    if key == "settings" and docked and docked.c == SETTINGS then return end
+    Leave()
     tab = key
     frame.box.ph:SetText(TAB[key][5] or "")
     frame.box:SetShown(TAB[key][5] ~= nil)
     if frame.box:GetText() ~= "" then frame.box:SetText("") end
     search = ""
     frame.box:ClearFocus()
+    if key == "settings" then
+        local f = CUI:SettingsWindow()
+        Enter(SETTINGS, f, false)
+        f:Show()
+    end
     Home.Refresh()
     Home.Hint()
+end
+
+-- the window of a command, inside Home
+function Home.OpenTool(c)
+    if docked and docked.c == c then return end
+    local f = _G[c.frame]
+    local was = f ~= nil and f:IsShown() -- open on its own already: it goes back to that place afterwards
+    if not was then
+        local function Press() return xpcall(function() Slash(c.cmd)(c.arg or "") end, geterrorhandler()) end
+        Press()
+        local new = f == nil
+        f = _G[c.frame]
+        -- some addons build their window shown, so their first toggle closes it again: once more
+        if new and f and not f:IsShown() then Press() end
+    end
+    if not (f and f:IsShown()) then Home.Say(c.none or (c.label .. " has nothing to show right now.")) return end
+    SetTab("tool")
+    Enter(c, f, was)
+    Home.Refresh()
+    Home.Hint()
+end
+
+-- for buttons elsewhere (settings pages): open a command by its id. False = it can't, open it the old way.
+function Home.Tool(id)
+    local c = BY_ID[id]
+    if not (Home.Active() and c and Available(c)) then return false end
+    if not (frame and frame:IsShown()) then Home.Open() end
+    Run(c)
+    return true
 end
 
 local function Build()
@@ -1160,6 +1469,8 @@ local function Build()
 
     local header = CreateFrame("Frame", nil, f)
     header:SetPoint("TOPLEFT", 1, -1); header:SetPoint("TOPRIGHT", -1, -1); header:SetHeight(HEAD_H)
+    header:SetFrameLevel(f:GetFrameLevel() + ABOVE)
+    W.Texture(header, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 1 }):SetAllPoints()
     local line = W.Texture(header, "BORDER", T.line)
     line:SetPoint("BOTTOMLEFT"); line:SetPoint("BOTTOMRIGHT"); line:SetHeight(1)
     header:EnableMouse(true)
@@ -1169,6 +1480,7 @@ local function Build()
         f:StopMovingOrSizing()
         local point, _, rel, x, y = f:GetPoint(1)
         if point then DB().pos = { point, rel, x, y } end
+        SyncReload()
     end)
     local crest = header:CreateTexture(nil, "ARTWORK")
     crest:SetTexture(MEDIA .. "CysLogo")
@@ -1189,9 +1501,10 @@ local function Build()
         b.under = W.Texture(b, "ARTWORK", T.tint)
         b.under:SetPoint("BOTTOMLEFT"); b.under:SetPoint("BOTTOMRIGHT"); b.under:SetHeight(2)
         function b:Paint()
-            local c = tab == t[1] and T.accent or self.hot and T.desc or SOFT
+            local on = tab == t[1] or (tab == "tool" and t[1] == "home")
+            local c = on and T.accent or self.hot and T.desc or SOFT
             self.label:SetTextColor(c[1], c[2], c[3])
-            self.under:SetShown(tab == t[1])
+            self.under:SetShown(on)
         end
         b:SetScript("OnEnter", function(s) s.hot = true; s:Paint() end)
         b:SetScript("OnLeave", function(s) s.hot = false; s:Paint() end)
@@ -1224,6 +1537,7 @@ local function Build()
         t = t:match("^%s*(.-)%s*$"):lower()
         if t == search then return end
         search = t
+        if tab == "settings" then CUI:SearchSettings(t) return end
         if tab == "characters" and t ~= "" then tab = "items"; Home.Hint() end -- searching looks through the items
         Home.Refresh()
     end)
@@ -1235,23 +1549,27 @@ local function Build()
     end)
 
     local footer = CreateFrame("Frame", nil, f)
-    footer:SetPoint("BOTTOMLEFT", 1, 1); footer:SetPoint("BOTTOMRIGHT", -1, 1); footer:SetHeight(FOOT_H)
+    f.footer = footer
+    footer:SetPoint("BOTTOMLEFT", 1, 1); footer:SetSize(WIDTH - 2, FOOT_H)
+    footer:SetFrameLevel(f:GetFrameLevel() + ABOVE)
+    W.Texture(footer, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 1 }):SetAllPoints()
     local fline = W.Texture(footer, "BORDER", T.line)
     fline:SetPoint("TOPLEFT"); fline:SetPoint("TOPRIGHT"); fline:SetHeight(1)
     f.hint = Text(footer, 13, GREY, "LEFT", 860)
     f.hint:SetPoint("LEFT", 14, 0)
-    local settings = W.Button(footer, 76, 26, "Settings")
-    settings:SetPoint("RIGHT", -14, 0)
-    settings:SetScript("OnClick", function() f:Hide(); CUI:OpenConfig("General") end)
     local layout = W.Button(footer, 100, 26, "Layout mode")
-    layout:SetPoint("RIGHT", settings, "LEFT", -8, 0)
+    layout:SetPoint("RIGHT", -14, 0)
     layout:SetScript("OnClick", function()
         if InCombatLockdown() then Home.Say("Layout mode has to wait until the fight is over.") return end
-        f:Hide()
-        CUI:SetLayoutMode(true)
+        CUI:SetLayoutMode(true) -- hides Home, and brings it back with Done
     end)
 
     f.left = BuildLeft(f)
+    BuildBar(f)
+    f:SetScript("OnHide", function()
+        Home.last = tab == "tool" and "home" or tab
+        Leave()
+    end)
 
     local ev = CreateFrame("Frame")
     for _, e in ipairs({ "UNIT_MODEL_CHANGED", "PLAYER_EQUIPMENT_CHANGED", "UPDATE_INVENTORY_DURABILITY", "GUILD_ROSTER_UPDATE" }) do pcall(ev.RegisterEvent, ev, e) end
@@ -1287,7 +1605,7 @@ end
 
 function Home.Open(key)
     if not frame then Build() end
-    key = TAB[key or ""] and key or "home"
+    key = TAB[key or ""] and key ~= "tool" and key or "home"
     if not frame:IsShown() then
         -- a small or strongly scaled screen: shrink it to fit
         frame:SetScale(min(1, (UIParent:GetWidth() - 20) / WIDTH, (UIParent:GetHeight() - 20) / HEIGHT))
@@ -1299,6 +1617,17 @@ function Home.Open(key)
         Home.Live()
     end
     SetTab(key)
+end
+
+function Home.Close() if frame then frame:Hide() end end
+-- is the CysUI Home module on? (off: the settings and every tool open as their own windows)
+function Home.Active()
+    local def = CUI.modules.characters
+    return def ~= nil and def.loadedEnabled == true and not def.resting
+end
+function Home.Settings(page)
+    Home.Open("settings")
+    if page then CUI:ShowSettingsPage(page) end
 end
 
 function Home.Toggle(key)

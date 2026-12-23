@@ -481,7 +481,7 @@ do
             if def and def.loadedEnabled and CUI:HidesAtMax(key) then going = true end
         end
         if going then
-            CUI:Print("Level 60, congratulations! The leveling tools (Kill Tracker, Spell Ranks, Talent Planner and so on) are put away from your next login or /reload. To keep one: /cui > Modules > Leveling tools. Your XP bar shows a reputation from now on.")
+            CUI:Print("Level 60, congratulations! The leveling tools (Kill Tracker, Spell Ranks, Talent Planner and so on) are put away from your next login or /reload. To keep one: /cui > Settings > Modules > Leveling tools. Your XP bar shows a reputation from now on.")
         end
     end)
 end
@@ -582,10 +582,12 @@ SlashCmdList["CYSUI"] = function(msg)
         if CUI.ShowWelcome then CUI:ShowWelcome() end
     elseif msg == "layout" or msg == "move" or msg == "unlock" then
         if CUI.ToggleLayout then CUI:ToggleLayout() end
-    elseif msg == "" or msg == "config" or msg == "options" then
-        if CUI.ToggleConfig then CUI:ToggleConfig() end
+    elseif msg == "" or msg == "home" then
+        if CUI.ToggleConfig then CUI:ToggleConfig() end -- CysUI Home
+    elseif msg == "settings" or msg == "config" or msg == "options" then
+        if CUI.OpenConfig then CUI:OpenConfig("General") end
     else
-        CUI:Print("Commands: /cui (settings)  /cui layout (move and resize)  /cui debug  /cui reload")
+        CUI:Print("Commands: /cui (CysUI Home)  /cui settings  /cui layout (move and resize)  /cui debug  /cui reload")
         CUI:Print("More: /cfriends (friends)  /cysbags  /crt (rolls)  /cystotems  /cysraid  /way (waypoint)  /cuilevel (Spell Scout)  /cuiscan (trainer scan)  /cuirank (Heal Advisor)  /cuibugs (caught errors)")
     end
 end
@@ -605,6 +607,8 @@ if CysChangelog then
                   "CysUI Home, Favorites: right-click a command to put it in your Favorites or take it out. Type in the search box and press Enter to open a command.",
                   "CysUI Home, Characters: Rested XP and Gold are one page now, with when you last played each character. Click one to see its gear, currencies and professions. Professions, spec and free bag slots are saved the next time you log in on a character.",
                   "CysUI Home, Items and Currencies: search the gear, bags and bank of all your characters, and see who holds how much of each currency.",
+                  "CysUI Home, everything in one window: Best Dungeons, the recruiter, recipes, crates, friends, the fight report, Guild Hall and the other commands now open inside CysUI Home. The Home arrow on top takes you back. Typed on their own (/cysbest, /crt and so on) they still open as their own window. Talent Planner and Spell ranks stay on the game's talents window and spellbook.",
+                  "/cui opens CysUI Home, with the settings as its last tab. /cui settings goes straight to them. With the CysUI Home module switched off, /cui opens the settings like before.",
                   "Automation: thank players who buff you. When someone outside your group gives you a buff of 5 minutes or longer, your character thanks them with an emote. Pick Thank, Bow, Salute, Cheer or a different one each time. Off until you tick it on the Automation page.",
               },
               fixed = {

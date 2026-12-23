@@ -671,7 +671,7 @@ CUI:RegisterModule({
     key = "characters",
     name = "CysUI Home",
     addon = "CysUI",
-    desc = "One window with every command, your favorites, a 3D view of your character and all your characters: rested XP, gold, items, currencies, professions. Also who-has-it lines on item tooltips. Minimap button, /cyshome or your own key.",
+    desc = "One window with every command, your favorites, a 3D view of your character and all your characters: rested XP, gold, items, currencies, professions. Also who-has-it lines on item tooltips. /cui, the minimap button or your own key.",
     onEnable = Chars.Enable,
     open = function() CUI:OpenConfig("Characters") end,
 })
@@ -682,7 +682,7 @@ CUI:RegisterPage("Characters", function(page)
     W.Header(page, "CysUI Home", width):SetPoint("TOPLEFT", 0, -4)
     W.Checkbox(page, "Show the minimap button", function() return db.minimap end,
         function(on) db.minimap = on; if mmb then mmb:SetShown(on) end end):SetPoint("TOPLEFT", 4, -34)
-    W.Checkbox(page, "Close CysUI Home when it opens another window", function() return not CUI.Home.DB().stay end,
+    W.Checkbox(page, "Close CysUI Home for Talent Planner and Spell ranks", function() return not CUI.Home.DB().stay end,
         function(on) CUI.Home.DB().stay = not on end):SetPoint("TOPLEFT", 4, -60)
     W.Checkbox(page, "Item tooltips: show which of your characters already have the item",
         function() return db.tooltip end, function(on) db.tooltip = on end):SetPoint("TOPLEFT", 4, -86)
@@ -699,8 +699,10 @@ CUI:RegisterPage("Characters", function(page)
         wipe(RestDB().chars); wipe(db.data); wipe(db.items); Chars.Save(); Chars.SaveItems(bankOpen); CUI.Home.Refresh()
     end)
     W.Notes(page, 4, -160, width, "", {
-        "Open it with the minimap button, /cyshome, or a key of your own: Options > Keybindings > AddOns.",
+        "Open it with /cui, the minimap button, or a key of your own: Options > Keybindings > AddOns.",
         "Home: your four Favorites on top and every other command under them. Right-click a command to put it in Favorites or take it out. Only modules that are switched on, and addons you have, are listed.",
+        "What a command opens shows inside CysUI Home; the Home arrow on top takes you back. Typed on their own (/cysbest and so on) they open as their own window. Talent Planner and Spell ranks sit on the game's own windows.",
+        "Settings: the last tab, or /cui settings.",
         "Your character on the left: drag to turn it, scroll to zoom, right-click to put it back.",
         "Characters: level, rested XP, gold and when you last played each one. Click one to see its gear, currencies and professions. Shift + right-click forgets it.",
         "Items: search the gear, bags and bank of every character. The bank is saved each time you open it, so visit the bank once on each character.",

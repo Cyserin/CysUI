@@ -546,6 +546,7 @@ local function Build()
     close:SetScript("OnEnter", function(s) s.text:SetTextColor(1, 0.3, 0.3) end)
     close:SetScript("OnLeave", function(s) s.text:SetTextColor(1, 1, 1) end)
     close:SetScript("OnClick", function() f:Hide() end)
+    f.cysHide, f.cysTrim = { header }, HEADER_H -- inside CysUI Home, which has its own title and close button
 
     -- which spec, which places, in which order
     local function Specs()

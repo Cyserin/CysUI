@@ -4,7 +4,7 @@
 -- Some addons do the same job as one of Cys's UI's modules (ElvUI, Plater, Postal, Bagnon...).
 -- Running both doubles things up, so when one is loaded this asks, once: use Cys's version
 -- (the other addon is switched off, not deleted) or keep theirs (the matching Cys's module is
--- switched off). Either way it takes one reload. Change the answer later in /cui > Conflicts.
+-- switched off). Either way it takes one reload. Change the answer later in /cui > Settings > Conflicts.
 --------------------------------------------------------------------------------
 local CUI = CysUI
 local W = CUI.W
@@ -170,7 +170,7 @@ local function Build()
     frame.intro:SetJustifyV("TOP")
     frame.intro:SetSpacing(3)
     frame.intro:SetText("These addons do the same job as parts of Cys's UI. Pick one for each so they don't fight. "
-        .. "Nothing is deleted - switched-off addons stay installed, and you can change your mind in /cui > Conflicts.")
+        .. "Nothing is deleted - switched-off addons stay installed, and you can change your mind in /cui > Settings > Conflicts.")
 
     frame.rows = {}
     frame.apply = W.Button(frame, 170, 26, "Apply and reload", true)
@@ -180,7 +180,7 @@ local function Build()
     frame.never:SetScript("OnClick", function()
         CysUIDB.conflictsSnoozed = true
         frame:Hide()
-        CUI:Print("Conflict window turned off. Reopen it any time in /cui > Conflicts.")
+        CUI:Print("Conflict window turned off. Reopen it any time in /cui > Settings > Conflicts.")
     end)
     tinsert(UISpecialFrames, "CysUIConflicts")
     return frame
@@ -305,6 +305,7 @@ CUI:RegisterPage("Conflicts", function(page)
     btn:SetScript("OnClick", function()
         CysUIDB.conflictsSnoozed = nil
         -- close the settings window first: the conflicts window would open underneath it
+        if CUI.Home then CUI.Home.Close() end
         local cfg = _G.CysUIConfigFrame
         if cfg and cfg:IsShown() then cfg:Hide() end
         Show(Found())

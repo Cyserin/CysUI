@@ -523,7 +523,7 @@ end
 --------------------------------------------------------------------------------
 function CUI:StartWindowDrag(key)
     local m = self.movers[key]
-    if not m or self.layoutMode then return end
+    if not m or self.layoutMode or m.frame.cysInHome then return end
     local f = m.frame
     if InCombatLockdown() and f.IsProtected and f:IsProtected() then return end
     if not f:IsMovable() then f:SetMovable(true) end
@@ -1168,11 +1168,13 @@ function CUI:SetLayoutMode(on)
     panel:SetShown(on)
     self:ApplyLayoutFilter()
     if on then
+        if CUI.Home then CUI.Home.Close() end
         if CysUIConfigFrame then CysUIConfigFrame:Hide() end
         SelectMover(selected or self.moverOrder[1])
     elseif not InCombatLockdown() and not self.layoutClosedByCombat then
         -- back to the settings window every time layout mode is closed with Done
-        if CysUIConfigFrame then CysUIConfigFrame:Show()
+        if CUI.Home and CUI.Home.Active() then CUI.Home.Open(CUI.Home.last or "settings") -- the tab you came from
+        elseif CysUIConfigFrame then CysUIConfigFrame:Show()
         elseif self.OpenConfig then self:OpenConfig() end
     end
     self.layoutClosedByCombat = nil

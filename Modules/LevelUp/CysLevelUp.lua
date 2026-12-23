@@ -263,7 +263,7 @@ local function Build()
     box.sub:SetWordWrap(false)
     Draggable(strip)
     strip:SetScript("OnEnter", function(s)
-        if box.guideName then ShowTip(s, box.guideName, { "Left-drag to move. /cui -> Level-Up Spells for options." }) end
+        if box.guideName then ShowTip(s, box.guideName, { "Left-drag to move. /cui -> Settings -> Level-Up Spells for options." }) end
     end)
     strip:SetScript("OnLeave", HideTip)
 
@@ -271,6 +271,7 @@ local function Build()
     close:SetPoint("TOPRIGHT", -5, -4)
     close:SetFrameLevel(strip:GetFrameLevel() + 2)
     close:SetScript("OnClick", function() box:Hide() end)
+    box.cysHide = { close } -- inside CysUI Home
 
     box.rows = {}
     for i = 1, MAXROWS do
@@ -431,7 +432,7 @@ local function Show(level, who, override)
     if not guide then
         if who == "manual" then
             local name = UnitClass("player")
-            CUI:Print("Cys's Spell Scout doesn't support " .. tostring(name) .. " yet. The guides it has so far are listed under /cui -> Class -> General.")
+            CUI:Print("Cys's Spell Scout doesn't support " .. tostring(name) .. " yet. The guides it has so far are listed under /cui -> Settings -> Class -> General.")
         end
         return
     end
@@ -564,7 +565,7 @@ local function Choose(key)
     DB().char[CharKey()] = key
     if chooser then chooser:Hide() end
     local g = CurrentGuide()
-    if g then CUI:Print("Spell Scout will follow: " .. GuideLabel(g) .. ". Change it any time under /cui -> Level-Up Spells.") end
+    if g then CUI:Print("Spell Scout will follow: " .. GuideLabel(g) .. ". Change it any time under /cui -> Settings -> Level-Up Spells.") end
     Show(UnitLevel("player"), "level")
 end
 
@@ -590,13 +591,13 @@ local function AskNow(kind)
     BuildChooser()
     if kind == "level" then
         chooser.title:SetText("Which are you leveling as?")
-        chooser.text:SetText("Pick the guide Spell Scout follows for your spell recommendations. You can change it any time under /cui -> Level-Up Spells.")
+        chooser.text:SetText("Pick the guide Spell Scout follows for your spell recommendations. You can change it any time under /cui -> Settings -> Level-Up Spells.")
     elseif kind == "forty" then
         chooser.title:SetText("Level 40: still on the same guide?")
-        chooser.text:SetText("At 40 you can buy a second talent spec. If your plan changed, pick the guide to follow from here; you can change it any time under /cui -> Level-Up Spells.")
+        chooser.text:SetText("At 40 you can buy a second talent spec. If your plan changed, pick the guide to follow from here; you can change it any time under /cui -> Settings -> Level-Up Spells.")
     else
         chooser.title:SetText("Dual spec: which guide now?")
-        chooser.text:SetText("You have a second talent spec. Pick the guide to follow from here; you can change it any time under /cui -> Level-Up Spells.")
+        chooser.text:SetText("You have a second talent spec. Pick the guide to follow from here; you can change it any time under /cui -> Settings -> Level-Up Spells.")
     end
     chooser.src:ClearAllPoints()
     chooser.src:SetPoint("TOPLEFT", chooser, "TOPLEFT", 10, -90)

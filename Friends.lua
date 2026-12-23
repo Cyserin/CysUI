@@ -1857,6 +1857,8 @@ local function BuildHeader()
     close:SetScript("OnEnter", function() x:SetTextColor(1, 0.3, 0.3) end)
     close:SetScript("OnLeave", function() x:SetTextColor(T.text[1], T.text[2], T.text[3]) end)
     close:SetScript("OnClick", function() CUI:HideWindow(f) end)
+    f.cysHide = { close } -- inside CysUI Home
+    f.cysOnHome = function() Layout() end -- wider in there
 end
 
 local function BuildControls()
@@ -2275,7 +2277,7 @@ end
 SLASH_CYSFRIENDS1 = "/cfriends"
 SLASH_CYSFRIENDS2 = "/cysfriends"
 SlashCmdList["CYSFRIENDS"] = function()
-    if f then F:Toggle() else Print("The Friends module is switched off in /cui.") end
+    if f then F:Toggle() else Print("The Friends module is switched off in /cui > Settings.") end
 end
 
 CUI:RegisterModule({

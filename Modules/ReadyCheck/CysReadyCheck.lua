@@ -188,6 +188,7 @@ local function Build()
     x:SetPoint("RIGHT", -6, 0)
     W.CloseGlyph(x, T.desc, true)
     x:SetScript("OnClick", function() frame:Hide() end)
+    frame.cysHide = { x } -- inside CysUI Home
     frame.dd = W.Dropdown(frame, 124, { { "all", "Everyone" }, { "problems", "Only problems" } },
         function() return DB().show end, function(v) DB().show = v; RC.Paint() end)
     frame.dd:SetPoint("TOPLEFT", 8, -33)
@@ -438,7 +439,7 @@ end
 
 SLASH_CYSREADY1 = "/cysready"
 SlashCmdList.CYSREADY = function()
-    if not ev then CUI:Print("The Ready Check Window is switched off (/cui, Modules).") return end
+    if not ev then CUI:Print("The Ready Check Window is switched off (/cui > Settings > Modules).") return end
     if InCombatLockdown() then CUI:Print("Not during a fight.") return end
     if frame and frame:IsShown() then frame:Hide() else RC.Open() end
 end

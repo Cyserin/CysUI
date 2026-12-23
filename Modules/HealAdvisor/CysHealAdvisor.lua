@@ -1,7 +1,7 @@
 --------------------------------------------------------------------------------
 -- Cys's UI - Heal Advisor (Druid, Paladin, Priest, Shaman)
 --
--- An on-demand advisor, not a combat popup. Type /cuirank (or /cui -> Class -> General -> Heal Advisor) and a
+-- An on-demand advisor, not a combat popup. Type /cuirank (or /cui -> Settings -> Class -> General -> Heal Advisor) and a
 -- window shows which rank of your heals to use for what. It never plans for a health total (you heal strangers):
 -- it compares the ranks you know by heal per mana, with the level penalty on bonus healing counted.
 -- The rank numbers and the downrank cut are WoW Forever's, the same ones the ForeverChanges downrank calculator uses.
@@ -1340,6 +1340,7 @@ local function Build()
     CUI:ManageWindow(win, "left", 1) -- opens beside Blizzard's windows instead of on top of them
 
     local strip = TitleStrip(win, "HEAL ADVISOR")
+    win.cysHide = { strip.close } -- inside CysUI Home
     strip.close:SetScript("OnClick", function() CUI:HideWindow(win) end)
     local scan = W.Button(strip, 40, 16, "Scan")
     scan:SetPoint("RIGHT", strip.close, "LEFT", -4, 0)
@@ -1640,7 +1641,7 @@ CUI:RegisterPage("Heal Advisor", function(page)
 
     local open = W.Button(page, 190, 22, "Open the advisor", true)
     open:SetPoint("TOPLEFT", 4, -92)
-    open:SetScript("OnClick", function() Toggle(true) end)
+    open:SetScript("OnClick", function() if not CUI.Home.Tool("heal") then Toggle(true) end end)
     local scan = W.Button(page, 150, 22, "Scan now")
     scan:SetPoint("LEFT", open, "RIGHT", 10, 0)
     scan:SetScript("OnClick", function() Toggle(true); Refresh(true) end)

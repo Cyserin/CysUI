@@ -1488,7 +1488,7 @@ CUI:RegisterPage("Warnings", function(page)
             function(v) rc.show = v; CUI.ReadyCheck.Paint() end)
         local open = W.Button(page, 150, 24, "Open it now")
         open:SetPoint("TOPLEFT", 4, y)
-        open:SetScript("OnClick", function() SlashCmdList.CYSREADY() end)
+        open:SetScript("OnClick", function() if not CysUI.Home.Tool("ready") then SlashCmdList.CYSREADY() end end)
         y = y - 34
     end
 

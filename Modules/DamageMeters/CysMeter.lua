@@ -2940,7 +2940,7 @@ CUI:RegisterPage("Damage Meter", function(page)
     if CUI.MeterReport then
         local rep = W.Button(page, 130, 24, "Open fight report")
         rep:SetPoint("LEFT", add, "RIGHT", 8, 0)
-        rep:SetScript("OnClick", function() CUI.MeterReport.Toggle() end)
+        rep:SetScript("OnClick", function() if not CUI.Home.Tool("meter") then CUI.MeterReport.Toggle() end end)
     end
     y = y - 38
 

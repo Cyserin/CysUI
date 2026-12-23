@@ -1670,6 +1670,7 @@ end
 -- beside the roll window, on whichever side has room
 local function PlaceLootPanel()
     lootPanel:ClearAllPoints()
+    lootPanel:SetFrameStrata(frame.cysInHome and "DIALOG" or "HIGH") -- over CysUI Home, not behind it
     local right, edge = frame:GetRight(), UIParent:GetRight()
     local scale = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
     if right and edge and right * scale + LOOT_W + 8 > edge then
@@ -2283,6 +2284,8 @@ local function CreateFrames()
     close:SetScript("OnEnter", function(s) s.text:SetTextColor(1, 0.3, 0.3) end)
     close:SetScript("OnLeave", function(s) s.text:SetTextColor(1, 1, 1) end)
     close:SetScript("OnClick", function() manualOpen = false; f:Hide() end)
+    f.cysHide = { close } -- inside CysUI Home
+    f.cysOnHome = function() C_Timer.After(0, RepixelEdges) end
 
     local guideBtn = CreateFrame("Button", nil, header)
     guideBtn:SetSize(20, 20)

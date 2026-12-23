@@ -9,7 +9,7 @@ local T = W.T
 -- Postal adds its own checkboxes and buttons in the same place; two of them at once would clash.
 local IsLoaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
 if IsLoaded and IsLoaded("Postal") then
-    CUI:Print("Cys's Mail is waiting: Postal is loaded. Disable Postal (or switch Cys's Mail off in /cui > Modules) to avoid doubled buttons.")
+    CUI:Print("Cys's Mail is waiting: Postal is loaded. Disable Postal (or switch Cys's Mail off in /cui > Settings > Modules) to avoid doubled buttons.")
     return
 end
 

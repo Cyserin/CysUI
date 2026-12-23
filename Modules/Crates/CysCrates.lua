@@ -449,9 +449,10 @@ function Crates.Refresh()
     HideFill()
     if not frame or not frame:IsShown() then return end
     local list = Crates.List()
-    frame.header:SetShown(not db.slim)
-    frame.slim:SetShown(db.slim and true or false)
-    if db.slim then
+    local slim = db.slim and not frame.cysInHome -- no small strip inside CysUI Home
+    frame.header:SetShown(not slim)
+    frame.slim:SetShown(slim and true or false)
+    if slim then
         for i = 1, #rows do rows[i]:Hide() end
         frame.empty:Hide()
         frame.scroll:Hide(); frame.bar:Hide()
@@ -577,6 +578,7 @@ local function SafeHeight(f)
     return ok and h or nil
 end
 function Crates.MaxHeight()
+    if frame and frame.cysInHome then return 540 end
     local bags = _G.CysBagsFrame
     if frame and frame.docked and bags and bags:IsShown() then
         local h = SafeHeight(bags)
@@ -682,6 +684,8 @@ local function BuildWindow()
     slimBtn:SetScript("OnLeave", function(s) s.text:SetTextColor(T.dim[1], T.dim[2], T.dim[3]); GameTooltip:Hide() end)
     slimBtn:SetScript("OnClick", function() db.slim = true; GameTooltip:Hide(); Crates.Refresh() end)
     f.slimBtn, f.closeBtn = slimBtn, close
+    f.cysHide = { close, slimBtn } -- inside CysUI Home
+    f.cysOnHome = function() Crates.Refresh() end
 
     local slim = CreateFrame("Button", nil, f)
     slim:SetAllPoints()
@@ -765,7 +769,7 @@ end
 local function Bags() return _G.CysBagsFrame end
 
 local function Place()
-    if not frame then return end
+    if not frame or frame.cysInHome then return end
     local bags = Bags()
     frame:ClearAllPoints()
     if db.show == "bags" and bags and bags:IsShown() then
@@ -785,6 +789,7 @@ local function Place()
 end
 
 local function AutoShow()
+    if frame and frame.cysInHome then return end -- open inside CysUI Home: the bags don't touch it
     if db.show == "manual" then return end
     local count = #Crates.List()
     if db.show == "bags" then
@@ -821,7 +826,7 @@ local function HookBags()
         C_Timer.After(0, AutoShow)
     end)
     bags:HookScript("OnHide", function()
-        if frame and frame:IsShown() and frame.docked then frame:Hide() end
+        if frame and frame:IsShown() and frame.docked and not frame.cysInHome then frame:Hide() end
     end)
     bags:HookScript("OnSizeChanged", function()
         if frame and frame:IsShown() and frame.docked then Crates.Refresh() end
@@ -893,7 +898,9 @@ CUI:RegisterPage("Crate Tracker", function(page)
     end):SetPoint("TOPLEFT", 60, -34)
     local open = W.Button(page, 130, 22, "Open the window", true)
     open:SetPoint("TOPLEFT", 4, -72)
-    open:SetScript("OnClick", function() if not (frame and frame:IsShown()) then Crates.Toggle() end end)
+    open:SetScript("OnClick", function()
+        if not CUI.Home.Tool("crates") and not (frame and frame:IsShown()) then Crates.Toggle() end
+    end)
     W.Notes(page, 4, -108, width, "", {
         "Lists every crate in your bags that asks to be filled (Waylaid crates and the like), what it needs, and how many you carry: green when you have enough, yellow when you have some, red when you have none.",
         "With my bags: it opens and closes with Cys's Bags, docked to their side, and only when you have a crate. The X keeps it closed until you open your bags again.",

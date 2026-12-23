@@ -7,7 +7,7 @@
 -- manager: doing that leaves addon "taint" inside it, and then Blizzard's protected actions that run when its own
 -- windows open (like the bank buying its free first tab) get blocked.
 -- Our windows are plain frames, so they can be placed in combat too.
--- Switch: /cui > General > "Open windows side by side like Blizzard's" (reload to apply).
+-- Switch: /cui > Settings > General > "Open windows side by side like Blizzard's" (reload to apply).
 --------------------------------------------------------------------------------
 local CUI = CysUI
 
@@ -43,6 +43,7 @@ end
 
 -- put a window we moved aside back on its own spot (its layout position); dragged windows stay where they were put
 local function GoHome(f)
+    if f.cysInHome then return end -- shown inside CysUI Home
     if not f.cysStacked or f.cysDragged then f.cysStacked = nil return end
     if f.IsProtected and f:IsProtected() and InCombatLockdown() then return end
     for _, m in pairs(CUI.movers or {}) do
@@ -67,7 +68,7 @@ local function Arrange()
     arranging = true
     local x = edge + GAP
     for _, f in ipairs(order) do
-        if f:IsShown() and not f.cysDragged and not (f.IsProtected and f:IsProtected() and InCombatLockdown()) then
+        if f:IsShown() and not f.cysDragged and not f.cysInHome and not (f.IsProtected and f:IsProtected() and InCombatLockdown()) then
             local scale = (f:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
             f:ClearAllPoints()
             f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x / scale, TOP_OFFSET / scale)

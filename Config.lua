@@ -56,7 +56,7 @@ local TAB_NAMES = { ["XP Bar"] = "XP & Reputation", PlayerAuras = "Player Auras"
 -- Class pages live under CLASS: a General page (works for every class), then a heading for your own class
 -- (in its class color) with that class's pages under it. Only your own class is listed.
 local CLASS_GENERAL = { "Level-Up Spells", "Spell Ranks", "Talent Planner", "Heal Advisor", "Class Macros" }
-local LABELS = { General = "Home", New = "What's new" } -- sidebar text when it differs from the page title
+local LABELS = { General = "Overview", New = "What's new" } -- sidebar text when it differs from the page title
 local tabGroup = {} -- page index -> { name, pages = { indices } } for pages shown as tabs
 -- Pages shown as one: their settings stack on one page (one card per section), in this order. The parts'
 -- titles still open it (CysUI:OpenConfig("Micro Menu") lands on Data Panels).
@@ -1909,6 +1909,10 @@ local function CreateWindow()
         f.mark = m
     end
 
+    -- CysUI Home shows this window as its Settings tab: it hides the header, and its own search box types in ours
+    f.cysHide = { header }
+    function f.Search(text) box:SetText(text); Run() end
+
     f:SetScript("OnShow", function()
         UpdateFooter()
         local page = current and pageFrames[current]
@@ -1922,20 +1926,36 @@ local function CreateWindow()
     SelectPage(1)
 end
 
+-- /cui: CysUI Home, or this window on its own while the CysUI Home module is off
 function CUI:ToggleConfig()
+    if CUI.Home and CUI.Home.Active() then CUI.Home.Toggle() return end
     if not window then CreateWindow() end
     CUI:ToggleWindow(window)
 end
 
--- Open straight to a page by title, e.g. CysUI:OpenConfig("Vendor")
-function CUI:OpenConfig(pageTitle)
+function CUI:SettingsWindow()
     if not window then CreateWindow() end
-    CUI:ShowWindow(window)
+    return window
+end
+function CUI:SearchSettings(text) if window then window.Search(text) end end
+
+-- Open straight to a page by title, e.g. CysUI:OpenConfig("Vendor"). No title: CysUI Home itself.
+function CUI:OpenConfig(pageTitle)
+    if CUI.Home and CUI.Home.Active() then
+        if pageTitle then CUI.Home.Settings(pageTitle) else CUI.Home.Open() end
+        return
+    end
+    CUI:ShowWindow(CUI:SettingsWindow())
+    CUI:ShowSettingsPage(pageTitle)
+end
+
+function CUI:ShowSettingsPage(pageTitle)
+    if not window then CreateWindow() end
     for i, page in ipairs(CUI.pages) do
         if page.title == pageTitle or (page.aliases and page.aliases[pageTitle]) then SelectPage(i) return end
     end
     for key, title in pairs(CUI.LEVELING) do -- put away on this level 60 character: the Modules page says so
-        if title == pageTitle and CUI.modules[key] and CUI.modules[key].resting then CUI:OpenConfig("Modules") return end
+        if title == pageTitle and CUI.modules[key] and CUI.modules[key].resting then CUI:ShowSettingsPage("Modules") return end
     end
 end
 
@@ -1958,12 +1978,12 @@ do
         desc:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -10)
         desc:SetWidth(520)
         desc:SetJustifyH("LEFT")
-        desc:SetText("All of Cys's UI's settings live in its own window. Type /cui any time, or press the button below.")
+        desc:SetText("All of Cys's UI's settings live in its own window. Type /cui settings any time, or press the button below.")
         local open = W.Button(panel, 220, 26, "Open Cys's UI settings")
         open:SetPoint("TOPLEFT", desc, "BOTTOMLEFT", 0, -16)
         open:SetScript("OnClick", function()
-            if not (window and window:IsShown()) then CUI:ToggleConfig() end
-            if window then window:Raise() end
+            CUI:OpenConfig("General")
+            if window and not window.cysInHome then window:Raise() end
         end)
         local ok, category = pcall(Settings.RegisterCanvasLayoutCategory, panel, "Cys's UI")
         if ok and category then pcall(Settings.RegisterAddOnCategory, category) end

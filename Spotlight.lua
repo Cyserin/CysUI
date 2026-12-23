@@ -23,9 +23,9 @@ local SPOTLIGHT = {
     items = { -- class = "DRUID": only listed on that class
         { title = "CysUI Home", page = "Characters", module = "characters",
           icon = "Interface\\Icons\\INV_Misc_GroupNeedMore",
-          text = "One window with your character in 3D, your favorite commands with a live line each, every other command, and all your characters. It takes the place of the Your Characters window.",
-          where = "The minimap button that used to open Your Characters, /cyshome, or a key of your own (Options > Keybindings > AddOns).",
-          lines = { "Close CysUI Home when it opens another window" }},
+          text = "One window for everything: your character in 3D, your favorite commands with a live line each, every other command, all your characters, and the settings. What you open from it stays inside it, with an arrow back to Home.",
+          where = "/cui, the minimap button that used to open Your Characters, or a key of your own (Options > Keybindings > AddOns). /cui settings goes straight to the settings.",
+          lines = { "Close CysUI Home for Talent Planner and Spell ranks" }},
         { title = "Thank players who buff you", page = "Automation", module = "automation",
           icon = "Interface\\Icons\\Spell_Holy_WordFortitude",
           text = "Someone outside your group gives you a long buff, and your character thanks them with an emote by itself. Pick which one.",

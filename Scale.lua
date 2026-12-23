@@ -77,7 +77,7 @@ local function Reapply() C_Timer.After(0.2, function() S:Apply() end) end
 --------------------------------------------------------------------------------
 StaticPopupDialogs["CYSUI_SCALE"] = {
     text = "Cys's UI is designed for a pixel-perfect scale. Your screen is %s: set the UI scale to %s? "
-        .. "Everything gets smaller and sharper, like ElvUI's default. You can change this any time in /cui > UI Scale.",
+        .. "Everything gets smaller and sharper, like ElvUI's default. You can change this any time in /cui > Settings > UI Scale.",
     button1 = YES,
     button2 = NO,
     OnAccept = function() DB().mode = "pixel"; DB().prompted = true; S:Apply() end,

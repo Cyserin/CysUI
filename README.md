@@ -23,7 +23,7 @@ A light, flat, gold-and-dark UI for **WoW Forever**: one addon instead of a stac
 | **Chatter / Prat** | Flat chat with a Copy button, class-colored names and timestamps |
 | **BetterFriendlist** | A friends window with Battle.net groups, guild roster and ignore list |
 
-`/cui` has a **Conflicts** page: if an addon that does the same job is running, it asks whether to use Cys's version or keep yours, so nothing doubles up.
+`/cui settings` has a **Conflicts** page: if an addon that does the same job is running, it asks whether to use Cys's version or keep yours, so nothing doubles up.
 
 The full list of what each module does is in **[FEATURES.md](FEATURES.md)**.
 
@@ -54,7 +54,8 @@ By hand:
 
 | Command | What it does |
 | --- | --- |
-| `/cui` | Settings window: a page per module, every feature has a switch |
+| `/cui` | CysUI Home: every command, your favorites, all your characters and the settings in one window. What you open from it stays inside it |
+| `/cui settings` | Straight to the settings: a page per module, every feature has a switch |
 | `/cui layout` | Layout mode: drag and resize every HUD piece, snap to the grid |
 | `/cui debug` | Prints client version and feature checks (include this in bug reports) |
 | `/cfriends` | Friends window |
@@ -63,7 +64,6 @@ By hand:
 | `/way 45 62 Name` | Drop a waypoint arrow (or Alt + left-click the world map) |
 | `/cuilevel` | Spell Scout: the spells worth buying at your level. `/cuilevel 30` previews level 30, `/cuilevel list` names the guides |
 | `/cuirank` | Healers: the Heal Advisor (which heal rank to use for what) |
-| `/cyshome` | CysUI Home: every command, your favorites and all your characters in one window |
 | `/cuichars` | CysUI Home on the Characters page: rested XP, gold, gear and professions across the account |
 | `/cuiruns` | Dungeon runs: time, XP per hour and runs to your next level |
 | `/cysbest` | Best Dungeons: which dungeon has the most upgrades for you (needs the addon Forever Leveling BiS) |
@@ -140,20 +140,20 @@ Modules that depend on your class or spec.
 
 ## Profiles and sharing
 
-Nothing is all-or-nothing: `/cui` has a switch for each module and each skin. **Profiles** save a whole setup by name (for example General and Healer) and can follow your spec. **Export** makes one line you can send to a friend, and **Import** loads theirs.
+Nothing is all-or-nothing: `/cui settings` has a switch for each module and each skin. **Profiles** save a whole setup by name (for example General and Healer) and can follow your spec. **Export** makes one line you can send to a friend, and **Import** loads theirs.
 
 ## Reporting a bug
 
 Open an [issue](../../issues/new/choose) and pick **Bug report**, or post in the `cysui-feedback` channel on Discord. Helpful to include:
 1. What you did and what you expected
 2. The red error text, if any (a BugSack/BugGrabber screenshot is perfect)
-3. The output of **Copy debug info** (`/cui` -> Home)
+3. The output of **Copy debug info** (`/cui settings` -> Overview)
 
 Suggestions go the same way. Screenshots of anything that looks off are the fastest way to get it fixed.
 
 ## Notes
 
-- Saved variables: `CysUIDB`, `CysUICharDB`, `CysBagsDB`, `CysTotemsDB` and `CysRollTrackerDB`. To start fresh, use **Reset everything** in `/cui`, or delete them from `WTF\Account\<name>\SavedVariables` with the game closed.
+- Saved variables: `CysUIDB`, `CysUICharDB`, `CysBagsDB`, `CysTotemsDB` and `CysRollTrackerDB`. To start fresh, use **Reset everything** in `/cui settings`, or delete them from `WTF\Account\<name>\SavedVariables` with the game closed.
 
 ## Support
 

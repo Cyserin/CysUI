@@ -476,6 +476,7 @@ local function BuildWindow()
     close:SetScript("OnEnter", function(s) s.text:SetTextColor(1, 0.3, 0.3) end)
     close:SetScript("OnLeave", function(s) s.text:SetTextColor(1, 1, 1) end)
     close:SetScript("OnClick", function() f:Hide(); HideProxy(); closedFor = true end)
+    f.cysHide, f.cysTrim = { header }, HEADER_H -- inside CysUI Home
     f:SetScript("OnHide", HideProxy)
 end
 

@@ -2148,6 +2148,7 @@ local function Build()
     close:SetPoint("RIGHT", -6, 0)
     W.CloseGlyph(close, WHITE)
     close:SetScript("OnClick", function() f:Hide() end)
+    f.cysHide = { close } -- inside CysUI Home
     local shareTo
     f.share = W.Dropdown(head, 128, function()
         local o = { { "", "Send to chat" } }
