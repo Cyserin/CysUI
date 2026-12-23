@@ -1867,6 +1867,29 @@ local function SkinDropdown(dd, edge)
     end
 end
 
+-- the card beside the member list when you click somebody: name, zone, rank, notes
+function SHEET.GuildMember(d)
+    if not d or d.cysPanel then return end
+    Strip(d)
+    if d.Border then d.Border:SetAlpha(0) end
+    local panel = Panel(d, 10, 0, 6, 1) -- 2 px beside the guild window
+    SkinClose(d.CloseButton, panel)
+    TitleText(d.Name)
+    FlatButton(d.RemoveButton)
+    FlatButton(d.GroupInviteButton)
+    SkinDropdown(d.RankDropdown, T.line)
+    for _, k in ipairs({ "NoteBackground", "OfficerNoteBackground" }) do
+        local n = d[k]
+        if n then
+            StripArtChildren(n)
+            Blank(n)
+            local box = Box(n, T.line, 0, 0)
+            n:HookScript("OnEnter", function() W.SetBorder(box.edges, T.glow) end)
+            n:HookScript("OnLeave", function() W.SetBorder(box.edges, T.line) end)
+        end
+    end
+end
+
 local function SkinCommunities()
     local f = Get("CommunitiesFrame")
     if not f then return end
@@ -1875,6 +1898,7 @@ local function SkinCommunities()
     if f.PortraitOverlay then f.PortraitOverlay:SetAlpha(0) end
     local panel = Panel(f, 0, 0, 0, 0)
     SkinClose(f.CloseButton or Get("CommunitiesFrameCloseButton"), panel)
+    Safe(SHEET.GuildMember, f.GuildMemberDetailFrame)
     local tc = f.TitleContainer
     TitleText(tc and tc.TitleText or Get("CommunitiesFrameTitleText"))
     local mm = f.MaximizeMinimizeFrame
@@ -4672,10 +4696,206 @@ local function SkinCombatLogBar()
 end
 
 -- Looking For Group (Blizzard_GroupFinder_VanillaStyle): the eye window with Create Listing / Group Browser tabs
+-- WoW Forever's Looking For Group window, in the look of the character sheet: near-black with a thin dark edge, the
+-- three side tabs (and Mastercraft's, when that addon is on) as words under the window, flat boxes instead of the stone
+-- and the painted role row. The window is one frame with three pages (listing, browser, who list), and each page
+-- brings its own complete stone frame. Everything is only faded, sized and placed; the clicks stay Blizzard's.
+SHEET.lfg = { card = { 0.060, 0.066, 0.078, 1 } }
+
+-- a quiet flat box whose edge lights up under the mouse; `inset` = how far in from the button's edge
+function SHEET.QuietBox(b, inset, fill)
+    if not b or b.cysQuiet then return b and b.cysQuiet end
+    local box = Box(b, SHEET.line, inset or 0, inset or 0)
+    if fill then W.Texture(box, "BACKGROUND", fill, 1):SetAllPoints() end
+    b.cysQuiet = box
+    b:HookScript("OnEnter", function() W.SetBorder(box.edges, T.glow) end)
+    b:HookScript("OnLeave", function() W.SetBorder(box.edges, SHEET.line) end)
+    return box
+end
+
+-- small square button with a picture on it (refresh, search, invite): the stone goes, the picture stays
+function SHEET.IconButton(b)
+    if not b or b.cysSkinned then return end
+    b.cysSkinned = true
+    for _, g in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetDisabledTexture", "GetHighlightTexture" }) do
+        local t = b[g] and b[g](b)
+        if t then t:SetAlpha(0) end
+    end
+    SHEET.QuietBox(b, 4)
+end
+
+-- a big category button: the painted cover and picture go, the name stays
+function SHEET.LFGCategory(b)
+    if not b or b.cysCard then return end
+    b.cysCard = true
+    for _, k in ipairs({ "Cover", "Icon", "HighlightTexture", "fade" }) do
+        if type(b[k]) == "table" and b[k].SetAlpha then b[k]:SetAlpha(0) end
+    end
+    for _, g in ipairs({ "GetPushedTexture", "GetHighlightTexture" }) do
+        local t = b[g] and b[g](b)
+        if t then t:SetAlpha(0) end
+    end
+    SHEET.QuietBox(b, 1, SHEET.lfg.card).ignoreInLayout = true -- the button sizes itself by what is in it
+end
+
+-- one row of the browser or the who list (rows are recycled, so each is dressed once)
+function SHEET.LFGRow(row)
+    if not row or row.cysRowDone then return end
+    row.cysRowDone = true
+    for _, k in ipairs({ "ResultBG", "Background" }) do if row[k] then row[k]:SetAlpha(0) end end
+    local band = Own(W.Texture(row, "BACKGROUND", SHEET.lfg.card))
+    band:SetPoint("TOPLEFT", 3, -2)
+    band:SetPoint("BOTTOMRIGHT", -3, 0)
+    if row.Selected then row.Selected:SetColorTexture(T.glow[1], T.glow[2], T.glow[3], 0.14) end
+    local hl = type(row.Highlight) == "table" and row.Highlight or (row.GetHighlightTexture and row:GetHighlightTexture())
+    if hl then hl:SetColorTexture(1, 1, 1, 0.05) end
+    SHEET.IconButton(row.InviteButton)
+end
+
+function SHEET.LFGRows(box, fn)
+    if box and ScrollUtil and ScrollUtil.AddAcquiredFrameCallback then
+        pcall(ScrollUtil.AddAcquiredFrameCallback, box, function(_, row) Safe(fn, row) end, nil, true)
+    end
+end
+
+-- the words under the window. Mastercraft makes its tab a moment after the window
+function SHEET.LFGTabs(f)
+    local tabs = { f.ListingTab, f.BrowsingTab, f.WhoListingTab }
+    local mc = Get("MastercraftLFGSideTab")
+    if mc then tabs[#tabs + 1] = mc end
+    for _, t in ipairs(tabs) do SHEET.TabLook(t, t == mc and "Crafters" or nil) end
+    local room = f:GetWidth()
+    if CysUICompat.Secret(room) or not room or room < 100 then room = 458 end
+    SHEET.PlaceTabs(f, room, tabs)
+end
+
+-- one page's own stone frame; `y` = where its head ends (a thin line goes there)
+function SHEET.LFGPage(page, y)
+    if not page or page.cysPage then return end
+    page.cysPage = true
+    Strip(page)
+    if page.Inset then page.Inset:SetAlpha(0) end
+    local tc = page.TitleContainer
+    if tc then
+        Blank(tc)
+        TitleText(tc.TitleText)
+        tc:SetPoint("TOPLEFT", page, "TOPLEFT", 24, -1) -- no portrait: the title sits in the true middle
+    end
+    local line = Own(W.Texture(page, "BORDER", SHEET.line))
+    line:SetHeight(1)
+    line:SetPoint("TOPLEFT", 12, y)
+    line:SetPoint("TOPRIGHT", -12, y)
+    for _, key in ipairs({ "BackButton", "PostButton", "SendMessageButton", "GroupInviteButton" }) do
+        if page[key] then Safe(FlatButton, page[key], SHEET.line) end
+    end
+    Safe(SHEET.ScrollBar, page.ScrollBar)
+end
+
+function SHEET.LFGListing(page)
+    SHEET.LFGPage(page, -120)
+    if page.RolesSection then Blank(page.RolesSection) end
+    if page.DividerFrame then page.DividerFrame:SetAlpha(0) end
+    -- role icons: the colored smoke behind them goes, the tick boxes go flat
+    for _, set in ipairs({ page.SoloRoleButtons or false, page.GroupRoleButtons or false }) do
+        for _, k in ipairs(set and { "Tank", "Healer", "DPS", "RoleIcon" } or {}) do
+            local b = set[k]
+            if b then
+                if b.Background then b.Background:SetAlpha(0) end
+                if b.CheckButton then SkinCheck(b.CheckButton) end
+            end
+        end
+    end
+    local np = page.NewPlayerFriendlyButton
+    if np and np.CheckButton then SkinCheck(np.CheckButton) end
+    local gr = page.GroupRoleButtons
+    if gr then
+        Safe(FlatButton, gr.RolePollButton, SHEET.line)
+        Safe(SkinDropdown, gr.RoleDropdown, SHEET.line)
+    end
+
+    local av = page.ActivityView
+    if av then
+        Blank(av) -- the painted lines across the list
+        Safe(SHEET.ScrollBar, av.ScrollBar)
+        Safe(SkinDropdown, av.PlayStyleDropdown, SHEET.line)
+        Safe(SkinDropdown, av.VoiceChatDropdown, SHEET.line)
+        if av.LevelRangesCheckbox then Safe(SkinCheck, av.LevelRangesCheckbox.Checkbox) end
+        SHEET.LFGRows(av.ScrollBox, function(row) if row.CheckButton then SkinCheck(row.CheckButton) end end)
+        local comment = av.Comment
+        if comment and not comment.cysBoxed then
+            comment.cysBoxed = true
+            Blank(comment)
+            for k, v in pairs(comment) do
+                if type(k) == "string" and type(v) == "table" and v.SetAlpha and (k:find("Border") or k:find("Tex$")) then v:SetAlpha(0) end
+            end
+            Box(comment, SHEET.line, -4, -4)
+        end
+    end
+
+    local cv = page.CategoryView
+    local function Categories()
+        for _, b in ipairs(cv and cv.CategoryButtons or {}) do SHEET.LFGCategory(b) end
+        SHEET.LFGCategory(Get("MastercraftLFGBanner"))
+    end
+    page.cysCategories = Categories
+    Categories()
+    if LFGListingCategorySelection_UpdateCategoryButtons then -- it makes more buttons when it needs them
+        hooksecurefunc("LFGListingCategorySelection_UpdateCategoryButtons", function() Safe(Categories) end)
+    end
+end
+
+function SHEET.LFGBrowser(page)
+    SHEET.LFGPage(page, -80)
+    Safe(SkinDropdown, page.CategoryDropdown, SHEET.line)
+    Safe(SkinDropdown, page.ActivityDropdown, SHEET.line)
+    Safe(SHEET.IconButton, page.RefreshButton)
+    SHEET.LFGRows(page.ScrollBox, SHEET.LFGRow)
+end
+
+function SHEET.LFGWho(page)
+    SHEET.LFGPage(page, -80)
+    local eb = page.EditBox
+    if eb and not eb.cysQuiet then
+        for _, k in ipairs({ "Left", "Middle", "Right" }) do if eb[k] then eb[k]:SetAlpha(0) end end
+        local box = SHEET.QuietBox(eb, 0)
+        box:SetPoint("TOPLEFT", -5, -4) -- the game makes this field taller than it looks
+        box:SetPoint("BOTTOMRIGHT", -8, 4)
+    end
+    Safe(SHEET.IconButton, page.WhoSearch)
+    Safe(SkinDropdown, page.FilterDropdown, SHEET.line)
+    SHEET.LFGRows(page.ScrollBox, SHEET.LFGRow)
+end
+
+function SHEET.LFG(f)
+    if f.cysForeverSkin then return end
+    f.cysForeverSkin = true
+    local panel = SHEET.Panel(f)
+    Blank(f)
+    SkinClose(Get("LFGParentFrameCloseButton"), panel)
+    -- the eye says that you are listed, so it stays: small, in the corner of the title
+    local eye = Get("LFGParentFramePortrait")
+    if eye then
+        eye:SetScale(0.40)
+        eye:ClearAllPoints()
+        eye:SetPoint("CENTER", f, "TOPLEFT", 16 / 0.40, -14 / 0.40)
+    end
+    for name, fn in pairs({ LFGListingFrame = SHEET.LFGListing, LFGBrowseFrame = SHEET.LFGBrowser, LFGWhoListFrame = SHEET.LFGWho }) do
+        if Get(name) then Safe(fn, Get(name)) end
+    end
+    local function Late()
+        Safe(SHEET.LFGTabs, f)
+        local lf = Get("LFGListingFrame")
+        if lf and lf.cysCategories then Safe(lf.cysCategories) end
+    end
+    Late()
+    f:HookScript("OnShow", function() C_Timer.After(0, Late) end) -- after Mastercraft has shown or hidden its tab
+end
+
 local LFG_EXTRA_WIDTH = 60 -- extra width on the Group Browser tab
 local function SkinLFG()
     local f = Get("LFGParentFrame")
     if not f then return end
+    if f.ListingTab then SHEET.LFG(f) return end -- WoW Forever; the rest is the older window
     local panel = Panel(f, 0, 0, -30, 74)
     -- the back of the window: a soft gold glow from the top and a faint line under the role row,
     -- so the empty space reads as a designed surface

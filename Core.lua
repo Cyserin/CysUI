@@ -614,6 +614,8 @@ if CysChangelog then
                   "Sealed crates: at the trade representative, one button beside the window hands in all of them.",
               },
               improved = {
+                  "Looking For Group window: the whole window has the look of the character and professions windows now, with the tabs as words under it, on all three pages. Mastercraft's Crafters tab joins them.",
+                  "Guild window: the card with a member's rank and notes has the CysUI look.",
                   "Upgrade compares trinkets with your own one while the carrot is in its slot, and weapons with your own while a fishing pole is on.",
                   "The Conflicts window knows AutoCarrot Forever, AV Rep Tracker, Forever Fishing and Cheapest Waylaid Crate Filler.",
                   "The pop-up after an update only lists what it hasn't shown you yet, on any of your characters. The What's new page keeps this update and the one before it.",
