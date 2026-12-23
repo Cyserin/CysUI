@@ -7,9 +7,9 @@
 --
 -- Saved in CysUIDB.macros.classes[CLASS][name] = { icon, body, from, t }. A macro is matched by its name.
 -- Only macros you change on a character are saved from it, so an older copy on an alt never overwrites the
--- newer one in the class list. General macros whose name starts with a class ("War Charge", "Pally Heal")
--- join that class's list too. Macros are never deleted from a character; take one off the class list on
--- the settings page.
+-- newer one in the class list. Delete or rename a macro here and the old one leaves the class list, so it is
+-- not offered again; your other characters keep theirs. General macros whose name starts with a class ("War Charge", "Pally Heal")
+-- join that class's list too. Macros are never deleted from a character by this file.
 --
 -- Macros that Cys's UI writes itself (Consumables, Totems) are never shared: their text follows the bags and
 -- the totem picks of each character, so every character makes its own and two copies never match.
@@ -300,11 +300,52 @@ local function Load(quiet)
     Changed()
 end
 
+-- You deleted a macro (or gave it another name): the old one leaves the class list, or the next login would bring it
+-- back. Only right after the game's own delete / rename, never because macros are missing: they can load late.
+local function Dropped(renamed)
+    if busy or not ready or db.mode == "manual" then return end
+    local mine, seen, set = Mine(), Seen(), Set()
+    local gone, new = {}, 0
+    for name in pairs(seen) do if not mine[name] then gone[#gone + 1] = name end end
+    if renamed then
+        for name in pairs(mine) do if not seen[name] then new = new + 1 end end
+        if #gone ~= 1 or new ~= 1 then gone = {} end
+    end
+    local out = {}
+    for _, name in ipairs(gone) do
+        seen[name] = nil
+        if set[name] then set[name] = nil; out[#out + 1] = name end
+    end
+    local general = General()
+    for name in pairs(db.generalSeen) do
+        if not general[name] then
+            local token = ClassOfName(name)
+            local s = token and db.classes[token] and db.classes[token][name]
+            if s and s.general and not (token == CLASS and mine[name]) then db.classes[token][name] = nil; out[#out + 1] = name end
+            db.generalSeen[name] = nil
+        end
+    end
+    if #out > 0 then
+        table.sort(out)
+        if not renamed then
+            CUI:Print(format("Class Macros: %s is off your class list too. Other characters that have it keep it.", table.concat(out, ", ")))
+        end
+        Changed()
+    end
+end
+if DeleteMacro then hooksecurefunc("DeleteMacro", function() if not busy then C_Timer.After(0, function() Dropped(false) end) end end) end
+if EditMacro then hooksecurefunc("EditMacro", function(_, name) if name and not busy then C_Timer.After(0, function() Dropped(true) end) end end) end
+
 local asked = {}
 StaticPopupDialogs["CYSUI_CLASSMACROS"] = {
     text = "Cys's UI: %s",
-    button1 = "Add them", button2 = "Not now",
+    button1 = "Add them", button2 = "Not now", button3 = "Take off the list",
     OnAccept = function() Load() end,
+    OnAlt = function() -- old macros you don't want anymore
+        for _, name in ipairs(asked) do Set()[name] = nil end
+        CUI:Print(format("Class Macros: %s %s off your class list.", table.concat(asked, ", "), #asked == 1 and "is" or "are"))
+        ready = true Remember() CleanGeneral() Changed()
+    end,
     OnCancel = function()
         -- remember "Not now" for these versions: you're asked again only when one of them changes
         local skip = CharDB().macroSkip
@@ -529,7 +570,7 @@ CUI:RegisterPage("Class Macros", function(page)
         "Not now is remembered per macro: you're only asked again when that macro changes. /cui macros debug shows why one is still waiting.",
         "The macros Cys's UI writes itself (Cys Food, Cys Drink, potions, bandage, healthstone, and the CT_ totem macros) aren't shared. Every character makes its own from what is in its bags.",
         "Macros are matched by name. Rename one and it counts as a new macro.",
-        "Deleting a macro on a character doesn't take it off the class list: use the x here, or it comes back on your next login.",
+        "Delete a macro in the macro window and it leaves this list too, so it doesn't come back. Characters that already have it keep it. With Only when I click the buttons, use the x here.",
         "Put the macros on your action bars yourself on each character. /cuimacros save, load and list do the same from chat.",
     })
     PaintList()
