@@ -519,8 +519,18 @@ local PROFESSION_WORDS = {
     skinning = { "leather" }, leatherworking = { "leather" }, tailoring = { "cloth" }, ["first aid"] = { "cloth", "bandage" },
     enchanting = { "enchanting" }, cooking = { "meat", "cooking" }, fishing = { "fish" },
 }
+-- "boe" on its own, or with other words in any order ("boe sword"): only items that bind when equipped and aren't
+-- bound yet. The rest of the text is searched as usual.
 local function MatchesSearch(e, search)
     if search == "" then return true end
+    local boe
+    if search:find("bind on equip", 1, true) then boe, search = true, search:gsub("bind on equip", "", 1)
+    elseif (" " .. search .. " "):find(" boe ", 1, true) then boe, search = true, (" " .. search .. " "):gsub(" boe ", " ", 1) end
+    if boe then
+        if not e.isBoE then return false end
+        search = strtrim(search)
+        if search == "" then return true end
+    end
     if e.nameLower:find(search, 1, true) then return true end
     local tl = e.typeLower
     if tl and tl:find(search, 1, true) then return true end
@@ -534,7 +544,7 @@ local function MatchesSearch(e, search)
     -- the game's own bag search (knows more: tooltip words, sets, item kinds)
     if C_Container and C_Container.SetItemSearch and C_Container.GetContainerItemInfo and e.bag and e.slot then
         local ok, info = pcall(C_Container.GetContainerItemInfo, e.bag, e.slot)
-        if ok and type(info) == "table" and info.isFiltered == false and CysBags.engineSearch then return true end
+        if ok and type(info) == "table" and info.isFiltered == false and CysBags.engineSearch and not boe then return true end
     end
     return false
 end
@@ -2505,7 +2515,7 @@ local GUIDE_LINES = {
     "Click a bag to show only that bag; click it again to show everything. Drop a bag onto a slot to equip it (the old bag lands on your cursor), or drag an equipped bag off its slot to pick it up.",
     "",
     GOLD .. "Search and Sort|r",
-    "Search dims every item that doesn't match. Sort merges partial stacks and orders items by category. Ammo and profession bags are skipped. Click Sort again to stop it.",
+    "Search dims every item that doesn't match. Type boe for gear that isn't bound yet, or boe sword to narrow it down. Sort merges partial stacks and orders items by category. Ammo and profession bags are skipped. Click Sort again to stop it.",
     "",
     GOLD .. "Bank|r",
     "At a banker, Cys's Bank opens with the same sections, search and bag bar for your whole bank.",
@@ -2906,7 +2916,7 @@ function CysBags:CreateFrames()
     local sbBorder = CreateBorder(sb, 1, C.border, "BORDER")
     sb.placeholder = CreateText(sb, 11, C.dim)
     sb.placeholder:SetPoint("LEFT", 8, 0)
-    sb.placeholder:SetText("Search items...")
+    sb.placeholder:SetText("Search items, or boe...")
     sb:SetScript("OnEscapePressed", function(s) s:SetText(""); s:ClearFocus() end)
     sb:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
     sb:SetScript("OnEditFocusGained", function(s)

@@ -42,7 +42,6 @@ local DECORATIONS = { "MinimapBorder", "MinimapBorderTop", "MinimapZoomIn", "Min
 -- size. { frame name, corner, x, y }. Several icons share the left edge, stacked top to bottom.
 local ICON_SIZE = 22
 local ICONS = {
-    { "MiniMapMailFrame",          "TOPRIGHT",    -3,  -3 },
     { "MiniMapTrackingFrame",      "TOPLEFT",      3,  -3 },
     { "MiniMapTracking",           "TOPLEFT",      3,  -3 },
     { "QueueStatusMinimapButton",  "TOPLEFT",      3, -28 },
@@ -282,6 +281,7 @@ function MM:Apply()
     self:ApplyClock()
     if zoneBar and not (zoneBar.cysSecure and InCombatLockdown()) then zoneBar:SetShown(db.zoneText and true or false) end
     self:PlaceZone()
+    if self.UpdateMail then self:UpdateMail() end
     if coordsText then coordsText:SetShown(db.coords and true or false) end
     self:UpdateZone()
     self:UpdateCoords()
@@ -368,9 +368,6 @@ function MM.Enable()
         -- the day / night indicator: Blizzard puts it on the round map's top-right edge, which is now under
         -- our square map
         { function() return MinimapCluster and MinimapCluster.DielFrame end, "BOTTOMRIGHT", -3, 3 },
-        -- new mail (and crafting orders): Blizzard hangs it off the old zone button, which left it outside the map. Its
-        -- width changes with what it shows, so it keeps its own size
-        { function() return MinimapCluster and MinimapCluster.IndicatorFrame end, "TOPRIGHT", -4, -5, true },
     }
     for _, icon in ipairs(FOREVER_ICONS) do
         local okF, f = pcall(icon[1])
@@ -387,7 +384,7 @@ function MM.Enable()
                     placing = false
                 end
                 local w = f:GetWidth()
-                if w and w > 0 and not icon[5] then f:SetScale(max(0.4, min(1.2, ICON_SIZE / w))) end
+                if w and w > 0 then f:SetScale(max(0.4, min(1.2, ICON_SIZE / w))) end
                 Place()
                 hooksecurefunc(f, "SetPoint", function() if not placing then C_Timer.After(0, Place) end end)
             end)
@@ -460,25 +457,74 @@ function MM.Enable()
         end)
     end
 
-    -- Blizzard's mail icon sometimes stays lit after the mailbox has been emptied: the game only clears it when
-    -- the server re-sends the new-mail flag. When you close the mailbox and nothing unread is left, hide it;
-    -- Blizzard shows it again by itself when new mail arrives.
+    -- new mail: an icon of our own. Blizzard's hangs off the old zone button and its layout, and it never showed on our
+    -- square map, so it is hidden and this one asks the game itself (HasNewMail).
+    -- The game keeps saying "new mail" after the mailbox was emptied until it re-sends the flag, so when you close the
+    -- mailbox and nothing unread is left, the icon goes; the next new mail brings it back.
     Step("mail icon", function()
-        local function MailIcon()
-            return _G.MiniMapMailFrame
-                or (MinimapCluster and MinimapCluster.IndicatorFrame and MinimapCluster.IndicatorFrame.MailFrame)
+        for _, old in ipairs({ _G.MiniMapMailFrame or false,
+                               MinimapCluster and MinimapCluster.IndicatorFrame and MinimapCluster.IndicatorFrame.MailFrame or false }) do
+            if old then old:SetAlpha(0); old:EnableMouse(false) end
+        end
+        local m = CreateFrame("Frame", "CysUIMinimapMail", Minimap)
+        m:SetSize(20, 20)
+        m:SetFrameLevel(Minimap:GetFrameLevel() + 14) -- above the zone name and the other corner icons
+        W.Texture(m, "BACKGROUND", { 0, 0, 0, 1 }):SetAllPoints()
+        local icon = m:CreateTexture(nil, "ARTWORK")
+        icon:SetPoint("TOPLEFT", 1, -1)
+        icon:SetPoint("BOTTOMRIGHT", -1, 1)
+        icon:SetTexture("Interface\\Icons\\INV_Letter_15")
+        icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        W.Border(m, 1, T.tint, "OVERLAY")
+        m:EnableMouse(true)
+        if m.SetMouseClickEnabled then m:SetMouseClickEnabled(false) end -- a click still pings the map
+        m:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+            GameTooltip:SetText(HAVE_MAIL or "You have new mail", 1, 0.82, 0)
+            local from = GetLatestThreeSenders and { GetLatestThreeSenders() } or {}
+            for i = 1, 3 do
+                local name = CysUICompat.Plain(from[i])
+                if type(name) == "string" and name ~= "" then GameTooltip:AddLine(name, 1, 1, 1) end
+            end
+            GameTooltip:Show()
+        end)
+        m:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        m:Hide()
+        MM.mail = m
+
+        local emptied, example = false, 0
+        function MM:UpdateMail()
+            local spot = DB().mail or "topright"
+            m:ClearAllPoints()
+            if spot == "bottomleft" then m:SetPoint("BOTTOMLEFT", Minimap, "BOTTOMLEFT", 4, 34) -- over the Cys button
+            elseif spot == "left" then m:SetPoint("LEFT", Minimap, "LEFT", 4, 0)
+            elseif spot == "right" then m:SetPoint("RIGHT", Minimap, "RIGHT", -4, 0)
+            else m:SetPoint("TOPRIGHT", Minimap, "TOPRIGHT", -4, -4) end
+            local new = HasNewMail and CysUICompat.Flag(HasNewMail()) and not emptied
+            m:SetShown(spot ~= "off" and (new or GetTime() < example) and true or false)
+        end
+        function MM:MailExample()
+            example = GetTime() + 8
+            MM:UpdateMail()
+            C_Timer.After(8.2, function() MM:UpdateMail() end)
         end
         local mf = CreateFrame("Frame")
-        mf:RegisterEvent("MAIL_CLOSED")
-        mf:SetScript("OnEvent", function()
-            local icon = MailIcon()
-            if not (icon and icon:IsShown()) then return end
-            for i = 1, (GetInboxNumItems and GetInboxNumItems() or 0) do
-                local wasRead = select(9, GetInboxHeaderInfo(i))
-                if not wasRead then return end -- real unread mail: leave Blizzard's icon alone
+        for _, e in ipairs({ "UPDATE_PENDING_MAIL", "MAIL_INBOX_UPDATE", "MAIL_CLOSED", "PLAYER_ENTERING_WORLD" }) do
+            pcall(mf.RegisterEvent, mf, e)
+        end
+        mf:SetScript("OnEvent", function(_, event)
+            if event == "UPDATE_PENDING_MAIL" then emptied = false
+            elseif event == "MAIL_CLOSED" then
+                emptied = true
+                for i = 1, (GetInboxNumItems and GetInboxNumItems() or 0) do
+                    if not select(9, GetInboxHeaderInfo(i)) then emptied = false break end -- real unread mail
+                end
+            elseif event == "PLAYER_ENTERING_WORLD" then
+                C_Timer.After(3, function() MM:UpdateMail() end) -- the flag can come a moment after login
             end
-            icon:Hide()
+            MM:UpdateMail()
         end)
+        MM:UpdateMail()
     end)
 
     -- gold edge + overlay for coordinates (children of the map so they draw above it)
@@ -584,7 +630,7 @@ CUI:RegisterPage("Minimap", function(page)
     -- a small picture of the map, beside the notes, that follows the switches
     local pv = CreateFrame("Frame", nil, page)
     pv:SetSize(140, 182)
-    pv:SetPoint("TOPLEFT", 0, -146)
+    pv:SetPoint("TOPLEFT", 0, -174)
     pv.zone = CreateFrame("Frame", nil, pv)
     pv.zone:SetSize(140, 16)
     pv.zone:SetPoint("TOP", 0, 0)
@@ -646,15 +692,25 @@ CUI:RegisterPage("Minimap", function(page)
             if v ~= "off" then db.zoneSpot = v end
             MM:Apply(); pv:Refresh()
         end):SetPoint("TOPLEFT", 90, -34)
-    Check("Coordinates on the map", "coords", -60)
-    Check("Zoom with the mouse wheel", "wheelZoom", -86)
-    Check("Blizzard's clock under the map", "clock", -112)
+    local ml = W.Text(page, 12, T.text)
+    ml:SetPoint("TOPLEFT", 4, -66)
+    ml:SetText("New mail icon")
+    W.Dropdown(page, 170, { { "topright", "Top right corner" }, { "right", "Right side" }, { "left", "Left side" },
+            { "bottomleft", "Bottom left" }, { "off", "Hidden" } },
+        function() return db.mail or "topright" end,
+        function(v) db.mail = v; if MM.MailExample then MM:MailExample() end end):SetPoint("TOPLEFT", 90, -62)
+    local mt = W.Button(page, 90, 22, "Show it")
+    mt:SetPoint("TOPLEFT", 268, -62)
+    mt:SetScript("OnClick", function() if MM.MailExample then MM:MailExample() end end)
+    Check("Coordinates on the map", "coords", -88)
+    Check("Zoom with the mouse wheel", "wheelZoom", -114)
+    Check("Blizzard's clock under the map", "clock", -140)
 
-    W.Notes(page, 160, -165, 300, "", {
+    W.Notes(page, 160, -193, 300, "", {
         { "Right-click", "the map for tracking (herbs, minerals, beasts)." },
-        { "Status icons", "(mail, tracking, the queue eye, battlegrounds) sit in the map's corners." },
+        { "Status icons", "(mail, tracking, the queue eye, battlegrounds) sit on the map's edges. The mail icon only shows while you have new mail: Show it brings it up for a few seconds." },
         { "Looks wrong?", "untick Minimap under Modules and reload for the round Blizzard map." },
     })
-    page.contentHeight = 340
+    page.contentHeight = 368
     pv:Refresh()
 end, function(page) if page.preview then page.preview:Refresh() end end)

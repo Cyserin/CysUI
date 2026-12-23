@@ -73,6 +73,7 @@ local function GroupUnits()
     end
     return units
 end
+CUI.GroupBuffs, CUI.GroupUnits = BUFFS, GroupUnits -- the Ready Check Window uses the same lists
 
 --------------------------------------------------------------------------------
 -- Supplies: how many healing / mana potions are in your bags. Also used by the "last potion" warning.

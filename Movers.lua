@@ -614,6 +614,7 @@ function CUI:ResetMover(key)
 end
 
 function CUI:ResetAllMovers()
+    if self.MakeBackup then pcall(self.MakeBackup, self, "Before resetting all positions") end
     for _, key in ipairs(self.moverOrder) do
         Layout()[key] = nil
         self:ApplyLayout(key)

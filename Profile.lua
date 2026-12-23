@@ -270,6 +270,9 @@ function CUI:ExportProfile()
     return "CYS1:" .. Enc(table.concat(out))
 end
 
+-- Backups: made by themselves before an import, a reset and an update (see "Backups" below)
+local function Backup(why) if CUI.MakeBackup then pcall(CUI.MakeBackup, CUI, why) end end
+
 function CUI:ImportProfile(str)
     str = (str or ""):gsub("%s", "")
     local body = str:match("^CYS1:(.+)$")
@@ -282,6 +285,7 @@ function CUI:ImportProfile(str)
     -- older string carries along is ignored, so a friend's characters never replace yours
     local shared = CUI.PROFILE_SHARED or {}
     StripData(tbl) -- an older string may carry the sender's dungeon runs etc.; they are not imported
+    Backup("Before an import")
     local mine = SaveData()
     for k in pairs(CysUIDB) do if not shared[k] then CysUIDB[k] = nil end end
     for k, v in pairs(tbl) do if not shared[k] then CysUIDB[k] = v end end
@@ -294,10 +298,11 @@ end
 -- Reset everything
 --------------------------------------------------------------------------------
 StaticPopupDialogs["CYSUI_RESET_ALL"] = {
-    text = "Reset ALL Cys's UI settings and positions to their defaults? The UI reloads. (Bag, set and skill data are kept.)",
+    text = "Reset ALL Cys's UI settings and positions to their defaults? The UI reloads. (Bag, set and skill data are kept, and your settings are backed up first: Profiles, Backups.)",
     button1 = "Reset",
     button2 = "Cancel",
     OnAccept = function()
+        Backup("Before a reset")
         local shared = CUI.PROFILE_SHARED or {}
         local mine = SaveData()
         for k in pairs(CysUIDB) do if not shared[k] then CysUIDB[k] = nil end end -- your data is kept
@@ -335,7 +340,7 @@ end
 -- reports, Upgrade weights...) is shared by every profile and never swapped.
 --------------------------------------------------------------------------------
 local SHARED = {
-    profiles = true, characters = true, runs = true, recruit = true, rested = true, bugs = true,
+    backups = true, profiles = true, characters = true, runs = true, recruit = true, rested = true, bugs = true,
     trainerScan = true, dungeonMobs = true, spotlight = true, update = true, perf = true, dev = true,
     welcomeSeen = true, conflictsSnoozed = true, conflicts = true, hello = true, changelogSeen = true,
     talentPlans = true, sideFolded = true, layoutMinimized = true, layoutFilter = true,
@@ -429,6 +434,67 @@ function CUI:ApplyPendingProfile()
     P.list[to] = nil -- it is the live settings now
     P.justLoaded = to
     P.active = to
+end
+
+--------------------------------------------------------------------------------
+-- Backups: copies of the live settings (what a profile holds), made before an import, Reset everything, Reset all
+-- positions and the first start of a new version, or by hand. The newest KEEP stay. Putting one back makes a backup of
+-- what you had, so that can be undone too. They live in CysUIDB.backups, are shared by all profiles, never exported.
+--------------------------------------------------------------------------------
+local KEEP = 6
+local function Backups()
+    CysUIDB = CysUIDB or {}
+    if type(CysUIDB.backups) ~= "table" then CysUIDB.backups = {} end
+    local B = CysUIDB.backups
+    if type(B.list) ~= "table" then B.list = {} end
+    return B
+end
+function CUI:BackupList() return Backups().list end
+
+function CUI:MakeBackup(why)
+    local list = Backups().list
+    local at = time()
+    -- pressing Reset all positions a few times in a row must not push the older backups off the list
+    if why == "Before resetting all positions" and list[1] and list[1].why == why and at - list[1].at < 600 then return list[1] end
+    local _, char = pcall(UnitName, "player")
+    -- never two with the same time: the time is how the list tells them apart
+    while list[1] and list[1].at >= at do at = list[1].at + 1 end
+    table.insert(list, 1, { at = at, why = why, version = Backups().version or CUI:GetVersion("CysUI"),
+        profile = Store().active, char = type(char) == "string" and not CysUICompat.Secret(char) and char or nil, snap = Snapshot() })
+    for i = #list, KEEP + 1, -1 do list[i] = nil end
+    Changed()
+    return list[1]
+end
+
+function CUI:BackupLabel(b)
+    return date("%b %d, %H:%M", b.at) .. "  " .. (b.why or "Backup")
+end
+
+-- needs a reload right after, like an import
+function CUI:RestoreBackup(at)
+    local b
+    for _, e in ipairs(Backups().list) do if e.at == at then b = e end end
+    if not b or type(b.snap) ~= "table" then return false end
+    local snap = Copy(b.snap) -- before the new backup pushes the oldest one off the list
+    CUI:MakeBackup("Before putting a backup back")
+    local mine = SaveData()
+    for k in pairs(CysUIDB) do if not SHARED[k] then CysUIDB[k] = nil end end
+    for k, v in pairs(snap) do if k ~= "_charModules" and not SHARED[k] then CysUIDB[k] = v end end
+    RestoreData(mine)
+    if type(snap._charModules) == "table" then CUI:SetModuleSwitches(snap._charModules) end
+    return true
+end
+
+-- Core.lua calls this first thing on load: the first start of another version keeps a copy of the settings as they were
+function CUI:BackupOnUpdate()
+    local now = CUI:GetVersion("CysUI")
+    if now == "?" then return end
+    local fresh = true -- a first install has nothing worth keeping (other files may have put data of their own in already)
+    for k in pairs(CysUIDB) do if not SHARED[k] then fresh = false break end end
+    local B = Backups()
+    if B.version == now then return end
+    if not fresh then CUI:MakeBackup("Before the update to " .. now) end
+    B.version = now
 end
 
 local function UniqueName(base)
@@ -637,6 +703,15 @@ StaticPopupDialogs["CYSUI_PROFILE_NAME"] = {
 local function AskName(prompt, default, fn)
     StaticPopup_Show("CYSUI_PROFILE_NAME", prompt, nil, { default = default, fn = fn })
 end
+StaticPopupDialogs["CYSUI_BACKUP_BACK"] = {
+    text = "Put these settings back?\n\n%s\n\nWhat you have now is backed up first. The UI reloads.",
+    button1 = "Put it back",
+    button2 = "Cancel",
+    OnAccept = function(_, at)
+        if CUI:RestoreBackup(at) then CysUICompat.Reload() else CUI:Print("That backup is gone.") end
+    end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
 StaticPopupDialogs["CYSUI_PROFILE_DELETE"] = {
     text = "Delete the profile %s? This can't be undone.",
     button1 = "Delete",
@@ -783,11 +858,46 @@ CUI:RegisterPage("Profiles", function(page)
                 else CUI:Print("|cFFFF4040Import failed:|r " .. res) end
             end, paste = true })
     end)
-    local notes = W.Notes(page, 4, -478, width - 8, "", {
+    At(W.Header(page, "Backups", width), 0, -262)
+    local NOBACK = 0
+    local chosen
+    local function BackupOptions()
+        local out = {}
+        for _, b in ipairs(CUI:BackupList()) do out[#out + 1] = { b.at, CUI:BackupLabel(b) } end
+        if #out == 0 then out[1] = { NOBACK, "None yet" } end
+        return out
+    end
+    local function Chosen()
+        local list = CUI:BackupList()
+        for _, b in ipairs(list) do if b.at == chosen then return b end end
+        return list[1]
+    end
+    local bdd = W.Dropdown(page, 290, BackupOptions, function() local b = Chosen(); return b and b.at or NOBACK end,
+        function(v) chosen = v; page:RefreshProfiles() end)
+    At(bdd, 4, -292)
+    local bBack = W.Button(page, 100, 22, "Put it back")
+    bBack:SetPoint("LEFT", bdd, "RIGHT", 8, 0)
+    bBack:SetScript("OnClick", function()
+        local b = Chosen()
+        if b then StaticPopup_Show("CYSUI_BACKUP_BACK", CUI:BackupLabel(b), nil, b.at) end
+    end)
+    local bNow = W.Button(page, 110, 22, "Back up now")
+    bNow:SetPoint("LEFT", bBack, "RIGHT", 8, 0)
+    bNow:SetScript("OnClick", function()
+        chosen = CUI:MakeBackup("Made by you").at
+        page:RefreshProfiles()
+        CUI:Print("Settings backed up.")
+    end)
+    local bInfo = W.Text(page, 11, T.desc)
+    At(bInfo, 4, -322)
+    page.backup = { dd = bdd, back = bBack, now = bNow }
+
+    local notes = W.Notes(page, 4, -544, width - 8, "", {
+        { "Backups", "made by themselves before an import, a reset and an update. The newest " .. KEEP .. " are kept. Putting one back first saves what you have now, so you can always go back." },
         { "Shared by every profile", "character lists, run history, recruiter lists, Upgrade weights, talent plans and bug reports." },
         { "Healer layout", "press Copy on your main profile, pick the copy, reload, then move and resize frames in Layout mode." },
     })
-    At(notes, 4, -260)
+    At(notes, 4, -348)
 
     function page:RefreshProfiles()
         local P = Store()
@@ -817,11 +927,15 @@ CUI:RegisterPage("Profiles", function(page)
         anchor:ClearAllPoints()
         anchor:SetPoint("TOPLEFT", 0, y)
         for k, b in ipairs(page.actions) do At(b, 4 + (k - 1) * 88, 0) end
-        page.contentHeight = -y + 340
+        page.contentHeight = -y + 460
         bDel:SetActive(selected ~= P.active)
         dd:Refresh()
         for g = 1, 2 do specDD[g]:Refresh() end
         auto:Refresh()
+        bdd:Refresh()
+        local b = Chosen()
+        bBack:SetActive(b ~= nil)
+        bInfo:SetText(b and ("Version " .. (b.version or "?") .. ", profile " .. (b.profile or "?") .. (b.char and ", on " .. b.char or "")) or "")
         local pend = CUI:ProfilePending()
         state:SetText(pend and ("Reload to load " .. pend) or "")
         page.specNow:SetText("You are in your " .. (ActiveGroup() == 2 and "Secondary" or "Primary") .. " spec.")

@@ -165,7 +165,7 @@ local DEFAULTS = {
     tooltip = { itemCount = true, skin = true, qualityBorder = true, sellPrice = true, classColors = true, healthBar = true,
                 targetLine = true, anchorCursor = false, cursorLift = 20, cursorShift = 160, scale = 100,
                 showIDs = false, hideUnitInCombat = false },
-    minimap = { zoneText = true, zoneSpot = "inside", coords = true, wheelZoom = true },
+    minimap = { zoneText = true, zoneSpot = "inside", coords = true, wheelZoom = true, mail = "topright" },
     unitframes = { rangeFade = true, targetRange = true, player = true, target = true, targettarget = true, pet = true, party = true,
                    classColors = true, healthText = "both", auraSize = 24,
                    partyDebuffs = true, partyDispel = true, partyDispelOnly = true },
@@ -385,6 +385,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         if arg1 ~= ADDON then return end
         CysUIDB = CysUIDB or {}
         CysUICharDB = CysUICharDB or {}
+        if CUI.BackupOnUpdate then pcall(CUI.BackupOnUpdate, CUI) end -- before anything below changes the settings
         -- a profile picked before the reload swaps in now, before defaults are filled in or anything reads them
         if CUI.ApplyPendingProfile then
             local ok, err = pcall(CUI.ApplyPendingProfile, CUI)
@@ -600,6 +601,11 @@ if CysChangelog then
         entries = {
             { version = "0.58.64", date = "2026-12-22",
               added = {
+                  "Ready Check Window: on a ready check, one row per player with ready or not, Fortitude, Mark, Intellect, flask (or how many elixirs) and buff food. A red x is missing, a grey ? is a buff the game keeps hidden. It opens when you lead or assist (or always, or never: Warnings page). /cysready opens it at any time.",
+                  "Group loot: all Need / Greed rolls in one list. Each item shows your buttons, who picked what so far, and then who won with which roll. Point at an item for everyone's roll. Prefer the boxes? Show rolls as: A box per item (Loot page).",
+                  "Profiles: your settings are backed up by themselves before an import, before a reset and before an update. Pick a backup under Profiles, Backups and press Put it back. There is a Back up now button too.",
+                  "Bags: type boe in the search to find gear that isn't bound yet, or boe sword to narrow it down.",
+                  "Minimap: a dropdown for where the new mail icon sits, and a button that shows it for a few seconds.",
                   "Party and raid frames: tank and healer icons now show up without anyone setting a role. Cys's UI goes by the game's role, Main Tank, what other Cys's UI users share, and the talents of players near you (looked at out of combat). They are bigger too, with a size setting (Raid Frames page).",
                   "Raid frames: mana bars for your healers, in every raid size. Two dropdowns on the Raid Frames page pick who gets one (healers, everyone with mana, nobody) and in which sizes. Until now it was everyone with mana, in 10-man only.",
                   "Friends window, Raids tab: a Role check button for the leader and assistants, and a Role dropdown when you right-click a player. /cysraid roles lists who counts as tank or healer, and why.",
@@ -643,6 +649,7 @@ if CysChangelog then
                   "XP / Reputation bar: at level 60 a click now opens the Character window, where Reputation is a tab. Opening the Reputation tab directly could cause blocked-action errors on the world map.",
               },
               fixed = {
+                  "Minimap: the new mail icon didn't show. Cys's UI now draws its own in the map's top right corner, with who the mail is from when you point at it.",
                   "Druids: the mana bar on party and raid frames stays when they shift, and a shifted Druid healer low on mana gets a warning too.",
                   "Nameplates: pets of enemy players no longer turn orange as a loose mob while you are a tank.",
                   "Roll Tracker: a late /roll no longer starts the same item over after it was awarded. It's listed as too late.",

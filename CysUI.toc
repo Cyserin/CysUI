@@ -82,6 +82,7 @@ Modules\DamageMeters\CysMeterReport.lua
 Modules\DamageMeters\CysMeter.lua
 Modules\RollTracker\CysRollTracker.lua
 Modules\Buffs\CysMissingBuffs.lua
+Modules\ReadyCheck\CysReadyCheck.lua
 Modules\Buffs\CysBuffHelper.lua
 Modules\Buffs\CysDruidBuffs.lua
 Modules\Warlock\CysWarlock.lua

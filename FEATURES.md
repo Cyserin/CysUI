@@ -11,12 +11,12 @@ Every item below has its own switch in `/cui`. Anything marked *(layout)* can be
 - **Boss frames** *(layout)*: one per boss with raid mark, percent, who it is hitting, threat color, your debuffs and its cast. **Co-tank frame** *(layout)*: the other tank's health and his debuffs with stacks and time (for tanks, for everyone, or off).
 - **Cast bars** *(layout)*: for you, your target and your focus, with icon, spell name, time left and an interrupt flash. Yours also shows the whole cast time, your lag, time lost to hits and channel ticks. Under the frame, as a thin line in your health bar, or in its own spot.
 - **Player auras** *(layout)*: movable buff and debuff rows with gold borders; right-click to cancel.
-- **Group loot boxes** *(layout)*: skins Blizzard's Need / Greed roll boxes.
+- **Group loot** *(layout)*: every Need / Greed roll in one list with your buttons, who picked what, and who won with which roll. Or Blizzard's roll boxes in the Cys look.
 
 ## Interface
 - **Chat** *(layout)*: flat dark windows with the tabs in one strip on top, a background slider, a Copy button, class-colored names and timestamps. Battle.net pop-ups in the Cys look, shown above the chat tabs.
 - **Tooltips** *(layout)*: flat gold-edged, rarity borders, class-colored names, vendor sell price, movable.
-- **Minimap** *(layout)*: square, zone name inside or above the map, coordinates, mouse-wheel zoom. **Minimap Button** gathers every other addon's minimap button behind one Cys button.
+- **Minimap** *(layout)*: square, zone name inside or above the map, coordinates, mouse-wheel zoom, a new mail icon where you want it. **Minimap Button** gathers every other addon's minimap button behind one Cys button.
 - **Info bar** *(layout)*: combat timer, guild and friends online, durability, bag slots, gold, FPS and latency, clock. Can be split across a main bar and a bar under the minimap.
 - **Micro menu** *(layout)*: a text menu for Character, Spells, Talents, Quests, Social, Guild, Bags, Menu.
 - **XP bar** *(layout)*: slim gold-edged bar with a rested overlay and a detailed tooltip. At level 60 it turns into a reputation bar (the one you watch, or the last one you gained).
@@ -40,6 +40,7 @@ Every item below has its own switch in `/cui`. Anything marked *(layout)* can be
 - **Warnings**: one spot and one look for everything that warns you. Big = act now (loose mob and who it is on, failed taunt, co-tank died, you pulled, dead pet), small = the rest (losing aggro, co-tank has it, pulling aggro, kick landed or missed, Battle Shout missing in a fight, healer low on mana, deaths, potion ready, last potion used, worn gear, unspent talents), plus raid warnings in the same look. Big, Small or Off and a sound for each. `/cuiwarn` shows examples.
 - **Mana Tick**: a spark on your mana bar for the five-second rule (gold) and each regen tick after it (white), on the player frame or the Resource Bar. Your mana can also run as a thin line along the bottom of your health bar, like the cast line: in Bear and Cat Form for Druids (with shifts left), or always for every class with mana.
 - **Missing list**: between pulls in dungeons and raids, and on a ready check, what you are missing: Fortitude, Mark of the Wild, Arcane Intellect, Divine Spirit, flask, buff food, potions and reagents running low, worn gear. Shows in the Warnings spot, only when something is missing.
+- **Ready Check Window** *(layout)*: on a ready check, one row per player: ready or not, group buffs, flask or elixirs, buff food. For the leader and assistants, or everyone. `/cysready` opens it any time.
 - **Druid Buffs** *(layout)* (Druid, WoW Forever): a strip for Mark / Gift of the Wild and Thorns that only shows when someone needs the buff or it is about to run out, never in combat, in towns or on a mount. Gift when enough people need it, else Mark on the next person. Thorns for people marked as tank, and for you in the open world. `/cuidruid tank` marks your target.
 - **Bleed timers** (Druid): a slim bar per bleed of yours on the target, on the Resource Bar. A Buffs bar of your own sitting there moves up and down with them.
 - **Curses & Shards** *(layout)* (Warlock, WoW Forever): a Curse button and a Bane button. Hold Alt and point at one to pick another, in combat too; a macro for each puts them on your action bars. A Soul Shard limit you set: over it, a strip at the open bags destroys one shard per click.
@@ -79,6 +80,7 @@ Gold-and-dark look for the Blizzard windows: Esc menu, character, reputation, sk
 
 - **Profiles**: whole setups (settings, frame positions, module switches) saved by name, for example General and Healer. Pick one from the Profile dropdown at the bottom of the settings window or on the Profiles page; it loads when you press Reload UI. New, Copy, Rename, Delete, Export one profile as a text line and Import it as a new profile.
 - **Swap by spec**: tie a profile to your Primary and Secondary spec; changing spec asks whether to load it. Character lists, run history, recruiter lists, Upgrade weights, talent plans and bug reports are shared by every profile.
+- **Backups**: settings are copied by themselves before an import, a reset and an update; the last six can be put back with one button.
 
 ## Settings window
 

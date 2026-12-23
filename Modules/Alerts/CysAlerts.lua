@@ -1478,6 +1478,20 @@ CUI:RegisterPage("Warnings", function(page)
         Check("Worn or broken gear", m, "gear")
     end
 
+    if CUI.ReadyCheck then
+        y = y - 8
+        Head("Ready Check Window")
+        local rc = CUI.ReadyCheck.DB()
+        Pick("Open on a ready check", 260, { { "lead", "When I lead or assist" }, { "all", "Always" }, { "off", "Off" } },
+            function() return rc.who end, function(v) rc.who = v end)
+        Pick("Rows", 260, { { "all", "Everyone" }, { "problems", "Only problems" } }, function() return rc.show end,
+            function(v) rc.show = v; CUI.ReadyCheck.Paint() end)
+        local open = W.Button(page, 150, 24, "Open it now")
+        open:SetPoint("TOPLEFT", 4, y)
+        open:SetScript("OnClick", function() SlashCmdList.CYSREADY() end)
+        y = y - 34
+    end
+
     y = y - 8
     Head("Also here")
     Step("Seconds a short warning stays", "hold", 2, 10, 1, " s")
@@ -1503,6 +1517,7 @@ CUI:RegisterPage("Warnings", function(page)
         { "Tank or not", "goes by your group role, else by your talents or form, the same as the nameplates. You can set it under Nameplates > Threat coloring." },
         { "Loose mobs", "are mobs you had that went to someone who is not a tank. Your co-tank needs the Tank role (or main tank) in the group." },
         { "Missing list", "shows only what is missing. Flask: when you carry one and it isn't on. Potions and reagents: once you have carried a few, when they run low." },
+        { "Ready Check Window", "one row per player with their buffs, flask or elixirs and food. It counts the buffs ticked under the Missing list. A grey ? is a buff the game keeps hidden. /cysready opens it any time." },
         { "Healer mana", "shows once per drop and again only after they get back 10% above the line. If WoW Forever locks other players' mana in a fight, nothing shows until it unlocks." },
         { "Boss emotes", "stay where the game puts them; only raid warnings move here." },
     })
