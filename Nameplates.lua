@@ -701,7 +701,7 @@ UpdateAim = Guard("Nameplate cast target", UpdateAim)
 --------------------------------------------------------------------------------
 -- Long names: "full" (default) = the whole name, the level right after it. The game does the placing, so it also works
 -- for the locked names in dungeons and raids, which can't be measured or shortened ("Sandfury S...").
--- "short" = initials where the name can be read, "cut" = cut off at the level.
+-- "short" = initials for the words in front where the name can be read; what is left always shows whole, "cut" = cut off at the level.
 local function NameMode(db) return db.longNames or "full" end
 local function PlaceName(p, full)
     if p.nameFull == full then return end
@@ -763,7 +763,7 @@ function NP:ApplySize(p)
         p.level:Hide()
     else
         p.nameFull = nil
-        PlaceName(p, NameMode(db) == "full")
+        PlaceName(p, NameMode(db) ~= "cut")
     end
     -- the gold side marks stand a little off the bar, as tall as the bar plus a bit
     for _, m in ipairs(p.marks) do m:SetHeight(height + 6) end
@@ -916,7 +916,8 @@ local function CreatePlate(base)
 end
 
 -- Long names: shorten the leading words to initials until the name fits ("Wormwing Fledgling" -> "W. Fledgling").
--- Locked (secret) names on WoW Forever can't be measured or edited, so those just cut off as before.
+-- The last word (or a name of one word) is never shortened: it runs past the bar instead of ending in "...".
+-- Locked (secret) names on WoW Forever can't be measured or edited, so those show in full.
 -- nil when the game locks the width (a locked name can still slip through as a plain string in combat)
 local function TextWidth(fs)
     local ok, w
@@ -925,11 +926,12 @@ local function TextWidth(fs)
     if not ok or Secret(w) or type(w) ~= "number" then return nil end
     return w
 end
-local function FitName(fs, name, avail)
+local function FitName(fs, name, avail, size)
     fs:SetText(name)
+    -- the game won't say how wide it is (in a fight): about half the letter size per letter
+    local function Wide(text) return TextWidth(fs) or #text * size * 0.52 end
     if Secret(avail) or type(avail) ~= "number" or avail <= 0 then return name end
-    local w = TextWidth(fs)
-    if not w or w <= avail then return name end
+    if Wide(name) <= avail then return name end
     local words = {}
     for w in name:gmatch("%S+") do words[#words + 1] = w end
     for i = 1, #words - 1 do
@@ -937,8 +939,7 @@ local function FitName(fs, name, avail)
         if first and #words[i] > #first + 1 then words[i] = first .. "." end
         local short = table.concat(words, " ")
         fs:SetText(short)
-        local sw = TextWidth(fs)
-        if not sw or sw <= avail then return short end
+        if Wide(short) <= avail then return short end
     end
     return table.concat(words, " ")
 end
@@ -1252,10 +1253,10 @@ function NP:Update(p)
         p.level:SetText(lt)
     end
     local mode = NameMode(db)
-    if split then PlaceName(p, mode == "full" or (mode == "short" and not name)) end
+    if split then PlaceName(p, mode ~= "cut") end
     if name and name ~= "" and (mode == "short" or (mode == "full" and not split)) then
-        local avail = split and ((p.cysW or db.width) - 4 - (TextWidth(p.level) or 30)) or 156
-        name = FitName(p.name, name, avail)
+        local avail = split and ((p.cysW or db.width) - 4 - (TextWidth(p.level) or 30)) or 156 * max(1, (db.nameSize or TEXT) / TEXT)
+        name = FitName(p.name, name, avail, db.nameSize or TEXT)
     end
     if name and db.showLevel and not split then
         local level = Plain(UnitLevel(unit))
