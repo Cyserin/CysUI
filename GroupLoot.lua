@@ -537,7 +537,8 @@ local function PickText(it)
             out[#out + 1] = Hex(COLORS[k] or COLORS.greed) .. LABELS[k] .. "|r " .. table.concat(names, ", ")
         end
     end
-    if r.pass and #r.pass > 0 then out[#out + 1] = "|cFF8A8F98" .. LABELS.pass .. " " .. #r.pass .. "|r" end
+    -- while the buttons are up, the number beside Pass already says it (and the line needs the room)
+    if r.pass and #r.pass > 0 and (it.closed or not DB().rollCounts) then out[#out + 1] = "|cFF8A8F98" .. LABELS.pass .. " " .. #r.pass .. "|r" end
     if r.wait and #r.wait > 0 and not it.over then out[#out + 1] = "|cFF8A8F98Waiting " .. #r.wait .. "|r" end
     return #out > 0 and table.concat(out, "   ") or "|cFF8A8F98No picks yet|r"
 end
