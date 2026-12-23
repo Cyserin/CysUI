@@ -46,6 +46,7 @@ Modules\BossFrames\CysBossFrames.lua
 Modules\RaidDebuffs\CysRaidDebuffs.lua
 CysKillTracker.lua
 CysXP.lua
+Modules\Characters\CysLegacy.lua
 Modules\Characters\CysCharacters.lua
 Modules\Hello\CysHello.lua
 Modules\MarkWheel\CysMarkWheel.lua
@@ -61,6 +62,7 @@ Friends.lua
 Modules\Bags\CysWorth.lua
 Modules\Bags\CysBags.lua
 Modules\Upgrade\CysUpgrade.lua
+Modules\Upgrade\CysBestDungeons.lua
 Modules\Skills\CysSkills.lua
 Modules\Mail\CysMail.lua
 Modules\Totems\CysTotems.lua

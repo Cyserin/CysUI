@@ -378,8 +378,8 @@ local function ThreatColor(unit)
         return
     end
     if s == 2 and db.losingWarn ~= false then return 1, 0.82, 0.2 end -- you are losing it
-    if aggro then return 0.3, 0.85, 0.4 end -- you're holding it
-    if db.coTank ~= false and OnOtherTank(unit) then return 0.25, 0.55, 1 end -- another tank has it
+    if aggro then return 0.3, 0.85, 0.4, true end -- you're holding it (4th: all is well, no warning)
+    if db.coTank ~= false and OnOtherTank(unit) then return 0.25, 0.55, 1, true end -- another tank has it
     return 1, 0.5, 0 -- loose
 end
 NP.ThreatColor = ThreatColor
@@ -415,6 +415,79 @@ local function TypeColor(unit)
     local c = TYPE_COLORS[MobType(unit) or ""]
     if c then return c[1], c[2], c[3] end
 end
+
+-- Your own color for a mob by name (db.mobColors = { { name, id = npc ID or nil, c = color key }, ... }, the list on the
+-- Nameplates page). The game can lock names in raid fights, so a plate remembers what it found while it could read it.
+NP.MOB_COLORS = {
+    { "pink", "Pink", 1, 0.38, 0.72 }, { "red", "Red", 0.90, 0.13, 0.18 }, { "cyan", "Cyan", 0.15, 0.95, 0.95 },
+    { "lime", "Lime", 0.72, 1, 0.20 }, { "white", "White", 0.95, 0.95, 0.95 }, { "blue", "Deep blue", 0.22, 0.28, 0.95 },
+    { "brown", "Brown", 0.62, 0.40, 0.20 },
+}
+local mobColor, mobByName, mobByID = {}, {}, {}
+for _, c in ipairs(NP.MOB_COLORS) do mobColor[c[1]] = { c[3], c[4], c[5] } end
+local function MobKey(name) return (name:lower():gsub("^%s+", ""):gsub("%s+$", "")) end
+function NP.LoadMobs()
+    wipe(mobByName); wipe(mobByID)
+    for _, m in ipairs(DB().mobColors or {}) do
+        local c = mobColor[m.c] or mobColor.pink
+        mobByName[MobKey(m.name or "")] = c
+        if m.id then mobByID[m.id] = c end
+    end
+    for _, p in pairs(NP.plates) do p.mobColor = nil end
+end
+local function NpcID(unit)
+    local guid = Ask(UnitGUID, unit)
+    if type(guid) ~= "string" then return end
+    local kind, id = guid:match("^(%a+)%-%d*%-%d*%-%d*%-%d*%-(%d+)")
+    return (kind == "Creature" or kind == "Vehicle") and tonumber(id) or nil
+end
+-- r, g, b when the mob on this plate has a color of yours
+local function MobColor(p, unit)
+    local c = p.mobColor
+    if c == nil then
+        if not next(mobByName) then return end
+        local id, name = NpcID(unit), Ask(UnitName, unit)
+        if not id and type(name) ~= "string" then return end -- locked: ask again at the next update
+        c = not IsPlayerUnit(unit) and ((id and mobByID[id]) or (type(name) == "string" and mobByName[MobKey(name)])) or false
+        p.mobColor = c
+    end
+    if not c or Ask(UnitIsDeadOrGhost, unit) or Ask(UnitIsTapDenied, unit) then return end
+    return c[1], c[2], c[3]
+end
+-- add a mob to the list, or change its color. Returns false and why when it can't.
+NP.MAX_MOBS = 20
+function NP.SetMob(name, color, id)
+    if type(name) ~= "string" or MobKey(name) == "" then return false, "Target a mob first." end
+    local db = DB()
+    db.mobColors = db.mobColors or {}
+    local entry
+    for _, m in ipairs(db.mobColors) do if MobKey(m.name) == MobKey(name) then entry = m end end
+    if not entry then
+        if #db.mobColors >= NP.MAX_MOBS then return false, "The list is full (" .. NP.MAX_MOBS .. "). Take one off first." end
+        entry = { name = (name:gsub("^%s+", ""):gsub("%s+$", "")) }
+        -- a color nobody on the list has yet, while there is one
+        local used = {}
+        for _, m in ipairs(db.mobColors) do used[m.c] = true end
+        for _, c in ipairs(NP.MOB_COLORS) do if not used[c[1]] then color = color or c[1] break end end
+        db.mobColors[#db.mobColors + 1] = entry
+    end
+    entry.c = color or entry.c or "pink"
+    entry.id = id or entry.id
+    NP.LoadMobs(); NP:ApplyAll()
+    return true, entry
+end
+function NP.AddTargetMob()
+    if not UnitExists("target") then return false, "Target a mob first." end
+    if IsPlayerUnit("target") then return false, "That is a player. This list is for mobs." end
+    local name = Ask(UnitName, "target")
+    if type(name) ~= "string" then return false, "The game hides this name right now. Try again out of combat." end
+    return NP.SetMob(name, nil, NpcID("target"))
+end
+function NP.RemoveMob(i)
+    if DB().mobColors then table.remove(DB().mobColors, i) end
+    NP.LoadMobs(); NP:ApplyAll()
+end
+
 NP.HasExecute = function() return hasExecute end
 
 --------------------------------------------------------------------------------
@@ -1102,7 +1175,12 @@ function NP:Update(p)
         p.health:SetMinMaxValues(0, max(mx, 1))
         p.health:SetValue(cur)
     end
-    local r, g, b = ThreatColor(unit)
+    local r, g, b, calm = ThreatColor(unit)
+    local mine = db.mobFirst or "warn" -- your own mob color: wins unless threat has something to warn about
+    if not r or mine == "always" or (mine == "warn" and calm) then
+        local mr, mg, mb = MobColor(p, unit)
+        if mr then r, g, b = mr, mg, mb end
+    end
     if not r then r, g, b = TypeColor(unit) end
     if r then p.health:SetStatusBarColor(r, g, b) else PaintColor(p.health, "SetStatusBarColor", unit, BaseColor(unit)) end
 
@@ -1559,6 +1637,7 @@ function NP:Add(unit)
     end
     p.unit = unit
     p.questNeed = nil
+    p.mobColor = nil
     p.cysFar = nil
     p.kicked = nil
     p.cast.text:SetTextColor(1, 1, 1)
@@ -1647,6 +1726,7 @@ function NP.Enable()
         CUI:Print("|cFFFF9F43Nameplates: this client has no nameplate API, so the module is idle.|r")
         return
     end
+    NP.LoadMobs()
     local f = CreateFrame("Frame")
     f:RegisterEvent("NAME_PLATE_UNIT_ADDED")
     f:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
@@ -1863,6 +1943,67 @@ CUI:RegisterPage("Nameplates", function(page)
     end
     y = y - 26
 
+    Section("My mob colors")
+    local add = W.Button(page, 150, 22, "Add my target", true)
+    add:SetPoint("TOPLEFT", 4, y)
+    local say = W.Text(page, 12, W.GREY)
+    say:SetPoint("LEFT", add, "RIGHT", 12, 0)
+    y = y - 34
+    local mobs = CreateFrame("Frame", nil, page)
+    mobs:SetPoint("TOPLEFT", 4, y)
+    mobs:SetSize(width, 26)
+    mobs.rows = {}
+    local function PaintMobs(note)
+        local list = db.mobColors or {}
+        for i = 1, max(#list, #mobs.rows) do
+            local r, m = mobs.rows[i], list[i]
+            if not r then
+                r = CreateFrame("Frame", nil, mobs)
+                r:SetSize(width, 24)
+                r:SetPoint("TOPLEFT", 0, -(i - 1) * 28)
+                r.bar = W.Texture(r, "ARTWORK", { 1, 1, 1 })
+                r.bar:SetSize(18, 6)
+                r.bar:SetPoint("LEFT", 0, 0)
+                r.name = W.Text(r, 12, T.text)
+                r.name:SetPoint("LEFT", 28, 0)
+                r.name:SetWidth(210)
+                r.name:SetWordWrap(false)
+                local opts = {}
+                for k, c in ipairs(NP.MOB_COLORS) do opts[k] = { c[1], c[2] } end
+                r.dd = W.Dropdown(r, 130, opts, function() local e = (db.mobColors or {})[i]; return e and e.c or "pink" end,
+                    function(v) local e = (db.mobColors or {})[i]; if e then NP.SetMob(e.name, v); mobs.Paint() end end)
+                r.dd:SetPoint("LEFT", 250, 0)
+                r.x = CreateFrame("Button", nil, r)
+                r.x:SetSize(20, 20)
+                r.x:SetPoint("LEFT", r.dd, "RIGHT", 8, 0)
+                r.x.text = W.CloseGlyph(r.x, T.dim, true)
+                r.x:SetScript("OnClick", function() NP.RemoveMob(i); mobs.Paint() end)
+                mobs.rows[i] = r
+            end
+            r:SetShown(m ~= nil)
+            if m then
+                local c = NP.MOB_COLORS[1]
+                for _, k in ipairs(NP.MOB_COLORS) do if k[1] == m.c then c = k end end
+                r.bar:SetColorTexture(c[3], c[4], c[5], 1)
+                r.name:SetText(m.name)
+                r.dd:Refresh()
+            end
+        end
+        mobs:SetHeight(max(1, #list) * 28)
+        say:SetText(note or (#list == 0 and "Target a mob and press this, or type /cysmob and its name." or ""))
+    end
+    mobs.Paint = PaintMobs
+    add:SetScript("OnClick", function()
+        local ok, got = NP.AddTargetMob()
+        PaintMobs(ok and (got.name .. " is on the list.") or got)
+    end)
+    PaintMobs()
+    NP.PaintMobs = PaintMobs
+    y = y - max(1, #(db.mobColors or {})) * 28 - 6
+    Drop("My color or the threat color", {
+        { "warn", "Mine, unless threat has a warning" }, { "always", "Always mine" }, { "threat", "Threat colors first" },
+    }, "mobFirst", "warn")
+
     Section("Debuffs")
     Check("Show my debuffs on the mob", "myDebuffs")
     Drop("Other players' debuffs", {
@@ -1963,3 +2104,15 @@ CUI:RegisterPage("Nameplates", function(page)
         .. "reload to go back to Blizzard's.")
     page.contentHeight = -y + 60
 end)
+
+SLASH_CYSMOB1 = "/cysmob"
+SlashCmdList.CYSMOB = function(msg)
+    local ok, got
+    if strtrim(msg or "") == "" then ok, got = NP.AddTargetMob() else ok, got = NP.SetMob(strtrim(msg)) end
+    if ok then
+        for _, c in ipairs(NP.MOB_COLORS) do
+            if c[1] == got.c then CUI:Print("Nameplates: " .. got.name .. " is now " .. c[2]:lower() .. ". Change it on the Nameplates page.") end
+        end
+    else CUI:Print("Nameplates: " .. got) end
+    if NP.PaintMobs then NP.PaintMobs() end
+end

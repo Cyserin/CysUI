@@ -599,8 +599,12 @@ if CysChangelog then
         version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.64",
         db = function() return CysUIDB end,
         entries = {
-            { version = "0.58.64", date = "2026-12-22",
+            { version = "0.58.64", date = "2026-12-23",
               added = {
+                  "Best Dungeons: which dungeon or raid has the most upgrades for you, with every piece that beats what you wear, who drops it and what it gains you. Pick your spec, dungeons or raids, and the order: most upgrades or biggest gain. Quest rewards you haven't earned yet count too. Open it with /cysbest or the button on the Upgrade page. Needs the addon Forever Leveling BiS.",
+                  "Your Characters, Legacy tab: your unfinished Legacy challenges, the ones closest to done first. Point at one to see what is left, Shift-click to link it, and pick a category at the bottom. The line below shows how far the next reward is. /cyslegacy opens it.",
+                  "Nameplates, My mob colors: give a mob a color of its own. Target it and press Add my target on the Nameplates page, or type /cysmob. Threat warnings still come first, unless you pick otherwise.",
+                  "Guild Recruiter: a new window. Replies, Follow up, Left and Levels are tabs with a count, and a gold dot shows where something is new. Class pictures on every row, this session's numbers on top, and an arrow that folds the window down to its controls.",
                   "Settings: a gold dot now also marks each new setting line on a page, until you close the settings. Pages only get a dot when there is a new line on them; everything else new is under What's new.",
                   "Guild Recruiter, Looking for: recruit only healers, tanks or DPS, or only the classes you pick. Each choice has its own classes and its own message, and only those classes get a whisper. Switch in the recruiter window or in the settings.",
                   "Guild Recruiter: {class} in your messages fills in the player's class.",
@@ -617,6 +621,7 @@ if CysChangelog then
                   "Nameplates: your target now has gold marks on both sides and is only a touch bigger than the rest. A Target size slider sets how much (Nameplates page, Target and mouse).",
                   "Guild Recruiter: the welcome message for new members now goes out by itself a few seconds after they join, also while you're AFK. Before, it waited for your next key press and could show up minutes late.",
                   "Guild Recruiter: remembers who was removed from the guild. They are not whispered again, and a red removed before note shows when they answer, leave again or join. It counts removals seen from now on, plus the ones still on the Left the guild list.",
+                  "Guild Recruiter: works with the do not invite list in Cys's Guild Hall: nobody on it gets a whisper, and a red note shows if they answer or you invite them.",
                   "Ready Check Window: on a ready check, one row per player with ready or not, Fortitude, Mark, Intellect, flask (or how many elixirs) and buff food. A red x is missing, a grey ? is a buff the game keeps hidden. It opens when you lead or assist (or always, or never: Warnings page). /cysready opens it at any time.",
                   "Group loot: all Need / Greed rolls in one list. Each item shows your buttons, who picked what so far, and then who won with which roll. Point at an item for everyone's roll. Prefer the boxes? Show rolls as: A box per item (Loot page).",
                   "Profiles: your settings are backed up by themselves before an import, before a reset and before an update. Pick a backup under Profiles, Backups and press Put it back. There is a Back up now button too.",

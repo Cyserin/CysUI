@@ -305,6 +305,8 @@ function Bugs.Show()
     Bugs.Refresh()
 end
 
+-- the newest error on the list (Cys's Idea Box puts it in a bug note)
+function Bugs.Last() return (db and db.list or pending)[1] end
 function Bugs.Clear()
     if db then wipe(db.list) end
     wipe(pending)

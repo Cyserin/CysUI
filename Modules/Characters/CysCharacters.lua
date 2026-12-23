@@ -2,10 +2,12 @@
 -- Cys's UI - Your Characters
 --
 -- A small window, opened from its own minimap button (or /cuichars), with what Cys's UI knows about every
--- character on your account. Three views, picked with the tabs under the title:
+-- character on your account. Five views, picked with the tabs under the title:
 --   Rested XP   how rested each character is now and when it will be full
 --   Gold        the gold on each character, the richest first, with the total in the footer
 --   Currencies  each character's own currencies (Classic cannot share them between characters)
+--   Items       what every character wears and carries, with a search
+--   Legacy      your unfinished Legacy challenges, closest to done first (CysLegacy.lua)
 --
 -- Rested XP: each character saves its own rested XP, level, whether it is resting and the time, when it
 -- logs out and whenever these change. The others are worked out from that time: 5% of a level every
@@ -470,6 +472,8 @@ local VIEWS = {
       empty = "None of your saved characters holds a currency yet." },
     { key = "items", label = "Items", cols = { "CHARACTER", "", "WORN    BAGS    BANK" },
       empty = "Log in on each character once (and visit its bank) to save its items." },
+    { key = "legacy", label = "Legacy", cols = { "CLOSEST TO DONE", "", "PROGRESS" },
+      empty = "Nothing here. Pick another category below." },
 }
 local search = "" -- Items tab search text
 local VIEW_BY_KEY = {}
@@ -493,12 +497,15 @@ end
 local function SetRowLayout(row, view)
     -- rested: name | bar | % | full in ;  gold: name | bar | gold ;  currency: name ............ total
     local items = view == "items"
+    local legacy = view == "legacy"
     row.bar:SetShown(view ~= "currency" and not items)
-    row.name:SetWidth(row.search and 200 or 150)
+    row.bar:SetPoint("LEFT", legacy and 224 or 162, 0)
+    row.bar:SetWidth(legacy and 84 or 96)
+    row.name:SetWidth(row.search and 200 or legacy and 210 or 150)
     row.left:SetWidth(row.search and 170 or 0)
     row.pct:SetShown(view == "rested")
     row.mark:SetShown(view == "rested")
-    if view == "gold" then
+    if view == "gold" or legacy then
         row.bar:SetStatusBarColor(T.brand[1], T.brand[2], T.brand[3], 0.85)
         row.bar:SetMinMaxValues(0, 1)
         row.left:SetTextColor(1, 1, 1)
@@ -542,6 +549,10 @@ local function Paint()
         current, total, top = Chars.GoldList()
     elseif view == "currency" then
         current = Chars.CurrencyList()
+    elseif view == "legacy" then
+        current = CUI.Legacy.List(DB().legacyShow or "started")
+        -- nothing started yet: show them all rather than an empty list
+        if #current == 0 and not DB().legacyShow then DB().legacyShow = "all"; current = CUI.Legacy.List("all") end
     else
         current = Chars.List()
     end
@@ -563,6 +574,12 @@ local function Paint()
                 row.name:SetText(NameText(e.c, myRealm))
                 row.bar:SetValue(top > 0 and e.money / top or 0)
                 row.left:SetText(MoneyText(e.money))
+            elseif view == "legacy" then
+                row.name:SetText((e.icon and format("|T%s:14:14:0:0:64:64:5:59:5:59|t ", tostring(e.icon)) or "")
+                    .. (e.tier == 1 and e.name or ("|cFFA0A7B1" .. e.name .. "|r")))
+                row.bar:SetShown(e.tier ~= 3)
+                row.bar:SetValue(e.share or 0)
+                row.left:SetText(e.tier == 3 and "|cFF777777not shown|r" or format("%s|cFF999999/%s|r", Commas(e.have), Commas(e.need)))
             elseif view == "currency" then
                 row.name:SetText(NameText(e.c, myRealm))
                 local parts = {}
@@ -584,9 +601,11 @@ local function Paint()
     for i, h in ipairs(frame.heads) do h:SetText(def.cols[i]) end
     if searching then frame.heads[1]:SetText("ITEM"); frame.heads[3]:SetText("WHO HAS IT") end
     frame.searchBox:SetShown(view == "items")
-    frame.hint:SetShown(view == "items")
-    frame.hint:SetText(searching and "Shift-click an item to link it" or "Click a character to see their gear")
-    frame.foot:SetShown(view ~= "items")
+    frame.hint:SetShown(view == "items" or view == "legacy")
+    frame.legacyShow:SetShown(view == "legacy")
+    if view == "legacy" then frame.legacyShow:Refresh() end
+    frame.hint:SetText(view == "legacy" and CUI.Legacy.Track() or searching and "Shift-click an item to link it" or "Click a character to see their gear")
+    frame.foot:SetShown(view ~= "items" and view ~= "legacy")
     for _, tab in ipairs(frame.tabs) do tab:SetActive(tab.key == view) end
     if view == "gold" then
         frame.foot:SetText(format("Total: %s  |cFF999999on %d character%s|r", MoneyText(total), #current,
@@ -661,6 +680,37 @@ local function TooltipItems(self, e)
     GameTooltip:Show()
 end
 
+local function TooltipLegacy(self, e)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(e.name, T.accent[1], T.accent[2], T.accent[3])
+    if e.text and e.text ~= "" then GameTooltip:AddLine(e.text, 1, 1, 1, true) end
+    if type(e.points) == "number" then
+        GameTooltip:AddLine(e.points .. (e.points == 1 and " Legacy point" or " Legacy points"), 0.6, 0.6, 0.6)
+    end
+    if #e.steps > 1 then
+        GameTooltip:AddLine(" ")
+        -- what is left first; a long list stops at 20
+        local n = 0
+        for pass = 1, 2 do
+            for _, s in ipairs(e.steps) do
+                if s.done == (pass == 2) then
+                    n = n + 1
+                    if n <= 20 then
+                        local c = s.done and 0.5 or 1
+                        GameTooltip:AddDoubleLine(s.text or "?", s.done and "done" or (s.need > 1 and (Commas(s.have) .. "/" .. Commas(s.need)) or " "),
+                            c, c, c, s.done and 0.3 or 1, s.done and 0.8 or 1, s.done and 0.4 or 1)
+                    end
+                end
+            end
+        end
+        if n > 20 then GameTooltip:AddLine("+" .. (n - 20) .. " more", 0.6, 0.6, 0.6) end
+    end
+    if e.tier == 3 then GameTooltip:AddLine("The game doesn't show addons how far along this one is.", 0.6, 0.6, 0.6, true) end
+    if e.reward and e.reward ~= "" then GameTooltip:AddLine(e.reward, 0.31, 0.84, 0.42, true) end
+    GameTooltip:AddLine("Shift-click to link it in chat", 0.6, 0.6, 0.6)
+    GameTooltip:Show()
+end
+
 local function MakeRow(parent, i)
     local row = CreateFrame("Button", nil, parent)
     row:SetSize(WIDTH - 16, ROW_H)
@@ -711,6 +761,7 @@ local function MakeRow(parent, i)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetHyperlink("item:" .. e.id) -- the item's own tooltip, with who has it at the bottom
             GameTooltip:Show()
+        elseif self.view == "legacy" then TooltipLegacy(self, e)
         elseif self.view == "items" then TooltipItems(self, e)
         elseif self.view == "currency" then TooltipCurrency(self, e) else TooltipCharacter(self, e) end
     end)
@@ -719,7 +770,11 @@ local function MakeRow(parent, i)
         local e = self.entry
         if not e then return end
         if button == "LeftButton" then
-            if e.search then
+            if e.legacy then
+                local link = IsShiftKeyDown() and GetAchievementLink and GetAchievementLink(e.id)
+                local put = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
+                if link and put then put(link) end
+            elseif e.search then
                 local _, link = ((C_Item and C_Item.GetItemInfo) or GetItemInfo)(e.id)
                 if link and IsShiftKeyDown() and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
             elseif self.view == "items" and Chars.ShowGear then
@@ -873,8 +928,15 @@ local function BuildWindow()
     sb:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
     sb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     sb:Hide()
+    -- Legacy tab: which challenges
+    f.legacyShow = W.Dropdown(f, 130, function() return CUI.Legacy.Options() end, function() return DB().legacyShow or "started" end,
+        function(v) DB().legacyShow = v; offset = 0; Paint() end)
+    f.legacyShow:SetPoint("BOTTOMLEFT", 8, 5)
+    f.legacyShow:Hide()
     f.hint = W.Text(f, 10, T.dim, "RIGHT")
     f.hint:SetPoint("BOTTOMRIGHT", -10, 10)
+    f.hint:SetPoint("BOTTOMLEFT", 148, 10)
+    f.hint:SetWordWrap(false)
     f.hint:SetText("Click a character to see their gear")
     f.hint:Hide()
 
@@ -1036,6 +1098,9 @@ local function HookTooltips()
     end
 end
 
+-- is the Legacy tab open? (CysLegacy.lua asks before it reads anything)
+function Chars.OnLegacy() return frame ~= nil and frame:IsShown() and DB().view == "legacy" end
+
 function Chars:Toggle(view)
     if not frame then BuildWindow() end
     if view and VIEW_BY_KEY[view] then
@@ -1050,6 +1115,8 @@ end
 SLASH_CYSCHARS1 = "/cuichars"
 SLASH_CYSCHARS2 = "/cuirested"
 SLASH_CYSCHARS3 = "/cuigold"
+SLASH_CYSLEGACY1 = "/cyslegacy"
+SlashCmdList.CYSLEGACY = function() Chars:Toggle("legacy") end
 SlashCmdList.CYSCHARS = function(msg)
     msg = (msg or ""):lower():match("^%s*(%S*)")
     if msg == "probe" then -- what the game says about each currency on this character
@@ -1078,7 +1145,7 @@ SlashCmdList.CYSCHARS = function(msg)
         return
     end
     local view = (msg == "gold" and "gold") or (msg == "items" and "items") or ((msg == "currency" or msg == "currencies") and "currency")
-        or (msg == "rested" and "rested") or nil
+        or (msg == "rested" and "rested") or (msg == "legacy" and "legacy") or nil
     Chars:Toggle(view)
 end
 

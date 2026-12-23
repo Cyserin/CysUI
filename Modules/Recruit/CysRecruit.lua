@@ -356,6 +356,12 @@ function R.RemovedBefore(name, before)
         end
     end
     if sure then return sure, true end
+    -- Cys's Guild Hall keeps a do not invite list the officers share
+    local H = not before and CysGuildHall and CysGuildHall.History
+    if H and H.Banned then
+        local ban, exact, full = H.Banned(name)
+        if ban and (exact or not maybe) then return { ban = true, by = ban.by and Short(ban.by), t = ban.t, why = ban.why, n = Short(full) }, exact end
+    end
     return maybe, false
 end
 function R.NoteRemoved(name, by)
@@ -375,6 +381,10 @@ end
 -- "Removed by Bob, 3 Dec 2026" (sure) or "Someone named Stabby was removed ..." (maybe)
 function R.RemovedText(r, sure)
     local when = (r.by and ("by " .. r.by .. ", ") or "") .. date("%d %b %Y", r.t):gsub("^0", "")
+    if r.ban then
+        return (sure and "On the do not invite list" or "Someone named " .. (r.n or "?") .. " is on the do not invite list")
+            .. ((r.why or "") ~= "" and (": " .. r.why) or "") .. " (" .. when .. ")"
+    end
     if sure then return "Removed from the guild before: " .. when end
     return "Someone named " .. (r.n or "?") .. " was removed before: " .. when
 end
@@ -1165,7 +1175,7 @@ local function OnSystem(msg)
         if bk then R.RemoveLeft(bk) end
         R.Remove(who)
         local was, sure = R.RemovedBefore(who)
-        if was and CanGuildInvite and CanGuildInvite() then Print("|cFFFF7373" .. Short(who) .. " joined. " .. R.RemovedText(was, sure) .. ".|r") end
+        if was and not was.ban and CanGuildInvite and CanGuildInvite() then Print("|cFFFF7373" .. Short(who) .. " joined. " .. R.RemovedText(was, sure) .. ".|r") end
         StartWelcome(who)
         return
     end
@@ -1176,10 +1186,37 @@ end
 --------------------------------------------------------------------------------
 -- The window: status, Start / Stop, and the players who answered
 --------------------------------------------------------------------------------
-local WIDTH, HEADER_H, STRIP_H, ROW_H, MAX_ROWS = 340, 26, 74, 36, 8
-local LEFT_HEAD, LEFT_ROW, MAX_LEFT = 24, 20, 8
-local LV_ROW, LV_BAR = 15, 170
-local rows, leftRows, lvRows = {}, {}, {}
+local LOGO = "Interface\\AddOns\\CysUI\\Media\\CysLogo"
+local WIDTH, HEADER_H, STRIP_H, TAB_H, BODY_H, FOOT_H = 400, 44, 108, 28, 264, 26
+local TOP = HEADER_H + STRIP_H + TAB_H            -- where the lists start
+local FULL_H = TOP + BODY_H + FOOT_H
+local COMPACT_H = HEADER_H + STRIP_H + 2          -- folded to the controls
+local ROW_H, MAX_ROWS = 44, 6                     -- rows of the Replies and Follow up lists
+local LEFT_ROW, MAX_LEFT = 33, 8
+local LV_ROW, LV_BAR = 21, 190
+local CLASS_ART = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
+local rows, leftRows, lvRows, followRows = {}, {}, {}, {}
+local offsets = {}                                -- [tab] = rows scrolled down
+
+-- the four lists, one tab each; unread or new things put a gold dot on their tab
+R.TABS = {
+    { key = "replies", label = "Replies" },
+    { key = "follow",  label = "Follow up" },
+    { key = "left",    label = "Left" },
+    { key = "levels",  label = "Levels" },
+}
+function R.TabShown(key)
+    if key == "follow" then return db.followShow end
+    if key == "left" then return db.leftShow end
+    if key == "levels" then return db.levelsShow end
+    return true
+end
+function R.Tab() return db.tab and R.TabShown(db.tab) and db.tab or "replies" end
+function R.SetTab(key)
+    db.tab = key
+    if key == "left" then db.leftSeen = time() end
+    R.Refresh()
+end
 
 local function Ago(t)
     local s = time() - (t or time())
@@ -1198,34 +1235,67 @@ local function ClassColored(name, class)
 end
 R.ClassColored = ClassColored
 
-local function MakeRow(i)
-    local r = CreateFrame("Frame", nil, frame)
-    r:SetHeight(ROW_H)
+-- the class picture of a row; a plain grey square when the class isn't known
+local function ClassIcon(parent, size)
+    local box = CreateFrame("Frame", nil, parent)
+    box:SetSize(size, size)
+    W.Texture(box, "BACKGROUND", T.field):SetAllPoints()
+    box.art = box:CreateTexture(nil, "ARTWORK")
+    box.art:SetPoint("TOPLEFT", 1, -1); box.art:SetPoint("BOTTOMRIGHT", -1, 1)
+    box.edges = W.Border(box, 1, T.line, "OVERLAY")
+    function box:Set(class)
+        local c = class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class]
+        self.art:SetShown(c ~= nil)
+        if not c then return end
+        self.art:SetTexture(CLASS_ART)
+        -- a little zoom, so the round frame painted on the picture stays outside
+        local w, h = (c[2] - c[1]) * 0.08, (c[4] - c[3]) * 0.08
+        self.art:SetTexCoord(c[1] + w, c[2] - w, c[3] + h, c[4] - h)
+    end
+    return box
+end
+
+-- the parts every list row shares: hover light, hairline, x at the right
+local function BaseRow(kind, height, i, onRemove)
+    local r = CreateFrame(kind, nil, frame.body)
+    r:SetHeight(height)
+    r:SetPoint("TOPLEFT", 0, -(i - 1) * height)
+    r:SetPoint("TOPRIGHT", 0, -(i - 1) * height)
     r:EnableMouse(true)
-    r.hl = W.Texture(r, "BACKGROUND", T.hover); r.hl:SetAllPoints(); r.hl:Hide()
+    r.hl = W.Texture(r, "BACKGROUND", T.cardHover); r.hl:SetAllPoints(); r.hl:Hide()
     r.line = W.Texture(r, "BORDER", T.line)
-    r.line:SetPoint("BOTTOMLEFT", 8, 0); r.line:SetPoint("BOTTOMRIGHT", -8, 0); r.line:SetHeight(1)
+    r.line:SetPoint("BOTTOMLEFT", 12, 0); r.line:SetPoint("BOTTOMRIGHT", -12, 0); r.line:SetHeight(1)
+    if onRemove then
+        r.x = CreateFrame("Button", nil, r)
+        r.x:SetSize(18, 18)
+        r.x:SetPoint("RIGHT", -10, 0)
+        r.x.text = W.CloseGlyph(r.x, T.dim, true)
+        r.x:SetScript("OnEnter", function(s) s.text:SetTextColor(1, 0.3, 0.3) end)
+        r.x:SetScript("OnLeave", function(s) s.text:SetTextColor(T.dim[1], T.dim[2], T.dim[3]) end)
+        r.x:SetScript("OnClick", function() if r.entry then onRemove(r.entry) end end)
+    end
+    return r
+end
+
+local function MakeRow(i)
+    local r = BaseRow("Frame", ROW_H, i, function(e) R.Remove(e.name) end)
     r.new = W.Texture(r, "ARTWORK", T.accent) -- not read yet
-    r.new:SetPoint("TOPLEFT", 2, -5); r.new:SetPoint("BOTTOMLEFT", 2, 5); r.new:SetWidth(2)
-    r.name = W.Text(r, 12, { 1, 1, 1 })
-    r.name:SetPoint("TOPLEFT", 10, -4)
-    r.age = W.Text(r, 10, T.dim, "RIGHT")
-    r.say = W.Text(r, 11, T.desc)
-    r.say:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -3)
-    r.say:SetWordWrap(false)
-    r.x = CreateFrame("Button", nil, r)
-    r.x:SetSize(18, 18)
-    r.x:SetPoint("RIGHT", -6, 0)
-    r.x.text = CysUI.W.CloseGlyph(r.x, T.dim, true)
-    r.x:SetScript("OnEnter", function(s) s.text:SetTextColor(1, 0.3, 0.3) end)
-    r.x:SetScript("OnLeave", function(s) s.text:SetTextColor(T.dim[1], T.dim[2], T.dim[3]) end)
-    r.x:SetScript("OnClick", function() if r.entry then R.Remove(r.entry.name) end end)
-    r.inv = W.Button(r, 58, 20, "Invite", true)
-    r.inv:SetPoint("RIGHT", r.x, "LEFT", -4, 0)
+    r.new:SetPoint("TOPLEFT", 0, -1); r.new:SetPoint("BOTTOMLEFT", 0, 1); r.new:SetWidth(2)
+    r.icon = ClassIcon(r, 28)
+    r.icon:SetPoint("LEFT", 12, 0)
+    r.inv = W.Button(r, 60, 22, "Invite", true)
+    r.inv:SetPoint("RIGHT", r.x, "LEFT", -6, 0)
     r.inv:SetScript("OnClick", function() if r.entry then R.Invite(r.entry.name) end end)
-    r.age:SetPoint("RIGHT", r.inv, "LEFT", -8, 0)
-    r.age:SetPoint("TOP", r.name, "TOP")
-    r.say:SetPoint("RIGHT", r.inv, "LEFT", -8, 0)
+    r.age = W.Text(r, 11, T.dim, "RIGHT")
+    r.age:SetPoint("TOPRIGHT", r.inv, "TOPLEFT", -10, 2)
+    r.name = W.Text(r, 13, { 1, 1, 1 })
+    r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 10, 1)
+    r.name:SetPoint("RIGHT", r.age, "LEFT", -8, 0)
+    r.name:SetWordWrap(false)
+    r.say = W.Text(r, 12, W.GREY or T.desc)
+    r.say:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 10, -1)
+    r.say:SetPoint("RIGHT", r.inv, "LEFT", -10, 0)
+    r.say:SetWordWrap(false)
     r:SetScript("OnEnter", function(s)
         s.hl:Show()
         if not s.entry then return end
@@ -1240,34 +1310,23 @@ local function MakeRow(i)
     end)
     r:SetScript("OnLeave", function(s) s.hl:Hide(); GameTooltip:Hide() end)
     r:SetScript("OnMouseUp", function(s, b) if b == "LeftButton" and s.entry then R.ToggleChat(s.entry) end end)
-    r:SetPoint("TOPLEFT", 1, -(HEADER_H + STRIP_H + (i - 1) * ROW_H))
-    r:SetPoint("TOPRIGHT", -1, -(HEADER_H + STRIP_H + (i - 1) * ROW_H))
     rows[i] = r
     return r
 end
 
 local function MakeLeftRow(i)
-    local r = CreateFrame("Frame", nil, frame)
-    r:SetHeight(LEFT_ROW)
-    r:EnableMouse(true)
-    r.hl = W.Texture(r, "BACKGROUND", T.hover); r.hl:SetAllPoints(); r.hl:Hide()
-    r.name = W.Text(r, 11, { 1, 1, 1 })
-    r.name:SetPoint("LEFT", 10, 0)
-    r.name:SetWordWrap(false)
-    r.x = CreateFrame("Button", nil, r)
-    r.x:SetSize(18, 18)
-    r.x:SetPoint("RIGHT", -6, 0)
-    r.x.text = CysUI.W.CloseGlyph(r.x, T.dim, true)
-    r.x:SetScript("OnEnter", function(s) s.text:SetTextColor(1, 0.3, 0.3) end)
-    r.x:SetScript("OnLeave", function(s) s.text:SetTextColor(T.dim[1], T.dim[2], T.dim[3]) end)
-    r.x:SetScript("OnClick", function()
-        if not r.entry then return end
-        if IsShiftKeyDown() then R.ForgetRemoved(r.entry.full or r.entry.name) end
-        R.RemoveLeft(r.entry.key)
+    local r = BaseRow("Frame", LEFT_ROW, i, function(e)
+        if IsShiftKeyDown() then R.ForgetRemoved(e.full or e.name) end
+        R.RemoveLeft(e.key)
     end)
-    r.age = W.Text(r, 10, T.dim, "RIGHT")
-    r.age:SetPoint("RIGHT", r.x, "LEFT", -4, 0)
+    r.icon = ClassIcon(r, 22)
+    r.icon:SetPoint("LEFT", 12, 0)
+    r.age = W.Text(r, 11, T.dim, "RIGHT")
+    r.age:SetPoint("RIGHT", r.x, "LEFT", -8, 0)
+    r.name = W.Text(r, 12, { 1, 1, 1 })
+    r.name:SetPoint("LEFT", r.icon, "RIGHT", 10, 0)
     r.name:SetPoint("RIGHT", r.age, "LEFT", -8, 0)
+    r.name:SetWordWrap(false)
     r:SetScript("OnEnter", function(s)
         s.hl:Show()
         local e = s.entry
@@ -1302,11 +1361,8 @@ local function LeftLine(e)
 end
 
 local function StatusText()
-    if R.running then
-        local s = "|cFF33FF66Recruiting|r"
-        return s .. "  |cFF999999" .. session.whispered .. " whispered, " .. session.replies .. " replies, " .. session.joined .. " joined|r"
-    end
-    return "|cFF999999Stopped|r  |cFF999999" .. session.whispered .. " whispered this session|r"
+    if R.running then return "|cFF33FF66Recruiting|r" end
+    return "Stopped"
 end
 
 local NextLine
@@ -1339,7 +1395,7 @@ end
 local function BuildWindow()
     local f = CreateFrame("Frame", "CysRecruitFrame", UIParent)
     frame = f
-    f:SetSize(WIDTH, HEADER_H + STRIP_H + 30)
+    f:SetSize(WIDTH, db.compact and COMPACT_H or FULL_H)
     f:SetFrameStrata("MEDIUM")
     f:SetClampedToScreen(true)
     f:SetMovable(true)
@@ -1347,56 +1403,90 @@ local function BuildWindow()
     f:Hide()
     if db.pos then f:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4])
     else f:SetPoint("LEFT", UIParent, "LEFT", 40, 80) end
-    W.Texture(f, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.94 }):SetAllPoints()
+    W.Texture(f, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.97 }):SetAllPoints()
     W.Border(f, 1, T.border, "BORDER")
 
+    -- header: crest, name, what it is doing, fold / settings / close
     local header = CreateFrame("Frame", nil, f)
     header:SetPoint("TOPLEFT", 1, -1); header:SetPoint("TOPRIGHT", -1, -1)
     header:SetHeight(HEADER_H)
     W.Texture(header, "BACKGROUND", T.header):SetAllPoints()
-    local hline = W.Texture(header, "BORDER", T.border)
+    local hline = W.Texture(header, "BORDER", T.line)
     hline:SetPoint("BOTTOMLEFT"); hline:SetPoint("BOTTOMRIGHT"); hline:SetHeight(1)
     header:EnableMouse(true)
     header:RegisterForDrag("LeftButton")
     header:SetScript("OnDragStart", function() f:StartMoving() end)
     header:SetScript("OnDragStop", function()
         f:StopMovingOrSizing()
-        local p, _, rp, x, y = f:GetPoint(1)
-        if p then db.pos = { p, rp, x, y } end
+        R.HoldTop()
         R.PlaceChat()
     end)
     local icon = header:CreateTexture(nil, "ARTWORK")
-    icon:SetSize(16, 16)
-    icon:SetPoint("LEFT", 8, 0)
-    icon:SetTexture("Interface\\Icons\\INV_Misc_Note_02")
-    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    local title = W.Text(header, 12, T.accent)
-    title:SetPoint("LEFT", icon, "RIGHT", 6, 0)
+    icon:SetSize(30, 30)
+    icon:SetPoint("LEFT", 10, 0)
+    icon:SetTexture(LOGO)
+    local title = W.Text(header, 15, T.accent)
+    title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10, 1)
     title:SetText("Guild Recruiter")
+    f.status = W.Text(header, 11, W.GREY or T.desc)
+    f.status:SetPoint("BOTTOMLEFT", icon, "BOTTOMRIGHT", 10, -1)
+    f.status:SetPoint("RIGHT", header, "RIGHT", -120, 0)
+    f.status:SetWordWrap(false)
     local close = CreateFrame("Button", nil, header)
     close:SetSize(22, 22)
-    close:SetPoint("RIGHT", -4, 0)
-    close.text = CysUI.W.CloseGlyph(close, { 1, 1, 1 })
+    close:SetPoint("RIGHT", -10, 0)
+    close.text = W.CloseGlyph(close, { 1, 1, 1 })
     close:SetScript("OnEnter", function(s) s.text:SetTextColor(1, 0.3, 0.3) end)
     close:SetScript("OnLeave", function(s) s.text:SetTextColor(1, 1, 1) end)
     close:SetScript("OnClick", function() f:Hide(); R.closed = true end)
+    f.fold = CreateFrame("Button", nil, header)
+    f.fold:SetSize(22, 22)
+    f.fold:SetPoint("RIGHT", close, "LEFT", -4, 0)
+    f.fold.glyph = W.Glyph(f.fold, "up", 9, T.dim, 1.5)
+    f.fold.glyph:SetPoint("CENTER")
+    f.fold:SetScript("OnEnter", function(s)
+        s.glyph:SetColor(T.accent)
+        GameTooltip:SetOwner(s, "ANCHOR_TOP")
+        GameTooltip:AddLine(db.compact and "Show the lists" or "Fold the lists away")
+        GameTooltip:Show()
+    end)
+    f.fold:SetScript("OnLeave", function(s) s.glyph:SetColor(T.dim); GameTooltip:Hide() end)
+    f.fold:SetScript("OnClick", function() db.compact = not db.compact; GameTooltip:Hide(); R.HoldTop(); R.Refresh() end)
     local gear = CreateFrame("Button", nil, header)
-    gear:SetSize(54, 22)
-    gear:SetPoint("RIGHT", close, "LEFT", -2, 0)
-    gear.text = W.Text(gear, 10, T.dim, "RIGHT")
+    gear:SetSize(48, 22)
+    gear:SetPoint("RIGHT", f.fold, "LEFT", -6, 0)
+    gear.text = W.Text(gear, 11, T.dim, "RIGHT")
     gear.text:SetPoint("RIGHT")
     gear.text:SetText("Settings")
     gear:SetScript("OnEnter", function(s) s.text:SetTextColor(T.accent[1], T.accent[2], T.accent[3]) end)
     gear:SetScript("OnLeave", function(s) s.text:SetTextColor(T.dim[1], T.dim[2], T.dim[3]) end)
     gear:SetScript("OnClick", function() CUI:OpenConfig("Guild Recruiter") end)
 
-    f.status = W.Text(f, 11, { 1, 1, 1 })
-    f.status:SetPoint("TOPLEFT", 10, -(HEADER_H + 7))
-    f.status:SetPoint("RIGHT", f, "RIGHT", -90, 0)
-    f.status:SetWordWrap(false)
-    f.next = W.Text(f, 11, T.desc)
-    f.next:SetPoint("TOPLEFT", f.status, "BOTTOMLEFT", 0, -5)
-    f.next:SetPoint("RIGHT", f, "RIGHT", -90, 0)
+    -- this session in numbers, and Start / Stop
+    f.tiles = {}
+    for i, name in ipairs({ "Whispered", "Replies", "Joined" }) do
+        local t = CreateFrame("Frame", nil, f)
+        t:SetSize(88, 40)
+        t:SetPoint("TOPLEFT", 12 + (i - 1) * 94, -(HEADER_H + 11))
+        W.Texture(t, "BACKGROUND", T.card):SetAllPoints()
+        W.Border(t, 1, T.line, "BORDER")
+        t.num = W.Text(t, 16, { 1, 1, 1 })
+        t.num:SetPoint("TOPLEFT", 9, -4)
+        t.label = W.Text(t, 10, T.dim)
+        t.label:SetPoint("BOTTOMLEFT", 9, 5)
+        t.label:SetText(name)
+        f.tiles[i] = t
+    end
+    f.toggle = W.Button(f, 88, 40, "Start", true)
+    f.toggle:SetPoint("TOPRIGHT", -12, -(HEADER_H + 11))
+    f.toggle:SetScript("OnClick", function()
+        if R.running then R.Stop() else R.Start() end
+    end)
+
+    -- what happens next
+    f.next = W.Text(f, 12, T.desc)
+    f.next:SetPoint("TOPLEFT", 12, -(HEADER_H + 58))
+    f.next:SetPoint("RIGHT", f, "RIGHT", -12, 0)
     f.next:SetWordWrap(false)
     -- in hand-send mode the line is a button: click it to open chat with the next whisper typed
     f.nextBtn = CreateFrame("Button", nil, f)
@@ -1411,14 +1501,10 @@ local function BuildWindow()
         GameTooltip:Show()
     end)
     f.nextBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    f.toggle = W.Button(f, 70, 22, "Start", true)
-    f.toggle:SetPoint("TOPRIGHT", -8, -(HEADER_H + 10))
-    f.toggle:SetScript("OnClick", function()
-        if R.running then R.Stop() else R.Start() end
-    end)
+
     -- who to look for (the same choice as on the settings page)
     local lf = W.Text(f, 11, T.dim)
-    lf:SetPoint("TOPLEFT", 10, -(HEADER_H + 49))
+    lf:SetPoint("TOPLEFT", 12, -(HEADER_H + 82))
     lf:SetText("Looking for")
     f.target = W.Dropdown(f, 150, R.TARGETS, function() return db.target end, R.SetTarget)
     f.target:SetPoint("LEFT", lf, "RIGHT", 8, 0)
@@ -1438,60 +1524,61 @@ local function BuildWindow()
         GameTooltip:Show()
     end)
     f.target:HookScript("OnClick", function() GameTooltip:Hide() end)
-    local sline = W.Texture(f, "BORDER", T.line)
-    sline:SetPoint("TOPLEFT", 8, -(HEADER_H + STRIP_H - 1)); sline:SetPoint("TOPRIGHT", -8, -(HEADER_H + STRIP_H - 1)); sline:SetHeight(1)
-    f.empty = W.Text(f, 11, T.dim, "CENTER")
-    f.empty:SetPoint("TOP", 0, -(HEADER_H + STRIP_H + 8))
-    f.empty:SetText("Players who answer show here.")
-    f.more = W.Text(f, 10, T.dim, "CENTER")
-    f.others = W.Text(f, 10, T.desc)
-    f.others:SetPoint("RIGHT", f, "RIGHT", -10, 0)
-    f.others:SetWordWrap(true)
+    f.range = W.Text(f, 11, T.dim, "RIGHT")
+    f.range:SetPoint("TOPRIGHT", -12, -(HEADER_H + 82))
 
-    -- Follow up: header line (click folds it) + small rows
-    local fh = CreateFrame("Button", nil, f)
-    f.followHead = fh
-    fh:SetHeight(LEFT_HEAD)
-    fh.line = W.Texture(fh, "BORDER", T.line)
-    fh.line:SetPoint("TOPLEFT", 7, 0); fh.line:SetPoint("TOPRIGHT", -7, 0); fh.line:SetHeight(1)
-    fh.text = W.Text(fh, 11, T.accent)
-    fh.text:SetPoint("LEFT", 10, -1)
-    fh.fold = W.Text(fh, 10, T.dim, "RIGHT")
-    fh.fold:SetPoint("RIGHT", -10, -1)
-    fh:SetScript("OnEnter", function(s) s.fold:SetTextColor(T.accent[1], T.accent[2], T.accent[3]) end)
-    fh:SetScript("OnLeave", function(s) s.fold:SetTextColor(T.dim[1], T.dim[2], T.dim[3]) end)
-    fh:SetScript("OnClick", function() db.followFolded = not db.followFolded; R.Refresh() end)
-    f.followMore = W.Text(f, 10, T.dim, "CENTER")
+    -- tabs over the lists
+    local lists = CreateFrame("Frame", nil, f)
+    f.lists = lists
+    lists:SetPoint("TOPLEFT", 1, -(HEADER_H + STRIP_H)); lists:SetPoint("BOTTOMRIGHT", -1, 1)
+    local bar = W.Texture(lists, "BACKGROUND", T.header)
+    bar:SetPoint("TOPLEFT"); bar:SetPoint("TOPRIGHT"); bar:SetHeight(TAB_H)
+    local tline = W.Texture(lists, "BORDER", T.line)
+    tline:SetPoint("TOPLEFT", 0, 0); tline:SetPoint("TOPRIGHT", 0, 0); tline:SetHeight(1)
+    local bline = W.Texture(lists, "BORDER", T.line)
+    bline:SetPoint("TOPLEFT", 0, -TAB_H); bline:SetPoint("TOPRIGHT", 0, -TAB_H); bline:SetHeight(1)
+    f.tabs = {}
+    for _, t in ipairs(R.TABS) do
+        local b = CreateFrame("Button", nil, lists)
+        b:SetHeight(TAB_H)
+        b.key, b.label = t.key, t.label
+        b.text = W.Text(b, 12, T.dim, "CENTER")
+        b.text:SetPoint("CENTER", 0, 0)
+        b.line = W.Texture(b, "ARTWORK", T.tint)
+        b.line:SetPoint("BOTTOMLEFT", 8, 0); b.line:SetPoint("BOTTOMRIGHT", -8, 0); b.line:SetHeight(2)
+        b.dot = W.Texture(b, "ARTWORK", T.accent)
+        b.dot:SetSize(5, 5)
+        b.dot:SetPoint("LEFT", b.text, "RIGHT", 4, 4)
+        b:SetScript("OnEnter", function(s) if not s.on then s.text:SetTextColor(1, 1, 1) end end)
+        b:SetScript("OnLeave", function(s) R.PaintTab(s) end)
+        b:SetScript("OnClick", function(s) R.SetTab(s.key) end)
+        f.tabs[t.key] = b
+    end
 
-    -- Left the guild: header line (click folds it) + small rows
-    local lh = CreateFrame("Button", nil, f)
-    f.leftHead = lh
-    lh:SetHeight(LEFT_HEAD)
-    lh.line = W.Texture(lh, "BORDER", T.line)
-    lh.line:SetPoint("TOPLEFT", 7, 0); lh.line:SetPoint("TOPRIGHT", -7, 0); lh.line:SetHeight(1)
-    lh.text = W.Text(lh, 11, T.accent)
-    lh.text:SetPoint("LEFT", 10, -1)
-    lh.fold = W.Text(lh, 10, T.dim, "RIGHT")
-    lh.fold:SetPoint("RIGHT", -10, -1)
-    lh:SetScript("OnEnter", function(s) s.fold:SetTextColor(T.accent[1], T.accent[2], T.accent[3]) end)
-    lh:SetScript("OnLeave", function(s) s.fold:SetTextColor(T.dim[1], T.dim[2], T.dim[3]) end)
-    lh:SetScript("OnClick", function() db.leftFolded = not db.leftFolded; R.Refresh() end)
-    f.leftMore = W.Text(f, 10, T.dim, "CENTER")
+    -- the list of the open tab; the mouse wheel scrolls it
+    f.body = CreateFrame("Frame", nil, lists)
+    f.body:SetPoint("TOPLEFT", 0, -TAB_H); f.body:SetPoint("TOPRIGHT", 0, -TAB_H)
+    f.body:SetHeight(BODY_H)
+    f.body:EnableMouseWheel(true)
+    f.body:SetScript("OnMouseWheel", function(_, delta)
+        local tab = R.Tab()
+        offsets[tab] = max(0, (offsets[tab] or 0) - delta)
+        R.Refresh()
+    end)
+    f.empty = W.Text(f.body, 12, T.dim, "CENTER")
+    f.empty:SetPoint("LEFT", 30, 0); f.empty:SetPoint("RIGHT", -30, 0)
+    f.empty:SetWordWrap(true)
+    f.empty:SetSpacing(3)
 
-    -- Guild levels: header line (click folds it) + one row per level bracket
-    local vh = CreateFrame("Button", nil, f)
-    f.lvHead = vh
-    vh:SetHeight(LEFT_HEAD)
-    vh.line = W.Texture(vh, "BORDER", T.line)
-    vh.line:SetPoint("TOPLEFT", 7, 0); vh.line:SetPoint("TOPRIGHT", -7, 0); vh.line:SetHeight(1)
-    vh.text = W.Text(vh, 11, T.accent)
-    vh.text:SetPoint("LEFT", 10, -1)
-    vh.fold = W.Text(vh, 10, T.dim, "RIGHT")
-    vh.fold:SetPoint("RIGHT", -10, -1)
-    vh:SetScript("OnEnter", function(s) s.fold:SetTextColor(T.accent[1], T.accent[2], T.accent[3]) end)
-    vh:SetScript("OnLeave", function(s) s.fold:SetTextColor(T.dim[1], T.dim[2], T.dim[3]) end)
-    vh:SetScript("OnClick", function() db.levelsFolded = not db.levelsFolded; R.Refresh() end)
-    vh:Hide()
+    -- footer: how far the list goes, and who else is recruiting
+    local fline = W.Texture(lists, "BORDER", T.line)
+    fline:SetPoint("BOTTOMLEFT", 0, FOOT_H - 1); fline:SetPoint("BOTTOMRIGHT", 0, FOOT_H - 1); fline:SetHeight(1)
+    f.more = W.Text(lists, 11, T.dim, "RIGHT")
+    f.more:SetPoint("BOTTOMRIGHT", -12, 7)
+    f.others = W.Text(lists, 11, T.desc)
+    f.others:SetPoint("BOTTOMLEFT", 12, 7)
+    f.others:SetPoint("RIGHT", f.more, "LEFT", -10, 0)
+    f.others:SetWordWrap(false)
 
     local acc, slow = 0, 0
     f:SetScript("OnUpdate", function(_, el)
@@ -1499,9 +1586,75 @@ local function BuildWindow()
         if slow > 30 then slow = 0; R.Refresh() end -- ages, and yes answers moving to Follow up
         if acc < 0.5 then return end
         acc = 0
-        f.status:SetText(StatusText())
-        f.next:SetText(NextText())
+        R.PaintStatus()
     end)
+end
+
+-- keep the window hanging from its top left corner, so folding it doesn't make it jump
+function R.HoldTop()
+    local l, t = frame:GetLeft(), frame:GetTop()
+    if not (l and t) then return end
+    db.pos = { "TOPLEFT", "BOTTOMLEFT", l, t }
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
+end
+
+function R.PaintStatus()
+    frame.status:SetText(StatusText())
+    frame.next:SetText(NextText())
+    frame.tiles[1].num:SetText(session.whispered)
+    frame.tiles[2].num:SetText(session.replies)
+    frame.tiles[3].num:SetText(session.joined)
+end
+
+function R.PaintTab(b)
+    b.on = R.Tab() == b.key
+    b.line:SetShown(b.on)
+    local c = b.on and T.accent or W.GREY or T.desc
+    b.text:SetTextColor(c[1], c[2], c[3])
+end
+-- the tabs, with how many are in each list; counts = { [key] = number }, news = { [key] = true }
+function R.PaintTabs(counts, news)
+    local x = 6
+    for _, t in ipairs(R.TABS) do
+        local b = frame.tabs[t.key]
+        local show = R.TabShown(t.key)
+        b:SetShown(show and true or false)
+        if show then
+            local n = counts[t.key] or 0
+            b.text:SetText(t.label .. (n > 0 and t.key ~= "levels" and ("  |cFF999999" .. n .. "|r") or ""))
+            b.dot:SetShown(news[t.key] and R.Tab() ~= t.key or false)
+            b:SetWidth((b.text:GetStringWidth() or 40) + 26)
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", x, 0)
+            x = x + b:GetWidth()
+            R.PaintTab(b)
+        end
+    end
+end
+
+-- which part of a list shows: first index - 1, rows shown. Also the "3-8 of 12" at the bottom.
+local function ListPart(tab, total, fit)
+    local off = max(0, min(offsets[tab] or 0, total - fit))
+    offsets[tab] = off
+    local shown = min(total - off, fit)
+    if total > fit then frame.more:SetText((off + 1) .. "-" .. (off + shown) .. " of " .. total .. ", scroll for more") end
+    return off, shown
+end
+-- fill a list's rows: make(i) builds one, paint(row, entry) writes it
+local function FillList(pool, tab, list, fit, make, paint)
+    local on = R.Tab() == tab
+    local off, shown = 0, 0
+    if on then off, shown = ListPart(tab, #list, fit) end
+    for i = 1, max(shown, #pool) do
+        local e = i <= shown and list[off + i] or nil
+        local r = pool[i] or (e and make(i))
+        if r then
+            r.entry = e
+            r:SetShown(e ~= nil)
+            if e then paint(r, e) end
+        end
+    end
 end
 
 --------------------------------------------------------------------------------
@@ -1509,7 +1662,7 @@ end
 -- pick a ready-made answer (it goes into the box, nothing is sent until you press Enter or Send), and the
 -- /ginvite line to copy sits at the bottom.
 --------------------------------------------------------------------------------
-local CHAT_W, CHAT_H = 320, 350
+local CHAT_W, CHAT_H = 340, FULL_H
 local chat, menu
 local drafts = setmetatable({}, { __mode = "k" }) -- typed but not sent, per player
 
@@ -1594,32 +1747,34 @@ local function BuildChat()
     c:SetSize(CHAT_W, CHAT_H)
     c:EnableMouse(true)
     c:Hide()
-    W.Texture(c, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.94 }):SetAllPoints()
+    W.Texture(c, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.97 }):SetAllPoints()
     W.Border(c, 1, T.border, "BORDER")
     local header = CreateFrame("Frame", nil, c)
     header:SetPoint("TOPLEFT", 1, -1); header:SetPoint("TOPRIGHT", -1, -1)
     header:SetHeight(HEADER_H)
     W.Texture(header, "BACKGROUND", T.header):SetAllPoints()
-    local hline = W.Texture(header, "BORDER", T.border)
+    local hline = W.Texture(header, "BORDER", T.line)
     hline:SetPoint("BOTTOMLEFT"); hline:SetPoint("BOTTOMRIGHT"); hline:SetHeight(1)
-    c.title = W.Text(header, 12, { 1, 1, 1 })
-    c.title:SetPoint("LEFT", 10, 0); c.title:SetPoint("RIGHT", -30, 0)
+    c.icon = ClassIcon(header, 28)
+    c.icon:SetPoint("LEFT", 10, 0)
+    c.title = W.Text(header, 14, { 1, 1, 1 })
+    c.title:SetPoint("TOPLEFT", c.icon, "TOPRIGHT", 10, 1); c.title:SetPoint("RIGHT", -36, 0)
     c.title:SetWordWrap(false)
     local close = CreateFrame("Button", nil, header)
     close:SetSize(22, 22)
-    close:SetPoint("RIGHT", -4, 0)
+    close:SetPoint("RIGHT", -10, 0)
     close.text = W.CloseGlyph(close, { 1, 1, 1 })
     close:SetScript("OnEnter", function(s) s.text:SetTextColor(1, 0.3, 0.3) end)
     close:SetScript("OnLeave", function(s) s.text:SetTextColor(1, 1, 1) end)
     close:SetScript("OnClick", function() R.CloseChat() end)
-    c.state = W.Text(c, 11, T.desc)
-    c.state:SetPoint("TOPLEFT", 10, -(HEADER_H + 7)); c.state:SetPoint("RIGHT", c, "RIGHT", -10, 0)
+    c.state = W.Text(header, 11, W.GREY or T.desc)
+    c.state:SetPoint("BOTTOMLEFT", c.icon, "BOTTOMRIGHT", 10, -1); c.state:SetPoint("RIGHT", -36, 0)
     c.state:SetWordWrap(false)
 
     -- the conversation, newest at the bottom; the mouse wheel scrolls it
     local scroll = CreateFrame("ScrollFrame", nil, c)
     c.scroll = scroll
-    scroll:SetPoint("TOPLEFT", 10, -(HEADER_H + 26))
+    scroll:SetPoint("TOPLEFT", 10, -(HEADER_H + 10))
     scroll:SetPoint("BOTTOMRIGHT", -10, 112)
     c.page = CreateFrame("Frame", nil, scroll)
     c.page:SetSize(CHAT_W - 20, 10)
@@ -1760,6 +1915,7 @@ function R.PaintChat()
     local e = chat and chat.entry
     if not e then return end
     if InBox(e.name) ~= e then R.CloseChat(); return end -- joined, or taken off the list
+    chat.icon:Set(e.class)
     chat.title:SetText(ClassColored(e.name, e.class) .. (e.lvl and ("  |cFF999999" .. e.lvl .. "|r") or ""))
     local was, sure = R.RemovedBefore(e.name)
     if was then chat.state:SetText("|cFFFF7373" .. R.RemovedText(was, sure) .. "|r")
@@ -1818,28 +1974,25 @@ end
 --------------------------------------------------------------------------------
 -- Follow up: said yes, not in the guild yet
 --------------------------------------------------------------------------------
-local FOLLOW_ROW, MAX_FOLLOW = 22, 8
-local followRows = {}
-local function MakeFollowRow(i)
-    local r = CreateFrame("Button", nil, frame)
-    r:SetHeight(FOLLOW_ROW)
-    r.hl = W.Texture(r, "BACKGROUND", T.hover); r.hl:SetAllPoints(); r.hl:Hide()
-    r.x = CreateFrame("Button", nil, r)
-    r.x:SetSize(18, 18)
-    r.x:SetPoint("RIGHT", -6, 0)
-    r.x.text = W.CloseGlyph(r.x, T.dim, true)
-    r.x:SetScript("OnEnter", function(s) s.text:SetTextColor(1, 0.3, 0.3) end)
-    r.x:SetScript("OnLeave", function(s) s.text:SetTextColor(T.dim[1], T.dim[2], T.dim[3]) end)
-    r.x:SetScript("OnClick", function() if r.entry then R.Remove(r.entry.name) end end)
-    r.ask = W.Button(r, 58, 18, "Remind")
-    r.ask:SetPoint("RIGHT", r.x, "LEFT", -4, 0)
+function R.MakeFollowRow(i)
+    local r = BaseRow("Button", ROW_H, i, function(e) R.Remove(e.name) end)
+    r.new = W.Texture(r, "ARTWORK", T.accent) -- not read yet
+    r.new:SetPoint("TOPLEFT", 0, -1); r.new:SetPoint("BOTTOMLEFT", 0, 1); r.new:SetWidth(2)
+    r.icon = ClassIcon(r, 28)
+    r.icon:SetPoint("LEFT", 12, 0)
+    r.ask = W.Button(r, 64, 22, "Remind")
+    r.ask:SetPoint("RIGHT", r.x, "LEFT", -6, 0)
     r.ask:SetScript("OnClick", function() if r.entry then R.Remind(r.entry) end end)
-    r.age = W.Text(r, 10, T.dim, "RIGHT")
-    r.age:SetPoint("RIGHT", r.ask, "LEFT", -8, 0)
-    r.name = W.Text(r, 11, { 1, 1, 1 })
-    r.name:SetPoint("LEFT", 10, 0)
+    r.age = W.Text(r, 11, T.dim, "RIGHT")
+    r.age:SetPoint("TOPRIGHT", r.ask, "TOPLEFT", -10, 2)
+    r.name = W.Text(r, 13, { 1, 1, 1 })
+    r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 10, 1)
     r.name:SetPoint("RIGHT", r.age, "LEFT", -8, 0)
     r.name:SetWordWrap(false)
+    r.say = W.Text(r, 12, W.GREY or T.desc)
+    r.say:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 10, -1)
+    r.say:SetPoint("RIGHT", r.ask, "LEFT", -10, 0)
+    r.say:SetWordWrap(false)
     r:SetScript("OnEnter", function(s)
         s.hl:Show()
         local e = s.entry
@@ -1863,195 +2016,127 @@ local function MakeFollowRow(i)
 end
 function R.ToggleChat(e) if R.ChatOn(e) then R.CloseChat() else R.OpenChat(e) end end
 
--- the Follow up section under the replies; returns the new window height
-function R.PaintFollow(y)
-    local list = {}
-    for _, e in ipairs(Box()) do if R.Ours(e) and R.Following(e) then list[#list + 1] = e end end
-    -- the ones who heard nothing for longest first
-    table.sort(list, function(a, b)
-        local _, ta = R.StateOf(a)
-        local _, tb = R.StateOf(b)
-        if ta ~= tb then return ta < tb end
-        return a.name < b.name
-    end)
-    local fh = frame.followHead
-    fh:SetShown(#list > 0)
-    local shown = 0
-    if #list > 0 then
-        fh:ClearAllPoints()
-        fh:SetPoint("TOPLEFT", 1, -y); fh:SetPoint("TOPRIGHT", -1, -y)
-        fh.text:SetText("Follow up  |cFF999999(" .. #list .. " said yes, not in the guild yet)|r")
-        fh.fold:SetText(db.followFolded and "Show" or "Hide")
-        y = y + LEFT_HEAD
-        if not db.followFolded then shown = min(#list, MAX_FOLLOW) end
-    end
-    for i = 1, max(shown, #followRows) do
-        local e = i <= shown and list[i] or nil
-        local r = followRows[i] or (e and MakeFollowRow(i))
-        if r then
-            r.entry = e
-            r:SetShown(e ~= nil)
-            if e then
-                r:ClearAllPoints()
-                r:SetPoint("TOPLEFT", 1, -(y + (i - 1) * FOLLOW_ROW))
-                r:SetPoint("TOPRIGHT", -1, -(y + (i - 1) * FOLLOW_ROW))
-                local text, t = R.StateOf(e)
-                r.name:SetText(ClassColored(e.name, e.class) .. "  " .. (e.maybeIn and "|cFFFFD100in the guild?|r" or text))
-                r.age:SetText(Ago(t))
-            end
-        end
-    end
-    y = y + shown * FOLLOW_ROW
-    if shown > 0 and #list > shown then
-        frame.followMore:ClearAllPoints()
-        frame.followMore:SetPoint("TOP", 0, -(y + 2))
-        frame.followMore:SetText("+" .. (#list - shown) .. " more")
-        frame.followMore:Show()
-        y = y + 16
-    else
-        frame.followMore:Hide()
-    end
-    if #list > 0 then y = y + 4 end
-    return y
+function R.PaintFollow(r, e)
+    local text, t = R.StateOf(e)
+    r.icon:Set(e.class)
+    r.new:SetShown(e.unread and true or false)
+    r.name:SetText(ClassColored(e.name, e.class) .. (e.lvl and ("  |cFF999999" .. e.lvl .. "|r") or ""))
+    r.say:SetText(e.maybeIn and "|cFFFFD100in the guild?|r" or text)
+    r.age:SetText(Ago(t))
 end
 
+local EMPTY = {
+    replies = "Nobody waiting for an answer.\nPlayers who reply to your message show up here.",
+    follow = "Nobody to follow up.\nPlayers who said yes but aren't in the guild yet land here.",
+    left = "Nobody left the guild lately.",
+    levels = "No guild roster read yet.\nOpen the guild window once.",
+}
 function R.Refresh(show)
     if not frame then
         if not show and not R.running then return end
         BuildWindow()
     end
     PruneBox()
-    local box = Box()
+    PruneLeft()
     if show and not R.closed then frame:Show() end
     if not frame:IsShown() then return end
+    frame:SetHeight(db.compact and COMPACT_H or FULL_H)
+    frame.lists:SetShown(not db.compact)
+    frame.fold.glyph:SetKind(db.compact and "down" or "up")
     frame.toggle:SetLabel(R.running and "Stop" or "Start")
-    frame.status:SetText(StatusText())
-    frame.next:SetText(NextText())
+    frame.range:SetText("Levels |cFFFFFFFF" .. (db.lo == db.hi and db.lo or (db.lo .. "-" .. db.hi)) .. "|r")
+    R.PaintStatus()
+
+    local replies, follow, news = {}, {}, {}
+    for _, e in ipairs(Box()) do
+        if R.Ours(e) then
+            local list = R.Following(e) and follow or replies
+            list[#list + 1] = e
+            if e.unread then news[list == follow and "follow" or "replies"] = true end
+        end
+    end
     -- interested first, then questions; newest first inside each
-    local list = {}
-    for _, e in ipairs(box) do if R.Ours(e) and not R.Following(e) then list[#list + 1] = e end end
-    table.sort(list, function(a, b)
+    table.sort(replies, function(a, b)
         if (a.kind == "yes") ~= (b.kind == "yes") then return a.kind == "yes" end
         if (a.t or 0) ~= (b.t or 0) then return (a.t or 0) > (b.t or 0) end
         return a.name < b.name
     end)
-    local canInvite = CanGuildInvite and CanGuildInvite()
-    local shown = min(#list, MAX_ROWS)
-    for i = 1, max(shown, #rows) do
-        local e = list[i]
-        local r = rows[i] or (e and MakeRow(i))
-        if r then
-            r.entry = e
-            r:SetShown(e ~= nil and i <= shown)
-            if e and i <= shown then
-                local color = e.kind == "yes" and "|cFFFFD100" or "|cFFFFFFFF"
-                local tag = e.declined and "  |cFFFF5555declined|r" or (e.invited and "  |cFF33FF66invited|r" or "")
-                local was, sure = R.RemovedBefore(e.name)
-                if was and tag == "" then tag = sure and "  |cFFFF7373removed before|r" or "  |cFFFF7373removed before?|r" end
-                r.name:SetText(ClassColored(e.name, e.class) .. (e.kind == "yes" and "  " .. color .. "wants to join|r" or "  " .. color .. "replied|r") .. tag)
-                r.say:SetText('"' .. (e.text or "") .. '"')
-                r.new:SetShown(e.unread and true or false)
-                r.age:SetText(Ago(e.t))
-                r.inv:SetActive(canInvite and true or false)
-            end
-        end
+    -- the ones who heard nothing for longest first
+    table.sort(follow, function(a, b)
+        local _, ta = R.StateOf(a)
+        local _, tb = R.StateOf(b)
+        if ta ~= tb then return ta < tb end
+        return a.name < b.name
+    end)
+    local left = db.leftShow and Left() or {}
+    if R.Tab() == "left" then db.leftSeen = time() end
+    for _, e in ipairs(left) do if (e.t or 0) > (db.leftSeen or 0) then news.left = true end end
+    local levels, total = R.Levels()
+    if total == 0 then levels = {} end
+
+    if not db.compact then
+        frame.more:SetText("")
+        R.PaintTabs({ replies = #replies, follow = #follow, left = #left, levels = total }, news)
+        local canInvite = CanGuildInvite and CanGuildInvite()
+        FillList(rows, "replies", replies, MAX_ROWS, MakeRow, function(r, e) R.PaintReply(r, e, canInvite) end)
+        FillList(followRows, "follow", follow, MAX_ROWS, R.MakeFollowRow, R.PaintFollow)
+        FillList(leftRows, "left", left, MAX_LEFT, MakeLeftRow, R.PaintLeft)
+        R.PaintLevels(levels, total)
+        local n = ({ replies = #replies, follow = #follow, left = #left, levels = #levels })[R.Tab()]
+        frame.empty:SetShown(n == 0)
+        if n == 0 then frame.empty:SetText(EMPTY[R.Tab()]) end
+        R.PaintOthers()
     end
-    frame.empty:SetShown(#list == 0)
-    local h = HEADER_H + STRIP_H + (shown > 0 and shown * ROW_H + 6 or 30)
-    if #list > shown then
-        frame.more:ClearAllPoints()
-        frame.more:SetPoint("TOP", 0, -(HEADER_H + STRIP_H + shown * ROW_H + 4))
-        frame.more:SetText("+" .. (#list - shown) .. " more (take some off the list)")
-        frame.more:Show()
-        h = h + 16
-    else
-        frame.more:Hide()
-    end
-    h = R.PaintFollow(h)
-    h = R.PaintOthers(h)
-    h = R.PaintLeft(h)
-    h = R.PaintLevels(h)
-    frame:SetHeight(h)
     R.PaintChat()
 end
 
--- "Also recruiting: Name 10-19, ..." under the replies (guildies running Cys's UI's recruiter right now)
-function R.PaintOthers(y)
-    local list = Others()
-    if #list == 0 then frame.others:Hide(); return y end
-    local parts = {}
-    for _, o in ipairs(list) do parts[#parts + 1] = "|cFFFFFFFF" .. o.name .. "|r " .. o.lo .. "-" .. o.hi end
-    frame.others:ClearAllPoints()
-    frame.others:SetPoint("TOPLEFT", 10, -(y + 2))
-    frame.others:SetPoint("RIGHT", frame, "RIGHT", -10, 0)
-    frame.others:SetText("|cFF33FF66Also recruiting:|r  " .. table.concat(parts, ",  "))
-    frame.others:Show()
-    return y + max(14, frame.others:GetStringHeight()) + 8
+function R.PaintReply(r, e, canInvite)
+    local tag = e.declined and "  |cFFFF5555declined|r" or (e.invited and "  |cFF33FF66invited|r" or "")
+    local was, sure = R.RemovedBefore(e.name)
+    if was and tag == "" then tag = sure and "  |cFFFF7373removed before|r" or "  |cFFFF7373removed before?|r" end
+    r.icon:Set(e.class)
+    r.name:SetText(ClassColored(e.name, e.class) .. (e.lvl and ("  |cFF999999" .. e.lvl .. "|r") or "")
+        .. (e.kind == "yes" and "  |cFFFFD100wants to join|r" or "") .. tag)
+    r.say:SetText(e.text or "")
+    r.new:SetShown(e.unread and true or false)
+    r.age:SetText(Ago(e.t))
+    r.inv:SetActive(canInvite and true or false)
 end
 
--- the Left the guild section under the replies; returns the new window height
-function R.PaintLeft(y)
-    PruneLeft()
-    local list = db.leftShow and Left() or {}
-    local lh = frame.leftHead
-    local shown = 0
-    if #list > 0 then
-        lh:ClearAllPoints()
-        lh:SetPoint("TOPLEFT", 1, -y); lh:SetPoint("TOPRIGHT", -1, -y)
-        lh.text:SetText("Left the guild  |cFF999999(" .. #list .. ")|r")
-        lh.fold:SetText(db.leftFolded and "Show" or "Hide")
-        lh:Show()
-        y = y + LEFT_HEAD
-        if not db.leftFolded then shown = min(#list, MAX_LEFT) end
-    else
-        lh:Hide()
-    end
-    for i = 1, max(shown, #leftRows) do
-        local e = i <= shown and list[i] or nil
-        local r = leftRows[i] or (e and MakeLeftRow(i))
-        if r then
-            r.entry = e
-            r:SetShown(e ~= nil)
-            if e then
-                r:ClearAllPoints()
-                r:SetPoint("TOPLEFT", 1, -(y + (i - 1) * LEFT_ROW))
-                r:SetPoint("TOPRIGHT", -1, -(y + (i - 1) * LEFT_ROW))
-                r.name:SetText(LeftLine(e))
-                r.age:SetText(Ago(e.t))
-            end
-        end
-    end
-    y = y + shown * LEFT_ROW
-    if shown > 0 and #list > shown then
-        frame.leftMore:ClearAllPoints()
-        frame.leftMore:SetPoint("TOP", 0, -(y + 2))
-        frame.leftMore:SetText("+" .. (#list - shown) .. " more")
-        frame.leftMore:Show()
-        y = y + 16
-    else
-        frame.leftMore:Hide()
-    end
-    if #list > 0 then y = y + 4 end
-    return y
+-- "Also recruiting: Name 10-19, ..." in the footer (guildies recruiting right now)
+function R.PaintOthers()
+    local parts = {}
+    for _, o in ipairs(Others()) do parts[#parts + 1] = "|cFFFFFFFF" .. o.name .. "|r " .. o.lo .. "-" .. o.hi end
+    frame.others:SetText(#parts > 0 and ("|cFF33FF66Also recruiting:|r  " .. table.concat(parts, ",  ")) or "")
+end
+
+function R.PaintLeft(r, e)
+    r.icon:Set(e.class)
+    r.name:SetText(LeftLine(e))
+    r.age:SetText(Ago(e.t))
 end
 
 local function MakeLevelRow(i)
-    local r = CreateFrame("Button", nil, frame)
+    local r = CreateFrame("Button", nil, frame.body)
     r:SetHeight(LV_ROW)
-    r.hl = W.Texture(r, "BACKGROUND", T.hover); r.hl:SetAllPoints(); r.hl:Hide()
-    r.label = W.Text(r, 10, T.desc, "RIGHT")
-    r.label:SetPoint("LEFT", 10, 0)
+    r:SetPoint("TOPLEFT", 0, -6 - (i - 1) * LV_ROW)
+    r:SetPoint("TOPRIGHT", 0, -6 - (i - 1) * LV_ROW)
+    r.hl = W.Texture(r, "BACKGROUND", T.cardHover); r.hl:SetAllPoints(); r.hl:Hide()
+    r.label = W.Text(r, 12, W.GREY or T.desc, "RIGHT")
+    r.label:SetPoint("LEFT", 12, 0)
     r.label:SetWidth(38)
-    r.track = W.Texture(r, "BORDER", T.line)
-    r.track:SetPoint("LEFT", 56, 0)
-    r.track:SetSize(LV_BAR, 7)
+    r.track = W.Texture(r, "BORDER", T.card)
+    r.track:SetPoint("LEFT", 62, 0)
+    r.track:SetSize(LV_BAR, 9)
     r.bar = r:CreateTexture(nil, "ARTWORK")
     r.bar:SetPoint("LEFT", r.track, "LEFT")
-    r.bar:SetHeight(7)
-    r.num = W.Text(r, 10, { 1, 1, 1 })
-    r.num:SetPoint("LEFT", r.track, "RIGHT", 8, 0)
-    r.tag = W.Text(r, 10, T.accent)
-    r.tag:SetPoint("LEFT", r.num, "RIGHT", 6, 0)
+    r.bar:SetHeight(9)
+    r.num = W.Text(r, 12, { 1, 1, 1 })
+    r.num:SetPoint("LEFT", r.track, "RIGHT", 10, 0)
+    r.tag = W.Text(r, 11, T.accent)
+    r.tag:SetPoint("LEFT", r.num, "RIGHT", 8, 0)
+    r.tag:SetPoint("RIGHT", -10, 0)
+    r.tag:SetWordWrap(false)
     r:SetScript("OnEnter", function(s)
         s.hl:Show()
         local b = s.entry
@@ -2086,21 +2171,12 @@ local function MakeLevelRow(i)
     return r
 end
 
--- the Guild levels section at the bottom; returns the new window height
-function R.PaintLevels(y)
-    local lh = frame.lvHead
-    local list, total = R.Levels()
-    local show = db.levelsShow and total > 0
-    lh:SetShown(show)
-    local n = 0
-    if show then
-        lh:ClearAllPoints()
-        lh:SetPoint("TOPLEFT", 1, -y); lh:SetPoint("TOPRIGHT", -1, -y)
+-- the Levels tab: one bar per level bracket
+function R.PaintLevels(list, total)
+    local n = R.Tab() == "levels" and #list or 0
+    if n > 0 then
         local days = db.levelsDays or 14
-        lh.text:SetText("Guild levels  |cFF999999(" .. total .. " seen in " .. days .. (days == 1 and " day" or " days") .. ")|r")
-        lh.fold:SetText(db.levelsFolded and "Show" or "Hide")
-        y = y + LEFT_HEAD
-        if not db.levelsFolded then n = #list end
+        frame.more:SetText(total .. " members seen in " .. days .. (days == 1 and " day" or " days"))
     end
     local top = 0
     for _, b in ipairs(list) do top = max(top, b.n) end
@@ -2117,9 +2193,6 @@ function R.PaintLevels(y)
             r.entry = b
             r:SetShown(b ~= nil)
             if b then
-                r:ClearAllPoints()
-                r:SetPoint("TOPLEFT", 1, -(y + (i - 1) * LV_ROW))
-                r:SetPoint("TOPRIGHT", -1, -(y + (i - 1) * LV_ROW))
                 r.label:SetText(b.lo == b.hi and tostring(b.lo) or (b.lo .. "-" .. b.hi))
                 local w = top > 0 and floor(LV_BAR * b.n / top + 0.5) or 0
                 r.bar:SetWidth(max(w, 1))
@@ -2136,9 +2209,6 @@ function R.PaintLevels(y)
             end
         end
     end
-    y = y + n * LV_ROW
-    if show then y = y + 6 end
-    return y
 end
 
 function R.Toggle()

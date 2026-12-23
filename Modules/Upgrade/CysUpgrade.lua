@@ -2099,12 +2099,18 @@ local function BuildUpgradeSettingsPage(page)
         page.cysRefreshFLB = RefreshFLBStatus
         RefreshFLBStatus()
     end
-    local guideBtn = W.Button(page, 76, 22, "Guide")
-    guideBtn:SetPoint("TOPLEFT", width - 76, -6) -- in the title's line
+    local top = CreateFrame("Frame", nil, page) -- in the title's line
+    top:SetSize(194, 22)
+    top:SetPoint("TOPLEFT", width - 194, -6)
+    local guideBtn = W.Button(top, 76, 22, "Guide")
+    guideBtn:SetPoint("RIGHT")
     guideBtn:SetScript("OnClick", function()
         local popup = CreateUserGuidePopup(page)
         if popup:IsShown() then popup:Hide() else popup:Show() end
     end)
+    local bestBtn = W.Button(top, 110, 22, "Best Dungeons")
+    bestBtn:SetPoint("LEFT")
+    bestBtn:SetScript("OnClick", function() if CysUI.BestDungeons then CysUI.BestDungeons.Toggle() end end)
 
     -- profile row
     local nameLabel = W.Text(page, 12, T.text)
