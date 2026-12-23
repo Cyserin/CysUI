@@ -606,7 +606,7 @@ if CysChangelog then
                   "Bags: with two free slots or fewer, partial stacks of the same item go together by themselves when that frees a slot. Not in combat, not with a bank, mailbox, trade or shop window open, and not right after you split a stack.",
                   "Bags: with two free slots or fewer, the slot worth the least gets an orange edge and its price. Quest items, set items, tools, reagents, pinned items and your keep list are never marked, and nothing is destroyed by itself. Both have a switch on the Bags page.",
                   "Tooltip: what a full stack sells for, on everything that stacks (switch on the Tooltip page).",
-                  "Nameplates: a Target size slider, under Target and mouse.",
+                  "Nameplates: your target now has gold marks on both sides and is only a touch bigger than the rest. A Target size slider sets how much (Nameplates page, Target and mouse).",
                   "Guild Recruiter: the welcome message for new members now goes out by itself a few seconds after they join, also while you're AFK. Before, it waited for your next key press and could show up minutes late.",
                   "Guild Recruiter: remembers who was removed from the guild. They are not whispered again, and a red removed before note shows when they answer, leave again or join. It counts removals seen from now on, plus the ones still on the Left the guild list.",
                   "Ready Check Window: on a ready check, one row per player with ready or not, Fortitude, Mark, Intellect, flask (or how many elixirs) and buff food. A red x is missing, a grey ? is a buff the game keeps hidden. It opens when you lead or assist (or always, or never: Warnings page). /cysready opens it at any time.",
@@ -657,7 +657,7 @@ if CysChangelog then
                   "XP / Reputation bar: at level 60 a click now opens the Character window, where Reputation is a tab. Opening the Reputation tab directly could cause blocked-action errors on the world map.",
               },
               fixed = {
-                  "Nameplates: your target's plate could get far too big. The game enlarges it by itself, and that came on top of Cys's own target size. Now only the Target size setting counts.",
+                  "Nameplates: your target's plate could get far too big. The game enlarges it by itself and shrinks all the others with distance, on top of Cys's own target size. Now all plates are the same size and only the Target size setting counts.",
                   "Settings: value boxes are wide enough for their text. Count members seen in the last (Guild Recruiter) showed only days, without the number.",
                   "Guild Recruiter: whispers failing with \"The game is refusing whispers sent by addons\". The message was over the game's 255 characters once the player's name and your guild were filled in. It now shortens the name to fit, and the settings page shows the length.",
                   "Guild Recruiter: searches in crowded level ranges find more players. The game lists 50 at most and Cys's recruiter didn't notice when a list was full, so it kept seeing the same people. Full ranges are now searched again by class, then by level, then by letters in the name.",

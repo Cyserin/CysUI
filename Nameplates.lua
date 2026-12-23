@@ -1077,7 +1077,7 @@ function NP:Update(p)
         PaintColor(p.name, "SetTextColor", unit, BaseColor(unit))
         local onTarget = UnitIsUnit(unit, "target")
         if Secret(onTarget) then onTarget = false end
-        p:SetScale(1)
+        p:SetScale(db.plateScale or 1)
         p:SetAlpha(FadeAlpha(db, onTarget))
         UpdateRaidIcon(p, unit)
         return
@@ -1186,16 +1186,16 @@ function NP:Update(p)
     if db.nameColor == "reaction" or IsPlayerUnit(unit) then PaintColor(p.name, "SetTextColor", unit, BaseColor(unit))
     else p.name:SetTextColor(1, 1, 1) end
 
-    -- the target gets a gold frame, gold side marks and a little extra size; other plates fade a little
+    -- the target gets a gold frame, gold side marks and a touch of extra size; other plates fade a little
     local onTarget = UnitIsUnit(unit, "target")
     if Secret(onTarget) then onTarget = false end
     local isTarget = db.targetHighlight and onTarget
     local hover = p.cysHover and not onTarget and db.mouseover ~= false
     W.SetBorder(p.border, isTarget and T.accent or hover and HOVER_EDGE or BLACK_EDGE)
     if isTarget then W.SetBorder(p.targetEdge.edges, T.accent) end
-    p.targetEdge:SetShown(isTarget and true or false)
-    p:SetScale(isTarget and (db.targetSize or 115) / 100 or 1)
     local marks = onTarget and db.targetMarks == true
+    p.targetEdge:SetShown(isTarget and not marks and true or false) -- with side marks a thin gold line is enough
+    p:SetScale((db.plateScale or 1) * (isTarget and (db.targetSize or 105) / 100 or 1))
     for _, m in ipairs(p.marks) do
         if marks then for _, t in ipairs(m.parts) do t:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 1) end end
         m:SetShown(marks)
@@ -1506,14 +1506,25 @@ function NP.ApplyFriendlyNPC()
     end
 end
 
--- The game enlarges the plate of your target by itself (nameplateSelectedScale, which other nameplate addons change too).
--- That came on top of our own target size, so a target could get far too big. Held at 1 while our plates are on: the
--- Target size setting is the only thing that counts. Can only be written out of combat.
-local SELECTED_CVAR = "nameplateSelectedScale"
-function NP.ApplySelectedScale()
+-- The game scales plates by itself: your target's up (nameplateSelectedScale) and everybody else's down with distance
+-- (nameplateMinScale), so a target ended up far bigger than its neighbors whatever we did. All held at 1 while our
+-- plates are on; the size plates had (db.plateScale) is ours to set, so only Target size makes a difference.
+-- Can only be written out of combat.
+local SCALE_CVARS = { "nameplateSelectedScale", "nameplateMinScale", "nameplateMaxScale" }
+local isScaleCVar = {}
+for _, cv in ipairs(SCALE_CVARS) do isScaleCVar[cv:lower()] = true end
+function NP.ApplyGameScale()
     if InCombatLockdown() then return end -- again after the fight
-    local cur = GetCVar and tonumber(GetCVar(SELECTED_CVAR))
-    if cur and cur ~= 1 then pcall(SetCVar, SELECTED_CVAR, "1") end
+    local db = DB()
+    local low = GetCVar and tonumber(GetCVar("nameplateMinScale"))
+    if not low then return end
+    local first = not db.plateScale
+    if first then db.plateScale = min(1, max(0.6, low)) end
+    for _, cv in ipairs(SCALE_CVARS) do
+        local cur = tonumber(GetCVar(cv))
+        if cur and cur ~= 1 then pcall(SetCVar, cv, "1") end
+    end
+    if first then NP:ApplyAll() end
 end
 
 NP.skipped = {} -- plates left to the game (objects, widgets): unit -> true
@@ -1613,8 +1624,11 @@ end
 function NP.Enable()
     -- one-time: threat coloring follows your role by itself unless you pick one
     if not DB().threatAuto then DB().threatAuto = true; DB().threat = "auto" end
-    -- one-time (0.58.59): the gold edge alone marks the target; the side marks can be ticked back on
-    if not DB().plateLook then DB().plateLook = 1; DB().targetMarks = false end
+    if (DB().plateLook or 0) < 2 then -- one-time (0.58.64): side marks and only a touch bigger, instead of a big target plate
+        DB().plateLook = 2
+        DB().targetMarks = true
+        DB().targetSize = nil
+    end
     NP.FillLook()
     pcall(NP.RefreshRole)
     pcall(NP.RefreshExecute)
@@ -1668,13 +1682,13 @@ function NP.Enable()
     npc:SetScript("OnEvent", function(_, event, name)
         if event == "PLAYER_REGEN_ENABLED" and NP.clickPending then NP.ApplyFriendlyClicks() end
         if event == "PLAYER_ENTERING_WORLD" then NP.ApplyFriendlyClicks() end
-        if event == "PLAYER_REGEN_ENABLED" then NP.ApplySelectedScale() end
+        if event == "PLAYER_REGEN_ENABLED" then NP.ApplyGameScale() end
         if event == "PLAYER_REGEN_ENABLED" and not NP.npcPending then return end
         if event == "CVAR_UPDATE" and not (type(name) == "string" and (name:lower() == "nameplateshowfriendlynpcs"
-            or name:lower() == INTERACT_CVAR:lower() or name:lower() == SELECTED_CVAR:lower())) then return end
+            or name:lower() == INTERACT_CVAR:lower() or isScaleCVar[name:lower()])) then return end
         if npcQueued then return end
         npcQueued = true
-        C_Timer.After(1.5, function() npcQueued = nil; NP.ApplyFriendlyNPC(); NP.ApplySelectedScale() end) -- after other addons had their go
+        C_Timer.After(1.5, function() npcQueued = nil; NP.ApplyFriendlyNPC(); NP.ApplyGameScale() end) -- after other addons had their go
     end)
     -- quest log changes: ask again which mobs are still needed (many changes in one moment count as one)
     local q = CreateFrame("Frame")
@@ -1904,7 +1918,7 @@ CUI:RegisterPage("Nameplates", function(page)
 
     Section("Target and mouse")
     Check("Gold frame and extra size for your target", "targetHighlight")
-    Step("Target size", function() return db.targetSize or 115 end,
+    Step("Target size", function() return db.targetSize or 105 end,
         function(v) db.targetSize = v; NP:ApplyAll() end, 100, 160, 5, " %")
     Check("Gold side marks on your target", "targetMarks")
     CheckOn("White edge on the plate under the mouse", "mouseover", function() NP.UpdateHover(); NP:ApplyAll() end)
