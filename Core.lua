@@ -601,6 +601,7 @@ if CysChangelog then
         entries = {
             { version = "0.58.64", date = "2026-12-22",
               added = {
+                  "Guild Recruiter: remembers who was removed from the guild. They are not whispered again, and a red removed before note shows when they answer, leave again or join. It counts removals seen from now on, plus the ones still on the Left the guild list.",
                   "Ready Check Window: on a ready check, one row per player with ready or not, Fortitude, Mark, Intellect, flask (or how many elixirs) and buff food. A red x is missing, a grey ? is a buff the game keeps hidden. It opens when you lead or assist (or always, or never: Warnings page). /cysready opens it at any time.",
                   "Group loot: all Need / Greed rolls in one list. Each item shows your buttons, who picked what so far, and then who won with which roll. Point at an item for everyone's roll. Prefer the boxes? Show rolls as: A box per item (Loot page).",
                   "Profiles: your settings are backed up by themselves before an import, before a reset and before an update. Pick a backup under Profiles, Backups and press Put it back. There is a Back up now button too.",

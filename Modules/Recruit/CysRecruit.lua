@@ -41,6 +41,7 @@ if db.welcome == nil then db.welcome = false end -- talks in guild chat: off by 
 db.contacted = db.contacted or {} -- [realm-faction] = { [lower name] = time() }
 db.box = db.box or {}             -- [realm-faction] = { { name, lvl, class, text, t, kind } }
 db.left = db.left or {}           -- [realm-faction|guild] = { { name, key, lvl, class, rank, t, by, offline } }
+db.removed = db.removed or {}     -- [realm-faction|guild] = { { k = first name, f = full name or nil, n, by, t } }: every removal, kept
 db.roster = db.roster or {}       -- [realm-faction|guild] = { guild, n, m = { [key] = { n, l, c, r } } }
 db.leftDays = db.leftDays or 3
 if db.leftShow == nil then db.leftShow = true end
@@ -230,6 +231,64 @@ local function PruneLeft()
     end
 end
 
+--------------------------------------------------------------------------------
+-- Removed before: every "kicked out of the guild" line this account saw is kept, so a player who asks
+-- to come back (or gets a whisper) is recognized after their name has cleared from the Left list.
+--------------------------------------------------------------------------------
+function R.Removed()
+    local k = GuildKey()
+    if not k then return {} end
+    if not db.removed[k] then
+        db.removed[k] = {}
+        -- names already on the Left list
+        for _, e in ipairs(db.left[k] or {}) do
+            if e.by then table.insert(db.removed[k], { k = e.key, n = e.name, by = e.by, t = e.t }) end
+        end
+    end
+    return db.removed[k]
+end
+local function FullName(name)
+    local a, b = (name or ""):lower():match("^([^%s%-]+)[%s%-]+(%S+)$")
+    return a and (a .. " " .. b)
+end
+-- the last removal of this player (before a time), and whether it is surely them: first names are not
+-- unique on Forever, so without both last names it is only a "maybe"
+function R.RemovedBefore(name, before)
+    local key, full = BaseKey(name), FullName(name)
+    local sure, maybe
+    for _, r in ipairs(key and R.Removed() or {}) do
+        if r.k == key and (not before or r.t < before) then
+            if r.f and full then
+                if r.f == full and (not sure or r.t > sure.t) then sure = r end
+            elseif not maybe or r.t > maybe.t then
+                maybe = r
+            end
+        end
+    end
+    if sure then return sure, true end
+    return maybe, false
+end
+function R.NoteRemoved(name, by)
+    local key = BaseKey(name)
+    if not key then return end
+    local list = R.Removed()
+    table.insert(list, { k = key, f = FullName(name), n = Short(name), by = by and Short(by) or nil, t = time() })
+    if #list > 300 then table.remove(list, 1) end
+end
+function R.ForgetRemoved(name)
+    local key, full = BaseKey(name), FullName(name)
+    local list = R.Removed()
+    for i = #list, 1, -1 do
+        if list[i].k == key and (not full or not list[i].f or list[i].f == full) then table.remove(list, i) end
+    end
+end
+-- "Removed by Bob, 3 Dec 2026" (sure) or "Someone named Stabby was removed ..." (maybe)
+function R.RemovedText(r, sure)
+    local when = (r.by and ("by " .. r.by .. ", ") or "") .. date("%d %b %Y", r.t):gsub("^0", "")
+    if sure then return "Removed from the guild before: " .. when end
+    return "Someone named " .. (r.n or "?") .. " was removed before: " .. when
+end
+
 local function PruneBox()
     local box, now = Box(), time()
     for i = #box, 1, -1 do
@@ -314,7 +373,9 @@ local function OnWho()
     for i = 1, n do
         local info = C_FriendList.GetWhoInfo(i)
         local name = info and info.fullName
-        if name and (info.fullGuildName or "") == "" and info.level and info.level >= lo and info.level <= hi
+        local _, removed
+        if name and not Secret(name) then _, removed = R.RemovedBefore(name) end -- never whisper someone the guild removed
+        if name and not removed and (info.fullGuildName or "") == "" and info.level and info.level >= lo and info.level <= hi
             and Eligible(name) then
             queue[#queue + 1] = { name = name, lvl = info.level, class = info.filename }
             queued[Key(name)] = true
@@ -627,6 +688,8 @@ local pendingInvite = {} -- [lower name] = GetTime()
 -- Invite shows /ginvite Name in a small box to copy and paste into chat.
 function R.Invite(name)
     if not (CanGuildInvite and CanGuildInvite()) then Print("Your guild rank can't invite."); return end
+    local was, sure = R.RemovedBefore(name)
+    if was then Print("|cFFFF7373" .. name .. ": " .. R.RemovedText(was, sure) .. ".|r") end
     if CUI.GuildInviteChat then CUI.GuildInviteChat(name)
     else Print("Type /ginvite " .. name .. " to invite them.") end
 end
@@ -685,7 +748,7 @@ local function AddLeft(name, by, offline)
     local snap = gk and db.roster[gk]
     local m = snap and snap.m and snap.m[key]
     table.insert(list, 1, {
-        name = m and m.n or Short(name):match("^[^%s%-]+") or name, key = key,
+        name = m and m.n or Short(name):match("^[^%s%-]+") or name, key = key, full = FullName(name) and Short(name) or nil,
         lvl = m and m.l, class = m and m.c, rank = m and m.r,
         t = now, by = by and Short(by) or nil, offline = offline or nil,
     })
@@ -787,7 +850,11 @@ local function OnSystem(msg)
     local gone, by = nil, nil
     if KICKED then gone, by = msg:match(KICKED) end
     if not gone and LEFT then gone = msg:match(LEFT) end
-    if gone then AddLeft(gone, by); return end
+    if gone then
+        if by then R.NoteRemoved(gone, by) end
+        AddLeft(gone, by)
+        return
+    end
     local who = INVITED and msg:match(INVITED)
     if who then pendingInvite[Key(who)] = nil; local e = InBox(who); if e then e.invited = time() end; if R.Refresh then R.Refresh() end; return end
     who = JOINED and msg:match(JOINED)
@@ -796,6 +863,8 @@ local function OnSystem(msg)
         local bk = BaseKey(who)
         if bk then R.RemoveLeft(bk) end
         R.Remove(who)
+        local was, sure = R.RemovedBefore(who)
+        if was and CanGuildInvite and CanGuildInvite() then Print("|cFFFF7373" .. Short(who) .. " joined. " .. R.RemovedText(was, sure) .. ".|r") end
         StartWelcome(who)
         return
     end
@@ -859,6 +928,8 @@ local function MakeRow(i)
         GameTooltip:SetOwner(s, "ANCHOR_LEFT")
         GameTooltip:AddLine(s.entry.name, 1, 0.82, 0)
         GameTooltip:AddLine(s.entry.text or "", 1, 1, 1, true)
+        local was, sure = R.RemovedBefore(s.entry.name)
+        if was then GameTooltip:AddLine(R.RemovedText(was, sure), 1, 0.45, 0.45, true) end
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("Invite shows /ginvite and their name to copy: Ctrl+C, Enter, Ctrl+V, Enter. x takes them off the list.", 0.6, 0.6, 0.6, true)
         GameTooltip:Show()
@@ -884,7 +955,11 @@ local function MakeLeftRow(i)
     r.x.text = CysUI.W.CloseGlyph(r.x, T.dim, true)
     r.x:SetScript("OnEnter", function(s) s.text:SetTextColor(1, 0.3, 0.3) end)
     r.x:SetScript("OnLeave", function(s) s.text:SetTextColor(T.dim[1], T.dim[2], T.dim[3]) end)
-    r.x:SetScript("OnClick", function() if r.entry then R.RemoveLeft(r.entry.key) end end)
+    r.x:SetScript("OnClick", function()
+        if not r.entry then return end
+        if IsShiftKeyDown() then R.ForgetRemoved(r.entry.full or r.entry.name) end
+        R.RemoveLeft(r.entry.key)
+    end)
     r.age = W.Text(r, 10, T.dim, "RIGHT")
     r.age:SetPoint("RIGHT", r.x, "LEFT", -4, 0)
     r.name:SetPoint("RIGHT", r.age, "LEFT", -8, 0)
@@ -898,6 +973,9 @@ local function MakeLeftRow(i)
         if e.by then GameTooltip:AddLine("Removed by " .. e.by, 1, 0.45, 0.45)
         elseif e.offline then GameTooltip:AddLine("Left while you were offline (noticed " .. AgoText(e.t) .. ")", T.desc[1], T.desc[2], T.desc[3], true)
         else GameTooltip:AddLine("Left the guild " .. AgoText(e.t), T.desc[1], T.desc[2], T.desc[3]) end
+        local was, sure = R.RemovedBefore(e.full or e.name, e.t - 60)
+        if was then GameTooltip:AddLine(R.RemovedText(was, sure), 1, 0.45, 0.45, true) end
+        if e.by or was then GameTooltip:AddLine("Shift-click x: take off the list and forget they were removed.", T.dim[1], T.dim[2], T.dim[3], true) end
         local days = db.leftDays or 3
         GameTooltip:AddLine("Clears from this list after " .. days .. (days == 1 and " day" or " days") .. ".", T.dim[1], T.dim[2], T.dim[3])
         GameTooltip:Show()
@@ -913,6 +991,8 @@ local function LeftLine(e)
     if e.by then s = s .. "  |cFFFF7373removed by " .. e.by .. "|r"
     elseif e.offline then s = s .. "  |cFF999999left while you were away|r"
     else s = s .. "  |cFF999999left|r" end
+    local was, sure = R.RemovedBefore(e.full or e.name, (e.t or 0) - 60)
+    if was then s = s .. (sure and "  |cFFFF7373(removed before)|r" or "  |cFFFF7373(removed before?)|r") end
     return s
 end
 
@@ -1107,6 +1187,8 @@ function R.Refresh(show)
             if e and i <= shown then
                 local color = e.kind == "yes" and "|cFFFFD100" or "|cFFFFFFFF"
                 local tag = e.declined and "  |cFFFF5555declined|r" or (e.invited and "  |cFF33FF66invited|r" or "")
+                local was, sure = R.RemovedBefore(e.name)
+                if was and tag == "" then tag = sure and "  |cFFFF7373removed before|r" or "  |cFFFF7373removed before?|r" end
                 r.name:SetText(ClassColored(e.name, e.class) .. (e.kind == "yes" and "  " .. color .. "wants to join|r" or "  " .. color .. "replied|r") .. tag)
                 r.say:SetText('"' .. (e.text or "") .. '"')
                 r.age:SetText(Ago(e.t))
@@ -1480,6 +1562,7 @@ CUI:RegisterPage("Guild Recruiter", function(page)
         { "Who is whispered", "Players without a guild in your level range, never the same player twice within the days above. Ranges with more than 50 players are searched again one class at a time." },
         { "Invites", "The game only lets you invite yourself, never an addon. Players who answer show in the window; Invite shows /ginvite and their name in a small box: Ctrl+C, then Enter, Ctrl+V, Enter (your guild rank must be allowed to invite)." },
         { "Left the guild", "Players who leave or are removed show under the replies in the window, with who removed them. Players who left while you were offline show after your next login. Each name clears by itself after the days above; x takes it off sooner." },
+        { "Removed before", "Removals this account saw are remembered after the name clears. Those players get no whisper, and a red note shows when they answer, leave again or join. A ? means only the first name matches. Shift-click x on the Left the guild list forgets one." },
         { "Welcome", "Sent on your next key press or click after someone joins. When several guildies run Cys's UI, only one of them welcomes each new member." },
         { "Guild levels", "Members per level bracket, from the guild roster (alts count too; members not seen within the days above are left out). Each bracket shows its share of the guild in %. Thin brackets are gold and marked few. Click a bracket to recruit those levels; hover it to see who is in it." },
         { "Also recruiting", "Guildies running Cys's UI's recruiter right now show under the replies with their levels (and next to a bracket when they recruit exactly those levels), so you can pick other levels." },

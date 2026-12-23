@@ -17,6 +17,10 @@ local T = W.T
 local SPOTLIGHT = {
     version = "0.58.64",
     items = { -- class = "DRUID": only listed on that class
+        { title = "Removed before", page = "Guild Recruiter", module = "recruit",
+          icon = "Interface\\Icons\\INV_Misc_Note_02",
+          text = "The Guild Recruiter remembers who was removed from the guild: no whisper for them, and a red note when they answer or join again.",
+          where = "The recruiter window (/cuirecruit), in the replies and under Left the guild."},
         { title = "Ready Check Window", page = "Warnings", module = "readycheck",
           icon = "Interface\\Icons\\Spell_Holy_PowerWordShield",
           text = "See at a ready check who is ready and who is missing buffs, flask or food. Opens when you lead or assist. /cysready opens it any time.",
