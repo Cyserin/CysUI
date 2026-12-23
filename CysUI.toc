@@ -116,3 +116,4 @@ Modules\PvP\CysKillStreak.lua
 Modules\PvP\CysAVRep.lua
 Modules\Fishing\CysFishing.lua
 Modules\Macros\CysClassMacros.lua
+Modules\Macros\CysMacroTemplates.lua

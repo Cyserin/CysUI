@@ -432,7 +432,7 @@ local MODULE_GROUPS = {
     { "Frames & Combat",  { "unitframes", "raidframes", "bossframes", "actionbars", "castbar", "nameplates", "raiddebuffs", "playerAuras", "meter", "swing", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "alerts", "missingbuffs", "buffhelper", "druidbuffs", "manatick", "combattext", "cooldowns", "resource", "interrupt", "pvptimers", "killstreak", "avrep" } },
     { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "xpbar", "characters", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight", "fishing", "waypoints" } },
     { "Bags & Loot",      { "bags", "vendor", "consumables", "grouploot", "rolls", "dungeons", "crates", "recipes" } },
-    { "Character & Class", { "skills", "totems", "healadvisor", "warrior", "warlock", "classmacros" } },
+    { "Character & Class", { "skills", "totems", "healadvisor", "warrior", "warlock", "classmacros", "macrotemplates" } },
     { "Leveling tools",   { "killtracker", "runs", "levelup", "ranks", "talentplan", "queststart" } },
 }
 
@@ -473,7 +473,7 @@ local SHORT = {
     skills = "A short line when a weapon skill or profession goes up",
     mail = "Tick mails, then open or return them together",
     totems = "A totem bar with timers and loadouts",
-    levelup = "Which spells are worth buying when you level up",
+    levelup = "A pop-up with your new spells when you level up",
     ranks = "What you can train now, what it costs, what comes later",
     talentplan = "Plan your talents and have them learned as you level",
     healadvisor = "Which heal rank to use with your gear",
@@ -506,6 +506,7 @@ local SHORT = {
     fishing = "Pole on, one key to cast and reel in, weapons back after",
     avrep = "Reputation per Alterac Valley, and battles left to Exalted",
     classmacros = "Shares macros between characters of one class",
+    macrotemplates = "Ready-made macros beside the macro window",
 }
 
 CUI:RegisterPage("Modules", function(page)

@@ -1,11 +1,13 @@
 --------------------------------------------------------------------------------
 -- Cys's UI - Level-Up Spells
 --
--- When you level up (or open your trainer) a small box lists the spells worth buying right now, with the
--- reason for each. It reads your spellbook, so spells you already have are left out, and anything you
--- skipped on an earlier visit stays on the list. The guides are in GuideShaman.lua (one file per class).
+-- When you level up a pop-up shows once: your level, talent points and the spells new at that level.
+-- The box (/cuilevel, CysUI Home, and at your trainer if you want) lists everything worth buying right now, with
+-- the reason for each. It reads your spellbook, so spells you already have are left out, and anything you
+-- skipped on an earlier visit stays on the list. The guides are one file per class.
 --
 --   /cuilevel        show the box now          /cuilevel 30   preview what you would buy at level 30
+--   /cuilevel pop    an example of the pop-up
 --   /cuiscan         at a class trainer: save the trainer's spells (levels, costs) to SavedVariables and
 --                    check the guide's levels against the real ones
 --------------------------------------------------------------------------------
@@ -13,12 +15,14 @@ local CUI = CysUI
 local W = CUI.W
 local T = W.T
 
-local DEFAULTS = { onLevel = true, onTrainer = true, showNotes = false, char = {}, asked = {}, askedDual = {} } -- char / asked / askedDual: per character
+local DEFAULTS = { onLevel = true, onTrainer = false, hold = 8, popSize = "medium", showNotes = false, char = {}, asked = {}, askedDual = {} } -- char / asked / askedDual: per character
 
 local function DB()
     CysUIDB = CysUIDB or {}
     CysUIDB.levelup = CysUIDB.levelup or {}
     local db = CysUIDB.levelup
+    -- 0.58.67: the box no longer opens by itself (once; the switch for the trainer is still there)
+    if not db.popup then db.popup = 1; db.onTrainer = false end
     for k, v in pairs(DEFAULTS) do
         if db[k] == nil then
             if type(v) == "table" then db[k] = {} else db[k] = v end
@@ -548,6 +552,271 @@ local function Scan(quiet)
 end
 
 --------------------------------------------------------------------------------
+-- The pop-up when you level: once, in the look of the Kill Streak pop-up, gone by itself. Your new level, talent
+-- points, and the spells that are new at exactly that level (what you skipped before is only in the box).
+--------------------------------------------------------------------------------
+local Pop -- Pop(from, to, points, o): o.all = also spells you know (examples), o.still = stays (Layout mode)
+local popShown
+local popFrame
+do
+    local POP_H, POP_W, GAP, POP_ROWS, POP_ROW_H = 58, 420, 14, 6, 27
+    local GOLD, INK, GREEN = { 0.910, 0.710, 0.290 }, { 0.043, 0.051, 0.063 }, "|cFF4FD66B"
+    local SIZES = { small = 0.8, medium = 1, large = 1.3 }
+    local box2, words, num, title, sub, bar, spot, numBox, lines, rows
+
+    local function Fade(parent, layer, level, c, a, right) -- solid in the middle, gone at the outer end
+        local t = parent:CreateTexture(nil, layer, nil, level)
+        t:SetColorTexture(1, 1, 1, 1)
+        local full, none = CreateColor(c[1], c[2], c[3], a), CreateColor(c[1], c[2], c[3], 0)
+        t:SetGradient("HORIZONTAL", right and full or none, right and none or full)
+        return t
+    end
+    local function Strip(f, a)
+        for side = 0, 1 do
+            local right = side == 1
+            local ink = Fade(f, "BACKGROUND", 0, INK, a, right)
+            ink:SetPoint("TOP" .. (right and "LEFT" or "RIGHT"), f, "TOP", 0, 0)
+            ink:SetPoint("BOTTOM" .. (right and "LEFT" or "RIGHT"), f, "BOTTOM", 0, 0)
+            ink:SetWidth(POP_W / 2)
+        end
+    end
+    local function Shadow(fs) fs:SetShadowColor(0, 0, 0, 1); fs:SetShadowOffset(1.5, -1.5); fs:SetWordWrap(false) end
+
+    local function RowTip(r)
+        local e = r.e
+        if not e or (popShown and popShown.gone) then return end
+        GameTooltip:SetOwner(r, "ANCHOR_RIGHT")
+        local own = r.id and GameTooltip.SetSpellByID and pcall(GameTooltip.SetSpellByID, GameTooltip, r.id)
+        if own then GameTooltip:AddLine(" ") else GameTooltip:SetText(Label(e), T.accent[1], T.accent[2], T.accent[3]) end
+        if e.optional then GameTooltip:AddLine("Optional: buy it if you have gold to spare.", 0.56, 0.78, 1, true) end
+        if e.note then GameTooltip:AddLine(e.note, 1, 1, 1, true) end
+        GameTooltip:Show()
+    end
+
+    local function Tick()
+        local s = popShown
+        if not s then box2:Hide() return end
+        local t = GetTime() - s.born
+        local k = math.min(1, t / 0.16)
+        numBox:SetScale(1 + 0.7 * (1 - k) * (1 - k)) -- the number lands
+        for i, r in ipairs(rows) do -- the spells come in one after another
+            if r:IsShown() then r:SetAlpha(s.still and 1 or math.max(0, math.min(1, (t - 0.25 - 0.12 * (i - 1)) / 0.2))) end
+        end
+        if s.still then return end
+        words:SetAlpha(math.min(1, t / 0.1))
+        if t > s.hold then
+            s.gone = true
+            box2:SetAlpha(math.max(0, 1 - (t - s.hold) / 0.6))
+            if t >= s.hold + 0.6 then popShown = nil; box2:Hide() end
+        end
+    end
+
+    local function BuildPop()
+        if popFrame then return end
+        popFrame = CreateFrame("Frame", "CysLevelPopFrame", UIParent)
+        popFrame:SetSize(300, POP_H)
+        popFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 270)
+        popFrame:SetFrameStrata("HIGH")
+        CUI:RegisterMovable(popFrame, "levelpop", "Level-up pop-up", { point = "CENTER", x = 0, y = 270 })
+
+        box2 = CreateFrame("Frame", nil, popFrame) -- hidden when nothing shows, so nothing runs
+        box2:SetSize(POP_W, POP_H)
+        box2:SetPoint("CENTER")
+        box2:Hide()
+        words = CreateFrame("Frame", nil, box2)
+        words:SetAllPoints()
+        Strip(words, 0.88)
+        title = W.Text(words, 24, GOLD, "LEFT"); Shadow(title)
+        sub = W.Text(words, 15, { 0.95, 0.95, 0.95 }, "LEFT"); Shadow(sub)
+        bar = W.Texture(words, "ARTWORK", GOLD, 1); bar:SetSize(2, 36)
+        spot = CreateFrame("Frame", nil, box2); spot:SetSize(2, 2)
+        numBox = CreateFrame("Frame", nil, box2); numBox:SetSize(60, POP_H); numBox:SetPoint("CENTER", spot, "CENTER")
+        num = W.Text(numBox, 42, GOLD, "CENTER"); Shadow(num); num:SetPoint("CENTER")
+        lines = {}
+        for side = 0, 1 do
+            local right = side == 1
+            local l = Fade(words, "ARTWORK", 2, GOLD, 1, right)
+            l:SetHeight(2)
+            l:SetWidth(POP_W / 2 - 60)
+            l:SetPoint("BOTTOM" .. (right and "LEFT" or "RIGHT"), words, "BOTTOM", 0, 0)
+            lines[side + 1] = l
+        end
+        rows = {}
+        for i = 1, POP_ROWS do
+            local r = CreateFrame("Frame", nil, box2)
+            r:SetSize(POP_W, POP_ROW_H - 2)
+            r:SetPoint("TOP", box2, "BOTTOM", 0, -3 - (i - 1) * POP_ROW_H)
+            Strip(r, 0.7)
+            r.icon = r:CreateTexture(nil, "ARTWORK")
+            r.icon:SetSize(21, 21)
+            r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            r.name = W.Text(r, 15, { 0.95, 0.95, 0.95 }, "LEFT"); Shadow(r.name)
+            -- point at a spell for its tooltip; clicks go through to the world
+            local hit = CreateFrame("Frame", nil, r)
+            hit:SetPoint("TOPLEFT", r.icon, "TOPLEFT", -2, 2)
+            hit:SetPoint("BOTTOMRIGHT", r.name, "RIGHT", 4, -12)
+            if hit.SetMouseMotionEnabled and hit.SetMouseClickEnabled then
+                hit:SetMouseClickEnabled(false)
+                hit:SetMouseMotionEnabled(true)
+                hit:SetScript("OnEnter", function() RowTip(r) end)
+                hit:SetScript("OnLeave", HideTip)
+                hit:SetScript("OnHide", function(s) if GameTooltip:IsOwned(r) then HideTip() end end)
+            end
+            r:Hide()
+            rows[i] = r
+        end
+        box2:SetScript("OnUpdate", Tick)
+    end
+
+    -- the spell's ID and picture: the spellbook lists spells still to come, the trainer's list is saved per class
+    local function Looks()
+        local find = {}
+        local trained = TrainerLevels()
+        if C_SpellBook and C_SpellBook.GetNumSpellBookSkillLines and C_SpellBook.GetSpellBookItemInfo and Enum and Enum.SpellBookSpellBank then
+            local bank = Enum.SpellBookSpellBank.Player
+            for s = 1, C_SpellBook.GetNumSpellBookSkillLines() do
+                local line = C_SpellBook.GetSpellBookSkillLineInfo(s)
+                if line and not line.isGuild then
+                    for i = line.itemIndexOffset + 1, line.itemIndexOffset + line.numSpellBookItems do
+                        local ok, info = pcall(C_SpellBook.GetSpellBookItemInfo, i, bank)
+                        if ok and info and info.name then
+                            local v = { id = info.spellID or info.actionID, icon = info.iconID }
+                            find[info.name .. ":" .. (tonumber((info.subName or ""):match("(%d+)")) or 1)] = v
+                            find[info.name] = find[info.name] or v
+                        end
+                    end
+                end
+            end
+        end
+        return function(e)
+            local v = find[e.spell .. ":" .. (e.rank or 1)]
+            local t = trained[e.spell .. ":" .. (e.rank or 0)]
+            t = type(t) == "table" and t or nil
+            local id = v and v.id or t and t.id
+            local icon = v and v.icon or t and t.i
+            if not icon and id and C_Spell and C_Spell.GetSpellTexture then
+                local ok, tex = pcall(C_Spell.GetSpellTexture, id)
+                icon = ok and tex or nil
+            end
+            return id, icon or (find[e.spell] and find[e.spell].icon) or "Interface\\Icons\\INV_Misc_Book_09"
+        end
+    end
+
+    -- spells that are new from level `from` to `to`, and the level the next ones come at
+    local function NewSpells(from, to, all)
+        local guide = CurrentGuide()
+        if not guide then return {} end
+        Evaluate(guide, to) -- fills in the trainer's own levels
+        local known, faction = KnownSpells(), UnitFactionGroup("player")
+        local list, nextLevel = {}, nil
+        for _, e in ipairs(guide.spells) do
+            local lv = EffLevel(e)
+            local have = not all and known[e.spell] and (not e.rank or known[e.spell] >= e.rank)
+            if (not e.faction or e.faction == faction) and not (e.talent and not known[e.spell]) and not have then
+                if lv >= from and lv <= to then list[#list + 1] = e
+                elseif lv > to and (not nextLevel or lv < nextLevel) then nextLevel = lv end
+            end
+        end
+        table.sort(list, function(a, b)
+            if (a.optional or false) ~= (b.optional or false) then return not a.optional end
+            if a.spell ~= b.spell then return a.spell < b.spell end
+            return (a.rank or 0) < (b.rank or 0)
+        end)
+        return list, nextLevel
+    end
+
+    function Pop(from, to, points, o)
+        BuildPop()
+        o = o or {}
+        local list, nextLevel = NewSpells(from, to, o.all)
+        local db = DB()
+        local Compat = CysUICompat
+        box2:SetScale(SIZES[db.popSize] or 1)
+        num:SetFont(Compat.Font(), Compat.FontSize(42), "")
+        title:SetFont(Compat.Font(), Compat.FontSize(24), "")
+        sub:SetFont(Compat.Font(), Compat.FontSize(15), "")
+        num:SetText(to)
+        title:SetText("LEVEL UP")
+        local parts = {}
+        if points > 0 then parts[1] = GREEN .. "+" .. points .. " talent point" .. (points == 1 and "" or "s") .. "|r" end
+        if #list > 0 then parts[#parts + 1] = #list .. " new spell" .. (#list == 1 and "" or "s")
+        elseif nextLevel then parts[#parts + 1] = (points > 0 and "next spells at " or "Next spells at level ") .. nextLevel end
+        sub:SetText(table.concat(parts, "   "))
+        sub:SetShown(#parts > 0)
+
+        local nw = math.max(40, num:GetStringWidth())
+        local tw = math.min(POP_W - nw - 60, math.max(title:GetStringWidth(), sub:GetStringWidth() or 0, 120))
+        local x = -(nw + 2 * GAP + 2 + tw) / 2
+        spot:ClearAllPoints(); spot:SetPoint("CENTER", box2, "CENTER", x + nw / 2, 1)
+        bar:ClearAllPoints(); bar:SetPoint("CENTER", box2, "CENTER", x + nw + GAP, 1)
+        title:ClearAllPoints(); title:SetPoint("LEFT", box2, "CENTER", x + nw + 2 * GAP, #parts > 0 and 10 or 1)
+        sub:ClearAllPoints(); sub:SetPoint("LEFT", box2, "CENTER", x + nw + 2 * GAP, -12)
+
+        local look = Looks()
+        local fit = #list > POP_ROWS and POP_ROWS - 1 or #list -- the last line says how many more
+        local wide = 0 -- all rows start at the same spot, the widest one in the middle
+        for i, r in ipairs(rows) do
+            local e = i <= fit and list[i] or nil
+            r.e, r.id = e, nil
+            r.icon:SetShown(e ~= nil)
+            r.name:SetFont(Compat.Font(), Compat.FontSize(15), "")
+            r.name:ClearAllPoints()
+            if e then
+                local icon
+                r.id, icon = look(e)
+                r.icon:SetTexture(icon)
+                r.name:SetText(Label(e) .. (e.optional and "  |cFF8FC8FFoptional|r" or ""))
+                wide = math.max(wide, 21 + 8 + r.name:GetStringWidth())
+                r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
+                r:Show()
+            elseif i == POP_ROWS and #list > POP_ROWS then
+                r.name:SetText("|cFFB0B0B0" .. (#list - fit) .. " more: /cuilevel|r")
+                r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
+                r:Show()
+            else
+                r:Hide()
+            end
+        end
+        for _, r in ipairs(rows) do
+            r.icon:ClearAllPoints(); r.icon:SetPoint("LEFT", r, "CENTER", -wide / 2, 0)
+        end
+        popShown = { born = GetTime(), hold = db.hold, still = o.still }
+        words:SetAlpha(o.still and 1 or 0); box2:SetAlpha(1)
+        box2:Show()
+        Tick()
+        return #list
+    end
+
+    -- an example: your level, or the next one your guide has something for
+    local function Example(still)
+        local lv = UnitLevel("player") or 1
+        local list, nextLevel = NewSpells(lv, lv, true)
+        if #list == 0 and nextLevel then lv = nextLevel end
+        Pop(lv, lv, 1, { all = true, still = still })
+    end
+    CUI.LevelPop = { Example = Example, Build = BuildPop }
+    hooksecurefunc(CUI, "SetLayoutMode", function(_, on)
+        if not popFrame then return end
+        if on then Example(true) elseif popShown and popShown.still then popShown = nil; box2:Hide() end
+    end)
+end
+
+-- talent points a level brings: the game says so with the level-up, else by the level your first point comes at
+local function PointsAt(level, said)
+    said = tonumber(CysUICompat.Plain(said))
+    if said and said > 0 then return said end
+    local TP = CUI.TalentPlan
+    return level >= (TP and TP.FirstPointLevel and TP.FirstPointLevel() or 10) and 1 or 0
+end
+
+local gained -- { from, to, points }: levels not shown yet (you were fighting, or the guide question is up)
+local function PopGained()
+    local g = gained
+    gained = nil
+    if g then Pop(g.from, g.to, g.points) end
+end
+
+--------------------------------------------------------------------------------
 -- "Which are you leveling as?" - asked at level 10, and again at 40
 --------------------------------------------------------------------------------
 local chooser
@@ -597,7 +866,7 @@ local function Choose(key)
     if chooser then chooser:Hide() end
     local g = CurrentGuide()
     if g then CUI:Print("Spell Scout will follow: " .. GuideLabel(g) .. ". Change it any time under /cui -> Settings -> Level-Up Spells.") end
-    Show(UnitLevel("player"), "level")
+    PopGained()
 end
 
 local function HasDualAPI()
@@ -651,7 +920,7 @@ local function AskNow(kind)
     if not skip then
         skip = W.Button(chooser, 320, 20, "Ask me later (keep the current guide)")
         chooser.skip = skip
-        skip:SetScript("OnClick", function() chooser:Hide(); Show(UnitLevel("player"), "level") end)
+        skip:SetScript("OnClick", function() chooser:Hide(); PopGained() end)
     end
     skip:ClearAllPoints()
     skip:SetPoint("TOPLEFT", chooser, "TOPLEFT", 10, y - 2)
@@ -686,11 +955,11 @@ end
 -- Events and commands
 --------------------------------------------------------------------------------
 local frame
-local pendingLevel
 
 local function Enable()
     if frame then return end
-    Build() -- so the box shows up in layout mode
+    Build() -- so both show up in layout mode
+    CUI.LevelPop.Build()
     frame = CreateFrame("Frame")
     frame:RegisterEvent("PLAYER_LEVEL_UP")
     frame:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -703,23 +972,17 @@ local function Enable()
     frame:RegisterEvent("TRAINER_CLOSED")
     frame:RegisterEvent("SPELLS_CHANGED")
     local pending
-    frame:SetScript("OnEvent", function(_, event, arg1)
+    frame:SetScript("OnEvent", function(_, event, arg1, _, _, arg4)
         local db = DB()
         if event == "PLAYER_LEVEL_UP" then
             if not db.onLevel then return end
-            pendingLevel = arg1 or UnitLevel("player")
-            if InCombatLockdown() then return end
-            if C_Timer and C_Timer.After then
-                C_Timer.After(1.5, function()
-                    if pendingLevel then
-                        local lv = pendingLevel
-                        pendingLevel = nil
-                        if not MaybeAsk(lv) then Show(lv, "level") end -- the question comes first; the box follows the answer
-                    end
-                end)
-            else
-                Show(pendingLevel, "level"); pendingLevel = nil
-            end
+            local lv = tonumber(CysUICompat.Plain(arg1)) or UnitLevel("player")
+            gained = gained or { from = lv, points = 0 }
+            gained.to = lv
+            gained.points = gained.points + PointsAt(lv, arg4)
+            C_Timer.After(1.5, function() -- in a fight it waits until the fight is over
+                if gained and not InCombatLockdown() and not MaybeAsk(gained.to) and not (chooser and chooser:IsShown()) then PopGained() end
+            end)
         elseif event == "ACTIVE_TALENT_GROUP_CHANGED" or event == "PLAYER_TALENT_UPDATE" then
             -- buying dual spec (or swapping to the second spec for the first time) both mean a second spec exists
             if db.onLevel and not InCombatLockdown() then MaybeAsk(UnitLevel("player")) end
@@ -731,11 +994,7 @@ local function Enable()
                 end)
             end
         elseif event == "PLAYER_REGEN_ENABLED" then
-            if pendingLevel then
-                local lv = pendingLevel
-                pendingLevel = nil
-                if not MaybeAsk(lv) then Show(lv, "level") end
-            end
+            if gained and not MaybeAsk(gained.to) and not (chooser and chooser:IsShown()) then PopGained() end
         elseif event == "TRAINER_SHOW" then
             -- record what this class trainer teaches (levels, ranks, costs) for building the guides
             if db.autoScan ~= false then C_Timer.After(0.2, function() pcall(Scan, true) end) end
@@ -766,6 +1025,7 @@ SlashCmdList["CYSLEVELUP"] = function(msg)
     -- /cuilevel list                  the guides you can name
     msg = strtrim(msg or "")
     local list = ClassGuides()
+    if msg:lower() == "pop" then CUI.LevelPop.Example() return end
     if msg:lower() == "list" then
         local names = {}
         for _, g in ipairs(list) do names[#names + 1] = g.key .. " (" .. GuideLabel(g) .. ")" end
@@ -801,7 +1061,7 @@ CUI:RegisterModule({
     key = "levelup",
     name = "Level-Up Spells",
     addon = "CysUI",
-    desc = "When you level up or open your trainer, a small box lists the spells worth buying now (hover one for why; skipped ranks stay on the list). Guides for every class: Druid, Hunter, Mage, Paladin, Priest, Rogue, Shaman, Warlock and Warrior.",
+    desc = "A pop-up when you level up: your new level, talent points and the spells new at that level. The Spell Scout box (/cuilevel) lists everything worth buying now (hover one for why; skipped ranks stay on the list). Guides for every class: Druid, Hunter, Mage, Paladin, Priest, Rogue, Shaman, Warlock and Warrior.",
     onEnable = Enable,
     open = function() CUI:OpenConfig("Level-Up Spells") end,
 })
@@ -825,7 +1085,7 @@ CUI:RegisterPage("Level-Up Spells", function(page)
     intro:SetWidth(width - 8)
     intro:SetJustifyV("TOP")
     intro:SetSpacing(3)
-    intro:SetText("A small box that lists the spells worth buying at your level. Hover a spell for the reason. Spells you already know are left out; anything you skipped stays on the list until you buy it.")
+    intro:SetText("Level up and a pop-up shows once: your new level, talent points and the spells new at that level. Then it leaves. The Spell Scout box, with /cuilevel or in CysUI Home, lists everything worth buying now, also what you skipped, with the reasons.")
 
     local y = -92
     local function Check(label, key)
@@ -833,8 +1093,18 @@ CUI:RegisterPage("Level-Up Spells", function(page)
         c:SetPoint("TOPLEFT", 4, y)
         y = y - 26
     end
-    Check("Show the box when I level up", "onLevel")
-    Check("Show the box when I open my trainer", "onTrainer")
+    Check("Show a pop-up when I level up", "onLevel")
+    local function Pick(label, key, opts)
+        local l = W.Text(page, 12, T.text)
+        l:SetPoint("TOPLEFT", 4, y - 4)
+        l:SetText(label)
+        W.Dropdown(page, 230, opts, function() return db[key] end, function(v) db[key] = v; CUI.LevelPop.Example() end):SetPoint("TOPLEFT", 206, y)
+        y = y - 28
+    end
+    Pick("Pop-up stays on screen", "hold", { { 5, "5 seconds" }, { 8, "8 seconds" }, { 12, "12 seconds" }, { 20, "20 seconds" } })
+    Pick("Pop-up size", "popSize", { { "small", "Small" }, { "medium", "Medium" }, { "large", "Large" } })
+    y = y - 4
+    Check("Open the Spell Scout box at my trainer", "onTrainer")
     local notes = W.Checkbox(page, "Write the reasons in the box (off: hover a spell)",
         function() return db.showNotes end,
         function(on) db.showNotes = on; if box and box:IsShown() and shownLevel then Render(shownLevel, shownGuide) end end)
@@ -870,6 +1140,9 @@ CUI:RegisterPage("Level-Up Spells", function(page)
     local show = W.Button(page, 150, 22, "Show the box now", true)
     show:SetPoint("TOPLEFT", 4, y)
     show:SetScript("OnClick", function() Show(UnitLevel("player"), "manual") end)
+    local example = W.Button(page, 170, 22, "Show the pop-up")
+    example:SetPoint("LEFT", show, "RIGHT", 10, 0)
+    example:SetScript("OnClick", function() CUI.LevelPop.Example() end)
     y = y - 40
 
     -- support table, built from whatever guides are loaded
@@ -884,6 +1157,7 @@ CUI:RegisterPage("Level-Up Spells", function(page)
         end
     end
     local cmdItems = {
+        { "/cuilevel pop", "an example of the level-up pop-up. Move it in Layout mode (Level-up pop-up)" },
         { "/cuilevel", "show the box now; /cuilevel 30 previews level 30; /cuilevel 24 restoration previews another guide (yours is not changed); /cuilevel list names the guides" },
         { "/cuiscan", "at your class trainer: saves the trainer's spells and checks the guide's levels (helps fix the guides)" },
         "Earth Warden is a community tank build; the other guides follow Wowhead's leveling guides for each spec. At level 10, and again when you get a second talent spec (or reach level 40 on a client that can't say), Spell Scout asks which guide to follow, once per character.",

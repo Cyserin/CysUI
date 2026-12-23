@@ -58,6 +58,7 @@ local WIN_W = 300 -- width used by the Save / Load / Export box
 
 local TP = {}
 CUI.TalentPlan = TP
+function TP.FirstPointLevel() return LevelForRank(TalentedRank()) end -- this character's, for the level-up pop-up
 
 local Tree           -- built from the game's data, see Build
 local win, opener    -- our frames

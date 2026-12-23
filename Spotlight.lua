@@ -20,6 +20,15 @@ local SPOTLIGHT = {
     version = "0.58.67", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Macro templates", since = "0.58.67", page = "Class Macros", module = "macrotemplates",
+          icon = "Interface\\Icons\\INV_Misc_Note_05",
+          text = "Ready-made macros: heal at your mouse, two spells on one button, send your pet and more, plus a few for your class. Pick one, pick your spell, and it is made for you.",
+          where = "Open your macros (/macro) and press Templates at the bottom."},
+        { title = "Level-up pop-up", since = "0.58.67", page = "Level-Up Spells", module = "levelup",
+          icon = "Interface\\Icons\\Spell_ChargePositive",
+          text = "Level up and one pop-up shows your new level, talent points and the spells new at that level, then it leaves. The Spell Scout box doesn't open by itself anymore.",
+          where = "Class: Level-Up Spells. The full list is still in CysUI Home and with /cuilevel.",
+          lines = { "Show a pop-up when I level up", "Pop-up stays on screen", "Pop-up size", "Open the Spell Scout box at my trainer" }},
         { title = "Upgrade is gone", since = "0.58.67", page = "Modules", module = "dungeons",
           icon = "Interface\\Icons\\INV_Misc_Map_01",
           text = "Gear scores, upgrade arrows and stat weights are out of Cys's UI. The addon Forever Leveling BiS does all of that for your spec and level. Best Dungeons stays and still uses it.",
