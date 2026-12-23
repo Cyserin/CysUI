@@ -1,0 +1,5 @@
+<Bindings>
+	<Binding name="CYSUI_HOME" category="ADDONS">
+		CysUI.Home.Toggle()
+	</Binding>
+</Bindings>

@@ -1502,6 +1502,13 @@ function TP.Toggle()
     if not talentsUp then CUI:Print("Talent Planner: open your talents (N) to see the planner.") end
 end
 
+-- CysUI Home: on, and is it on screen now? (it sits over the talents window)
+function TP.Open()
+    plan.open = true
+    Sync()
+    return talentsUp and true or false
+end
+
 local hooked
 local function Attach()
     if hooked then return end

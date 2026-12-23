@@ -596,9 +596,18 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.65",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.66",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.66", date = "2026-12-23",
+              added = {
+                  "CysUI Home: one window for everything. Your character in 3D, four Favorites with a live line each, every other command under them, and your other characters. Open it with the button that used to open Your Characters, with /cyshome, or with a key of your own (Options > Keybindings > AddOns).",
+                  "CysUI Home, Favorites: right-click a command to put it in your Favorites or take it out. Type in the search box and press Enter to open a command.",
+                  "CysUI Home, Characters: Rested XP and Gold are one page now, with when you last played each character. Click one to see its gear, currencies and professions. Professions, spec and free bag slots are saved the next time you log in on a character.",
+                  "CysUI Home, Items and Currencies: search the gear, bags and bank of all your characters, and see who holds how much of each currency.",
+                  "Automation: thank players who buff you. When someone outside your group gives you a buff of 5 minutes or longer, your character thanks them with an emote. Pick Thank, Bow, Salute, Cheer or a different one each time. Off until you tick it on the Automation page.",
+              },
+            },
             { version = "0.58.65", date = "2026-12-23",
               improved = {
                   "Best Dungeons only lists dungeons for your level now, not Stratholme at level 16. Drops you can wear within 3 levels show too, marked in orange, and a quest reward only counts once you can take the quest. Pick Any level in the new dropdown to see every dungeon.",

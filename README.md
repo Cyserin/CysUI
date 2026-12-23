@@ -37,6 +37,7 @@ Cys's UI runs on its own: none of these are required. Two features get their inf
 | **Forever Leveling BiS** | **Upgrade** scores gear with its stat weights for your spec and level. On by itself when the addon is installed, with a switch on the Upgrade page | Upgrade uses your own stat weights or a SixtyUpgrades import |
 | **Auctionator** or **TradeSkillMaster** | Auction prices in the disenchant window: what the materials are worth, and which gear is worth more sold | Vendor prices only |
 | **Auctionator** | The price next to armor kit suggestions on tooltips | The suggestion shows without a price |
+| **Cys's Guild Hall**, **Cys's Audit** | Get their own entry in CysUI Home | CysUI Home leaves them out |
 | **Cys's Guild Hall** | The Guild Recruiter skips players on your guild's do not invite list | The recruiter only knows the removals it saw itself |
 | **BigWigs** | Cys's UI leaves the "fixated on you" sound to BigWigs, so it doesn't play twice | Cys's UI plays the sound |
 
@@ -62,7 +63,8 @@ By hand:
 | `/way 45 62 Name` | Drop a waypoint arrow (or Alt + left-click the world map) |
 | `/cuilevel` | Spell Scout: the spells worth buying at your level. `/cuilevel 30` previews level 30, `/cuilevel list` names the guides |
 | `/cuirank` | Healers: the Heal Advisor (which heal rank to use for what) |
-| `/cuichars` | Your characters: rested XP, gold and more across the account |
+| `/cyshome` | CysUI Home: every command, your favorites and all your characters in one window |
+| `/cuichars` | CysUI Home on the Characters page: rested XP, gold, gear and professions across the account |
 | `/cuiruns` | Dungeon runs: time, XP per hour and runs to your next level |
 | `/cysbest` | Best Dungeons: which dungeon has the most upgrades for you (needs the addon Forever Leveling BiS) |
 | `/cyslegacy` | Your unfinished Legacy challenges, closest to done first |

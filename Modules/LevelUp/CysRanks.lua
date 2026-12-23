@@ -917,7 +917,7 @@ local function Attach()
     local book = host and host.SpellBookFrame
     if not (book and book.HookScript) then return end
     hooked = true
-    book:HookScript("OnShow", function() bookUp = true; db.open = db.auto and true or false; Sync() end)
+    book:HookScript("OnShow", function() bookUp = true; db.open = (db.auto or CUI.wantSpellRanks) and true or false; CUI.wantSpellRanks = nil; Sync() end)
     book:HookScript("OnHide", function() bookUp = false; Sync() end)
     local ok, vis = pcall(function() return book:IsVisible() and true or false end)
     bookUp = ok and vis or false
@@ -969,6 +969,13 @@ Attach() -- in case the spellbook was loaded before us
 --------------------------------------------------------------------------------
 -- /cuiranks
 --------------------------------------------------------------------------------
+-- CysUI Home: on, and is it on screen now? (it sits beside the spellbook)
+function CUI.OpenSpellRanks()
+    db.open = true
+    CUI.wantSpellRanks = not bookUp or nil -- the spellbook opens without them unless asked
+    Sync()
+    return bookUp and true or false
+end
 SLASH_CYSRANKS1 = "/cuiranks"
 SlashCmdList["CYSRANKS"] = function(msg)
     msg = strtrim(msg or ""):lower()

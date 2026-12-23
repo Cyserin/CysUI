@@ -1854,6 +1854,30 @@ end
 end
 end
 end
+-- how many different pieces in the bags beat what you wear (CysUI Home)
+function CysUpgrade.BagUpgrades()
+local n, seen = 0, {}
+UpdateWeightsFromRows()
+for bag = 0, 4 do
+for slot = 1, (CC.GetContainerNumSlots(bag) or 0) do
+local link = CC.GetContainerItemLink(bag, slot)
+if link and not seen[link] then
+seen[link] = true
+local loc = select(4, C_Item.GetItemInfoInstant(link))
+if loc and loc ~= "" and loc ~= "INVTYPE_NON_EQUIP_IGNORE" and loc ~= "INVTYPE_BAG" and IsItemValidForClass(link) then
+local score = CysUpgrade:GetItemEP(link, CysUpgrade.weights)
+local bSlot, eqLink, eqScore, _, extra
+if score > 0 then bSlot, eqLink, eqScore, _, extra = GetBaseline(link, CysUpgrade.weights) end
+if bSlot then
+local lbl = UpgradeLabel(score + (extra and extra.partnerEP or 0), eqLink, eqScore or 0)
+if lbl == "Upgrade" or lbl == "Big upgrade" then n = n + 1 end
+end
+end
+end
+end
+end
+return n
+end
 local STAT_CATEGORIES = {
 { category = "ATTRIBUTES", stats = {
 { text = "Strength", key = "ITEM_MOD_STRENGTH_SHORT" },

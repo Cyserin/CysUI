@@ -67,7 +67,7 @@ if not md:
 md += [
     "---",
     "Install: download **CysUI-v...zip** (not \"Source code\"), unzip it so the folder is named "
-    "`CysUI` inside `World of Warcraft\\_classic_era_\\Interface\\AddOns\\`, then type `/cui` in game.",
+    "`CysUI` inside `World of Warcraft\\_forever_\\Interface\\AddOns\\`, then type `/cui` in game.",
     "",
     "Bugs and ideas: the Issues tab, or the cysui-feedback channel on Discord.",
 ]

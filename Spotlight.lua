@@ -16,10 +16,21 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.64",
+    version = "0.58.64", -- a new number brings every dot back; label is what the page and the pop-up show
+    label = "0.58.66",
     -- new lines on a page that has no item of its own
     also = { ["Cys's UI Users"] = { "Share my role with my group (tank and healer icons)" } },
     items = { -- class = "DRUID": only listed on that class
+        { title = "CysUI Home", page = "Characters", module = "characters",
+          icon = "Interface\\Icons\\INV_Misc_GroupNeedMore",
+          text = "One window with your character in 3D, your favorite commands with a live line each, every other command, and all your characters. It takes the place of the Your Characters window.",
+          where = "The minimap button that used to open Your Characters, /cyshome, or a key of your own (Options > Keybindings > AddOns).",
+          lines = { "Close CysUI Home when it opens another window" }},
+        { title = "Thank players who buff you", page = "Automation", module = "automation",
+          icon = "Interface\\Icons\\Spell_Holy_WordFortitude",
+          text = "Someone outside your group gives you a long buff, and your character thanks them with an emote by itself. Pick which one.",
+          where = "Automation, under Group and social. Off until you tick it.",
+          lines = { "Thank players outside your group who buff you", "Emote to use" }},
         { title = "Best Dungeons", page = "Upgrade", module = "upgrade",
           icon = "Interface\\Icons\\INV_Misc_Map_01",
           text = "See which dungeon at your level has the most upgrades for you, piece by piece, with who drops it, and the sweet spot levels for your roles. Needs the addon Forever Leveling BiS.",
@@ -27,7 +38,7 @@ local SPOTLIGHT = {
         { title = "Legacy challenges", page = "Characters", module = "characters",
           icon = "Interface\\Icons\\INV_Misc_Book_11",
           text = "Your unfinished Legacy challenges, closest to done first, and how far the next reward is.",
-          where = "The Legacy tab of Your Characters, or /cyslegacy."},
+          where = "The Legacy page of CysUI Home, or /cyslegacy."},
         { title = "My mob colors", page = "Nameplates", module = "nameplates",
           icon = "Interface\\Icons\\INV_Misc_Gem_Variety_01",
           text = "Give a mob its own nameplate color, so you spot it in a pack. Target it and press Add my target, or type /cysmob.",
@@ -264,7 +275,7 @@ end
 --------------------------------------------------------------------------------
 CUI:RegisterPage("New", function(page)
     local width = W.SETTINGS_W
-    W.Header(page, "New in Cys's UI " .. SPOTLIGHT.version, width):SetPoint("TOPLEFT", 0, -4)
+    W.Header(page, "New in Cys's UI " .. (SPOTLIGHT.label or SPOTLIGHT.version), width):SetPoint("TOPLEFT", 0, -4)
     local intro = W.Text(page, 11, T.desc)
     intro:SetPoint("TOPLEFT", 4, -32)
     intro:SetWidth(width - 8)
@@ -346,7 +357,7 @@ local function ShowPopup()
         W.Border(f, 1, T.border, "BORDER")
         local title = W.Text(f, 14, T.accent)
         title:SetPoint("TOP", 0, -14)
-        title:SetText("New in Cys's UI " .. SPOTLIGHT.version)
+        title:SetText("New in Cys's UI " .. (SPOTLIGHT.label or SPOTLIGHT.version))
         local y = -42
         for _, it in ipairs(SPOTLIGHT.items) do
             if it.module then -- the headline features

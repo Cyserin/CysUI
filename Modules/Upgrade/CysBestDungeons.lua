@@ -631,7 +631,24 @@ function BD.PaintProgress()
     end
 end
 
+-- For CysUI Home: the dungeon with the most upgrades (name, count), false = nothing beats what you wear,
+-- nil = not worked out yet. Prepare() starts the work; BD.onNews is called when there is something new.
+function BD.Top()
+    if not results then return end
+    local name, most = nil, 0
+    for _, r in ipairs(results) do
+        if not r.raid and (r.count > most or (r.count == most and name and r.name < name)) then name, most = r.name, r.count end
+    end
+    return name or false, most
+end
+function BD.Prepare()
+    if not API() or reading or InCombatLockdown() then return end
+    Listen()
+    if not zones then BD.Read() elseif dirty or not results then BD.Score() end
+end
+
 function BD.Paint()
+    if BD.onNews and not reading then BD.onNews() end
     if not BD.IsOpen() then return end
     local api = API()
     local list, key = List()

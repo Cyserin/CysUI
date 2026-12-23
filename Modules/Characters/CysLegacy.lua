@@ -1,5 +1,5 @@
 --------------------------------------------------------------------------------
--- Cys's UI - Legacy challenges (data for the Legacy tab of Your Characters)
+-- Cys's UI - Legacy challenges (data for the Legacy page of CysUI Home)
 --
 -- Every Legacy challenge you haven't finished, the ones closest to done first. Read from the game's own achievement
 -- functions when the tab opens and again when progress comes in while it is open; nothing is saved.
@@ -141,10 +141,10 @@ for _, e in ipairs({ "ACHIEVEMENT_EARNED", "CRITERIA_UPDATE" }) do pcall(ev.Regi
 ev:SetScript("OnEvent", function()
     L.dirty = true
     -- progress can come in with every kill: the open tab follows at most every 5 seconds, and not in a fight
-    if queued or not (CUI.Characters and CUI.Characters.OnLegacy and CUI.Characters.OnLegacy()) then return end
+    if queued or not (CUI.Home and CUI.Home.OnLegacy()) then return end
     queued = true
     C_Timer.After(5, function()
         queued = nil
-        if not InCombatLockdown() and CUI.Characters.OnLegacy() then CUI.Characters.Refresh() end
+        if not InCombatLockdown() and CUI.Home.OnLegacy() then CUI.Home.Refresh() end
     end)
 end)

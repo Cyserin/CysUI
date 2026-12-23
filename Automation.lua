@@ -10,6 +10,7 @@
 --   * Decline duels          - turns down duel requests (friends and guildmates still get the normal popup)
 --   * Decline guild charters - closes guild charter signing requests (hold Shift when it opens to read it)
 --   * Cursor ring            - a gold ring around the mouse cursor while you are in combat
+--   * Thank for buffs        - a /thank for a player outside your group who gives you a long buff
 --   * Group level check      - in a dungeon, a box lists anyone in your group below its level range
 -- Settings: /cui -> Automation.
 --------------------------------------------------------------------------------
@@ -28,6 +29,8 @@ local DEFAULTS = {
     declineCharters = false,
     cursorRing = false,
     groupCheck = false,
+    thankBuffs = false,      -- thank players outside your group who buff you
+    thankEmote = "THANK",    -- THANK / BOW / SALUTE / CHEER / random
     autoDelete = true,       -- type DELETE into the "destroy a good item" box
     autoBags = true,         -- open Cys's Bags at a vendor / bank / mailbox / Auction House, close them after
     hideEmptyBagCats = true, -- Cys's Bags sidebar leaves out empty categories
@@ -388,6 +391,70 @@ local function OnInvite(name)
 end
 
 --------------------------------------------------------------------------------
+-- Thank for buffs: someone who isn't in your group gives you a buff of 5 minutes or longer = an emote at them a
+-- moment later, once a minute per player at most. A buff counts by when it was put on (end time minus length), so
+-- the ones you already had at login or after a loading screen never do. In combat the game may hide your buffs:
+-- then it looks again when the fight is over, and only thanks for one from the last few seconds.
+--------------------------------------------------------------------------------
+local THANK_EMOTES = { { "THANK", "Thank" }, { "BOW", "Bow" }, { "SALUTE", "Salute" }, { "CHEER", "Cheer" }, { "random", "A different one each time" } }
+local Thank = { LONG = 299, FRESH = 12, WAIT = 2, AGAIN = 60, last = {} }
+CUI.ThankBuffs = Thank
+
+local function Open(v) return v ~= nil and not CysUICompat.Secret(v) end
+
+function Thank.InGroup(guid)
+    if IsGUIDInGroup then
+        local ok, yes = pcall(IsGUIDInGroup, guid)
+        if ok and Open(yes) then return yes end
+    end
+    if not IsInGroup() then return false end
+    local raid = IsInRaid()
+    for i = 1, GetNumGroupMembers() or 0 do
+        local g = UnitGUID((raid and "raid" or "party") .. i)
+        if g ~= nil and (not Open(g) or g == guid) then return true end -- can't be read: rather no emote
+    end
+    return false
+end
+
+function Thank.Do(name)
+    if not DB().thankBuffs or InCombatLockdown() or UnitIsDeadOrGhost("player") then return end
+    local emote = DB().thankEmote
+    if emote == "random" then emote = THANK_EMOTES[math.random(#THANK_EMOTES - 1)][1] end
+    if C_ChatInfo and C_ChatInfo.PerformEmote then pcall(C_ChatInfo.PerformEmote, emote, name)
+    elseif DoEmote then pcall(DoEmote, emote, name) end
+end
+
+function Thank.Look()
+    Thank.queued = nil
+    if not DB().thankBuffs or InCombatLockdown() or not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex and C_UnitAuras.GetAuraCasterGUID and UnitNameFromGUID) then return end
+    if C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("forever_thanks") then return end -- that addon does it already
+    local now, me = GetTime(), UnitGUID("player")
+    for i = 1, 60 do
+        local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+        if not ok or not Open(a) then return end
+        local len, ends = a.duration, a.expirationTime
+        if Open(len) and Open(ends) and Open(a.auraInstanceID) and len >= Thank.LONG and now - (ends - len) <= Thank.FRESH then
+            local got, guid = pcall(C_UnitAuras.GetAuraCasterGUID, "player", a.auraInstanceID)
+            if got and Open(guid) and guid ~= me and guid:find("^Player%-")
+                and now - (Thank.last[guid] or -Thank.AGAIN) >= Thank.AGAIN and not Thank.InGroup(guid) then
+                local named, name = pcall(UnitNameFromGUID, guid)
+                if named and Open(name) and name ~= "" then
+                    Thank.last[guid] = now
+                    C_Timer.After(Thank.WAIT, function() Thank.Do(name) end)
+                end
+            end
+        end
+    end
+end
+
+-- a rebuff changes several auras at once: one look for all of them
+function Thank.Soon()
+    if Thank.queued or not DB().thankBuffs then return end
+    Thank.queued = true
+    C_Timer.After(0.2, function() local ok = pcall(Thank.Look); if not ok then Thank.queued = nil end end)
+end
+
+--------------------------------------------------------------------------------
 -- Events
 --------------------------------------------------------------------------------
 -- Quest announce: when the last objective of a quest is done while you are in a party (not a raid), say so in
@@ -617,6 +684,7 @@ local function Enable()
                          "RESURRECT_REQUEST", "CINEMATIC_START" }) do
         pcall(frame.RegisterEvent, frame, e)
     end
+    frame:RegisterUnitEvent("UNIT_AURA", "player")
     if StaticPopup_Show then
         hooksecurefunc("StaticPopup_Show", function(which)
             if DELETE_POPUPS[which] and C_Timer and C_Timer.After then
@@ -626,7 +694,9 @@ local function Enable()
     end
     pcall(CUI.ApplyErrorFilter)
     frame:SetScript("OnEvent", function(_, event, arg1)
-        if event == "RESURRECT_REQUEST" then
+        if event == "UNIT_AURA" then
+            Thank.Soon()
+        elseif event == "RESURRECT_REQUEST" then
             pcall(OnResurrect, arg1)
         elseif event == "CINEMATIC_START" then
             OnCinematic()
@@ -658,6 +728,7 @@ local function Enable()
         elseif event == "PLAYER_REGEN_ENABLED" then
             RingShow(false)
             pcall(FlushQuestLines)
+            Thank.Soon()
         elseif event == "PLAYER_ENTERING_WORLD" or event == "GROUP_ROSTER_UPDATE" or event == "UNIT_LEVEL"
             or event == "LFG_LIST_ACTIVE_ENTRY_UPDATE" then
             C_Timer.After(1, GroupCheck)
@@ -671,7 +742,7 @@ CUI:RegisterModule({
     key = "automation",
     name = "Automation",
     addon = "CysUI",
-    desc = "Small time-savers, each switched on separately: fast loot, auto quests, auto release in battlegrounds, a Ding message, declining duels and guild charters, a combat cursor ring and a dungeon level check for your group.",
+    desc = "Small time-savers, each switched on separately: fast loot, auto quests, auto release in battlegrounds, a Ding message, declining duels and guild charters, a combat cursor ring, a thank you for players who buff you and a dungeon level check for your group.",
     onEnable = Enable,
     open = function() CUI:OpenConfig("Automation") end,
 })
@@ -713,6 +784,12 @@ CUI:RegisterPage("Automation", function(page)
     Check("Close guild charter signing requests (hold Shift to read one)", "declineCharters")
     Check("Show who in the group is below the dungeon's level range", "groupCheck")
     Check("Accept resurrections (not while the caster is still fighting)", "autoResurrect")
+    Check("Thank players outside your group who buff you", "thankBuffs")
+    local emLabel = W.Text(page, 12, T.text)
+    emLabel:SetPoint("TOPLEFT", 4, y - 4)
+    emLabel:SetText("Emote to use")
+    W.Dropdown(page, 200, THANK_EMOTES, function() return db.thankEmote end, function(v) db.thankEmote = v end):SetPoint("TOPLEFT", 140, y)
+    y = y - 30
     Check("Say Ding when you level up", "ding")
     local chLabel = W.Text(page, 12, T.text)
     chLabel:SetPoint("TOPLEFT", 4, y - 4)
@@ -744,6 +821,7 @@ CUI:RegisterPage("Automation", function(page)
         { "Auto release", "waits if you have a Soulstone or Reincarnation, so you can still use it." },
         { "Fast loot", "follows the game's auto-loot setting and the auto-loot key." },
         { "Resurrections", "are accepted a moment after the offer, unless the caster is still in combat; then the normal pop-up stays." },
+        { "Thanks for buffs", "go out about two seconds after a buff of 5 minutes or longer, once a minute per player at most, and never in combat." },
         { "Red errors", "hides messages like Not enough rage and Out of range. Bags full, quest log full and not enough money still show." },
         { "Level check", "works while your group is listed in Looking For Group (using the listed dungeon) and inside the dungeon. It shows when someone joins; close it with the X and move it in layout mode." },
     })

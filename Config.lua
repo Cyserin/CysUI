@@ -50,7 +50,7 @@ local MERGED = {
     { "Loot",           { "Loot", "Roll Tracker", "Crate Tracker" } },
     { "Leveling",       { "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Characters" }, "Quests & Characters" },
 }
-local TAB_NAMES = { ["XP Bar"] = "XP & Reputation", PlayerAuras = "Player Auras", ["Cys's UI Users"] = "Cys's UI Users" }
+local TAB_NAMES = { ["XP Bar"] = "XP & Reputation", PlayerAuras = "Player Auras", Characters = "CysUI Home", ["Cys's UI Users"] = "Cys's UI Users" }
 
 
 -- Class pages live under CLASS: a General page (works for every class), then a heading for your own class
