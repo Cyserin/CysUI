@@ -5,7 +5,8 @@
 -- next point, right-click to take one off. The Level plan underneath lists every pick with the level it
 -- comes at (the first talent point arrives at level 10, one level earlier per rank of the Talented legacy
 -- perk, then one per level, 51 in all). With "Learn these talents as
--- I level" on, each new point is learned for you as you level, after a Learn / Not now question that names the
+-- I level" on, each new point is learned for you as you level, after a Learn / Not now question (in the level-up
+-- pop-up of Level-Up Spells; a plain window when that module is off) that names the
 -- spec (out of combat; in a fight it waits).
 --
 -- Forever's talents are the game's trait system: one tree with three groups (the three specs). The plan is
@@ -300,12 +301,14 @@ local function Merge(list)
     return out
 end
 
-StaticPopupDialogs["CYSUI_TALENT_LEARN"] = {
+local function SayYes() approved = true; declinedKey = nil; C_Timer.After(0.1, function() QueueLearn(0) end) end
+local function SayNo() approved = false; declinedKey = AskKey() end
+StaticPopupDialogs["CYSUI_TALENT_LEARN"] = { -- only when the level-up pop-up isn't there to ask
     text = "Talent Planner: learn your planned talents in your %s talents now?\n\n%s",
     button1 = "Learn",
     button2 = "Not now",
-    OnAccept = function() approved = true; declinedKey = nil; C_Timer.After(0.1, function() QueueLearn(0) end) end,
-    OnCancel = function() approved = false; declinedKey = AskKey() end,
+    OnAccept = SayYes,
+    OnCancel = SayNo,
     timeout = 0,
     whileDead = false,
     hideOnEscape = true,
@@ -313,7 +316,13 @@ StaticPopupDialogs["CYSUI_TALENT_LEARN"] = {
 }
 local function HideAsk()
     askText = nil
+    if CUI.LevelPop and CUI.LevelPop.CloseAsk then CUI.LevelPop.CloseAsk() end
     if StaticPopup_Hide then pcall(StaticPopup_Hide, "CYSUI_TALENT_LEARN") end
+end
+
+local function Asking()
+    if CUI.LevelPop and CUI.LevelPop.Asking and CUI.LevelPop.Asking() then return true end
+    return StaticPopup_Visible and StaticPopup_Visible("CYSUI_TALENT_LEARN") and true or false
 end
 
 local function Unspent()
@@ -343,11 +352,11 @@ function Learn(manual)
         return
     end
     local free = Unspent()
-    if free <= 0 then return end
+    if free <= 0 then HideAsk() return end -- spent by hand in the meantime
     local _, _, bad = Simulate(plan.points)
     if not manual and not approved then
         -- what would go in, for the question (nothing is learned yet)
-        local have, seen, list = {}, {}, {}
+        local have, seen, list, icon = {}, {}, {}, nil
         for i, id in ipairs(plan.points) do
             if not bad[i] then
                 if have[id] == nil then have[id] = Learned(id) end
@@ -356,15 +365,22 @@ function Learn(manual)
                     if #list >= free then break end
                     have[id] = have[id] + 1
                     list[#list + 1] = Tree.nodes[id].name
+                    icon = icon or Tree.nodes[id].icon
                 end
             end
         end
-        if #list == 0 or declinedKey == AskKey() then return end
+        if #list == 0 then HideAsk() return end
+        if declinedKey == AskKey() then return end
         local text = table.concat(Merge(list), ", ")
-        if askText == text and StaticPopup_Visible and StaticPopup_Visible("CYSUI_TALENT_LEARN") then return end
+        if askText == text and Asking() then return end
+        local spec = SpecGroup() == 2 and "Secondary" or "Primary"
+        if CUI.LevelPop and CUI.LevelPop.Ask and CUI.LevelPop.Ask({ name = text, sub = "Planned for your " .. spec .. " talents", icon = icon, yes = SayYes, no = SayNo }) then
+            askText = text
+            return
+        end
         HideAsk()
         askText = text
-        StaticPopup_Show("CYSUI_TALENT_LEARN", SpecGroup() == 2 and "Secondary" or "Primary", text)
+        StaticPopup_Show("CYSUI_TALENT_LEARN", spec, text)
         return
     end
     approved, askText = false, nil
@@ -1575,7 +1591,7 @@ CUI:RegisterPage("Talent Planner", function(page)
     show:SetPoint("TOPLEFT", 4, -62)
     W.Notes(page, 4, -98, width, "", {
         "Open your talents (N) and click Planner (next to Primary / Secondary): the talents area turns into the planner, and clicking Planner again brings the normal talents back. Click a talent to plan its next point, right-click to take one off. Learned talents look normal, planned ones are faded with a gold edge, the next one to learn glows, and green means it can take a point now. The Level plan on the right shows your progress, folds the picks you have learned into one line, and shows the next pick as a gold card with the level it comes at (the first point at level 10, then one per level). The Talented legacy perk brings that forward by one level per rank: Auto reads your rank, or pick one in the Talented perk dropdown to plan for another character. The > button folds the plan into a thin strip so the trees get the room.",
-        "With Learn these talents as I level on, a window asks before anything is learned when you level up (it names your Primary or Secondary talents, so a plan made for your other spec is never spent by mistake). Not now waits until your next level. In a fight it waits until the fight ends. Learn now uses any points you have left.",
+        "With Learn these talents as I level on, the level-up pop-up asks before anything is learned, with Learn and Not now under your new level (it names your Primary or Secondary talents, so a plan made for your other spec is never spent by mistake). Not now waits until your next level. In a fight it waits until the fight ends. Learn now uses any points you have left.",
         "From my talents starts a plan from what you have learned now. The Profiles menu has Save and Load (plans by name for every character of your class; Load shows the points per tree) and Export and Import (share a plan as text).",
         "A pick that breaks the rules (5 points per tier in that tree, or a talent its arrow comes from not filled yet) shows in red and is skipped until you fix the plan.",
         "/cuitalents switches planner mode on or off.",

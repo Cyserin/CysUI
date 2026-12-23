@@ -554,15 +554,19 @@ end
 --------------------------------------------------------------------------------
 -- The pop-up when you level: once, in the look of the Kill Streak pop-up, gone by itself. Your new level, talent
 -- points, and the spells that are new at exactly that level (what you skipped before is only in the box).
+-- The Talent Planner puts its question here too (CUI.LevelPop.Ask): one line with Learn / Not now under the rest. The
+-- pop-up then stays until you answer. In a fight the question steps aside and comes back after it.
 --------------------------------------------------------------------------------
 local Pop -- Pop(from, to, points, o): o.all = also spells you know (examples), o.still = stays (Layout mode)
 local popShown
 local popFrame
+local ask -- the open question: { name, sub, icon, yes, no, sample }
+local gained -- { from, to, points }: levels not shown yet (you were fighting, or the guide question is up)
 do
     local POP_H, POP_W, GAP, POP_ROWS, POP_ROW_H = 58, 420, 14, 6, 27
     local GOLD, INK, GREEN = { 0.910, 0.710, 0.290 }, { 0.043, 0.051, 0.063 }, "|cFF4FD66B"
     local SIZES = { small = 0.8, medium = 1, large = 1.3 }
-    local box2, words, num, title, sub, bar, spot, numBox, lines, rows
+    local box2, words, num, title, sub, bar, spot, numBox, lines, rows, askRow
 
     local function Fade(parent, layer, level, c, a, right) -- solid in the middle, gone at the outer end
         local t = parent:CreateTexture(nil, layer, nil, level)
@@ -604,11 +608,23 @@ do
         end
         if s.still then return end
         words:SetAlpha(math.min(1, t / 0.1))
+        if askRow:IsShown() and not (ask and ask.sample) then s.hold = t + 0.3 end -- waits for your answer
         if t > s.hold then
             s.gone = true
             box2:SetAlpha(math.max(0, 1 - (t - s.hold) / 0.6))
-            if t >= s.hold + 0.6 then popShown = nil; box2:Hide() end
+            if t >= s.hold + 0.6 then popShown = nil; if ask and ask.sample then ask = nil end; askRow:Hide(); box2:Hide() end
         end
+    end
+
+    local function Answer(yes)
+        local a = ask
+        ask = nil
+        askRow:Hide()
+        if popShown and not popShown.still then -- the level part leaves soon, a question on its own right away
+            popShown.hold = popShown.alone and 0 or math.max(popShown.first, GetTime() - popShown.born + 1)
+        end
+        local f = a and (yes and a.yes or not yes and a.no)
+        if f then f() end
     end
 
     local function BuildPop()
@@ -665,6 +681,19 @@ do
             r:Hide()
             rows[i] = r
         end
+        askRow = CreateFrame("Frame", nil, box2)
+        askRow:SetSize(POP_W, 40)
+        Strip(askRow, 0.88)
+        askRow.icon = askRow:CreateTexture(nil, "ARTWORK")
+        askRow.icon:SetSize(28, 28)
+        askRow.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        askRow.name = W.Text(askRow, 15, { 0.95, 0.95, 0.95 }, "LEFT"); Shadow(askRow.name)
+        askRow.sub = W.Text(askRow, 11, { 0.69, 0.69, 0.69 }, "LEFT"); Shadow(askRow.sub)
+        askRow.yes = W.Button(askRow, 64, 24, "Learn", true)
+        askRow.no = W.Button(askRow, 64, 24, "Not now")
+        askRow.yes:SetScript("OnClick", function() Answer(true) end)
+        askRow.no:SetScript("OnClick", function() Answer(false) end)
+        askRow:Hide()
         box2:SetScript("OnUpdate", Tick)
     end
 
@@ -725,22 +754,42 @@ do
         return list, nextLevel
     end
 
-    function Pop(from, to, points, o)
-        BuildPop()
-        o = o or {}
-        local list, nextLevel = NewSpells(from, to, o.all)
-        local db = DB()
+    -- the question's line, under the spells that show
+    local function DrawAsk()
+        if not (ask and popShown and not popShown.still) or InCombatLockdown() then askRow:Hide() return end
         local Compat = CysUICompat
-        box2:SetScale(SIZES[db.popSize] or 1)
+        local n = 0
+        for _, r in ipairs(rows) do if r:IsShown() then n = n + 1 end end
+        askRow:ClearAllPoints()
+        askRow:SetPoint("TOP", box2, "BOTTOM", 0, -3 - n * POP_ROW_H)
+        askRow.icon:SetTexture(ask.icon)
+        for fs, size in pairs({ [askRow.name] = 15, [askRow.sub] = 11 }) do
+            fs:SetFont(Compat.Font(), Compat.FontSize(size), "")
+            fs:SetWidth(0)
+        end
+        askRow.name:SetText(ask.name)
+        askRow.sub:SetText(ask.sub)
+        local tw = math.min(POP_W - 28 - 8 - 14 - 134, math.max(askRow.name:GetStringWidth(), askRow.sub:GetStringWidth())) + 1
+        askRow.name:SetWidth(tw)
+        askRow.sub:SetWidth(tw)
+        local x = -(28 + 8 + tw + 14 + 134) / 2
+        askRow.icon:ClearAllPoints(); askRow.icon:SetPoint("LEFT", askRow, "CENTER", x, 0)
+        askRow.name:ClearAllPoints(); askRow.name:SetPoint("LEFT", askRow, "CENTER", x + 36, 7)
+        askRow.sub:ClearAllPoints(); askRow.sub:SetPoint("LEFT", askRow, "CENTER", x + 36, -9)
+        askRow.yes:ClearAllPoints(); askRow.yes:SetPoint("LEFT", askRow, "CENTER", x + 36 + tw + 14, 0)
+        askRow.no:ClearAllPoints(); askRow.no:SetPoint("LEFT", askRow.yes, "RIGHT", 6, 0)
+        askRow:Show()
+    end
+
+    -- the big number, the title and the line under it
+    local function Header(number, head, parts)
+        local Compat = CysUICompat
+        box2:SetScale(SIZES[DB().popSize] or 1)
         num:SetFont(Compat.Font(), Compat.FontSize(42), "")
         title:SetFont(Compat.Font(), Compat.FontSize(24), "")
         sub:SetFont(Compat.Font(), Compat.FontSize(15), "")
-        num:SetText(to)
-        title:SetText("LEVEL UP")
-        local parts = {}
-        if points > 0 then parts[1] = GREEN .. "+" .. points .. " talent point" .. (points == 1 and "" or "s") .. "|r" end
-        if #list > 0 then parts[#parts + 1] = #list .. " new spell" .. (#list == 1 and "" or "s")
-        elseif nextLevel then parts[#parts + 1] = (points > 0 and "next spells at " or "Next spells at level ") .. nextLevel end
+        num:SetText(number)
+        title:SetText(head)
         sub:SetText(table.concat(parts, "   "))
         sub:SetShown(#parts > 0)
 
@@ -751,6 +800,36 @@ do
         bar:ClearAllPoints(); bar:SetPoint("CENTER", box2, "CENTER", x + nw + GAP, 1)
         title:ClearAllPoints(); title:SetPoint("LEFT", box2, "CENTER", x + nw + 2 * GAP, #parts > 0 and 10 or 1)
         sub:ClearAllPoints(); sub:SetPoint("LEFT", box2, "CENTER", x + nw + 2 * GAP, -12)
+    end
+
+    local function Start(o)
+        local hold = DB().hold
+        popShown = { born = GetTime(), hold = hold, first = hold, still = o.still, alone = o.alone }
+        words:SetAlpha(o.still and 1 or 0); box2:SetAlpha(1)
+        DrawAsk()
+        box2:Show()
+        Tick()
+    end
+
+    -- the question without a level-up: points left at login, or after a fight
+    local function AskAlone()
+        BuildPop()
+        Header(UnitLevel("player") or 1, "TALENT POINTS", { "Your next planned talents" })
+        for _, r in ipairs(rows) do r.e = nil; r:Hide() end
+        Start({ alone = true })
+    end
+
+    function Pop(from, to, points, o)
+        BuildPop()
+        o = o or {}
+        if ask and ask.sample and not o.all then ask = nil end
+        local list, nextLevel = NewSpells(from, to, o.all)
+        local Compat = CysUICompat
+        local parts = {}
+        if points > 0 then parts[1] = GREEN .. "+" .. points .. " talent point" .. (points == 1 and "" or "s") .. "|r" end
+        if #list > 0 then parts[#parts + 1] = #list .. " new spell" .. (#list == 1 and "" or "s")
+        elseif nextLevel then parts[#parts + 1] = (points > 0 and "next spells at " or "Next spells at level ") .. nextLevel end
+        Header(to, "LEVEL UP", parts)
 
         local look = Looks()
         local fit = #list > POP_ROWS and POP_ROWS - 1 or #list -- the last line says how many more
@@ -780,10 +859,7 @@ do
         for _, r in ipairs(rows) do
             r.icon:ClearAllPoints(); r.icon:SetPoint("LEFT", r, "CENTER", -wide / 2, 0)
         end
-        popShown = { born = GetTime(), hold = db.hold, still = o.still }
-        words:SetAlpha(o.still and 1 or 0); box2:SetAlpha(1)
-        box2:Show()
-        Tick()
+        Start(o)
         return #list
     end
 
@@ -792,12 +868,49 @@ do
         local lv = UnitLevel("player") or 1
         local list, nextLevel = NewSpells(lv, lv, true)
         if #list == 0 and nextLevel then lv = nextLevel end
+        if not ask and not still and CUI.TalentPlan then -- how the Talent Planner's question looks; it leaves with the rest
+            ask = { name = "Your next talent", sub = "An example, nothing is learned", icon = "Interface\\Icons\\Ability_Marksmanship", sample = true }
+        end
         Pop(lv, lv, 1, { all = true, still = still })
     end
     CUI.LevelPop = { Example = Example, Build = BuildPop }
+
+    -- a = { name, sub, icon, yes = fn, no = fn }. true = the question shows here, now or with the level-up pop-up that
+    -- is on its way; false = this module is off, ask some other way.
+    function CUI.LevelPop.Ask(a)
+        if not CUI.LevelPop.on then return false end
+        BuildPop()
+        ask = a
+        if gained or InCombatLockdown() then return true end
+        if popShown and not popShown.still and not popShown.gone then DrawAsk() elseif not popShown or popShown.gone then AskAlone() end
+        return true
+    end
+    function CUI.LevelPop.Asking() return ask ~= nil and not ask.sample end
+    function CUI.LevelPop.CloseAsk()
+        if not CUI.LevelPop.Asking() then return end
+        ask = nil
+        if not popShown or popShown.still then return end
+        askRow:Hide()
+        popShown.hold = popShown.alone and 0 or math.max(popShown.first, GetTime() - popShown.born + 1)
+    end
+    function CUI.LevelPop.Fight(on) -- no buttons in a fight; the question comes back after it
+        if not popFrame then return end
+        if on then
+            if askRow:IsShown() then
+                askRow:Hide()
+                if popShown and popShown.alone then popShown = nil; box2:Hide()
+                elseif popShown and not popShown.still then popShown.hold = math.max(popShown.first, GetTime() - popShown.born) end
+            end
+        elseif CUI.LevelPop.Asking() and not gained then
+            if popShown and not popShown.gone then DrawAsk() else AskAlone() end
+        end
+    end
     hooksecurefunc(CUI, "SetLayoutMode", function(_, on)
         if not popFrame then return end
-        if on then Example(true) elseif popShown and popShown.still then popShown = nil; box2:Hide() end
+        if on then Example(true) elseif popShown and popShown.still then
+            popShown = nil; box2:Hide()
+            if CUI.LevelPop.Asking() and not gained and not InCombatLockdown() then AskAlone() end
+        end
     end)
 end
 
@@ -809,7 +922,6 @@ local function PointsAt(level, said)
     return level >= (TP and TP.FirstPointLevel and TP.FirstPointLevel() or 10) and 1 or 0
 end
 
-local gained -- { from, to, points }: levels not shown yet (you were fighting, or the guide question is up)
 local function PopGained()
     local g = gained
     gained = nil
@@ -960,6 +1072,7 @@ local function Enable()
     if frame then return end
     Build() -- so both show up in layout mode
     CUI.LevelPop.Build()
+    CUI.LevelPop.on = true
     frame = CreateFrame("Frame")
     frame:RegisterEvent("PLAYER_LEVEL_UP")
     frame:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -968,12 +1081,15 @@ local function Enable()
         pcall(frame.RegisterEvent, frame, ev)
     end
     frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+    frame:RegisterEvent("PLAYER_REGEN_DISABLED")
     frame:RegisterEvent("TRAINER_SHOW")
     frame:RegisterEvent("TRAINER_CLOSED")
     frame:RegisterEvent("SPELLS_CHANGED")
     local pending
     frame:SetScript("OnEvent", function(_, event, arg1, _, _, arg4)
         local db = DB()
+        if event == "PLAYER_REGEN_DISABLED" then CUI.LevelPop.Fight(true) return end
+        if event == "PLAYER_REGEN_ENABLED" then CUI.LevelPop.Fight(false) end -- (levels gained in the fight follow below)
         if event == "PLAYER_LEVEL_UP" then
             if not db.onLevel then return end
             local lv = tonumber(CysUICompat.Plain(arg1)) or UnitLevel("player")
