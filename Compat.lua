@@ -649,6 +649,9 @@ function Compat.LockedUnitText(fs, unit, kind, mode)
         if mode == "percent" then
             if pct == nil then error("no percent") end
             fs:SetFormattedText("%.0f%%", pct)
+        elseif mode == "percent1" then
+            if pct == nil then error("no percent") end
+            fs:SetFormattedText("%.1f%%", pct)
         elseif mode == "valuepctplain" then -- the same without the gold percent (nameplates)
             if pct == nil then fs:SetText(Abbrev(cur)) else fs:SetFormattedText("%s  %.0f%%", Abbrev(cur), pct) end
         elseif (mode == "both" and kind == "health") or mode == "valuepct" then
@@ -878,6 +881,7 @@ end
 --   spec = { groups = { { key = "debuffs", filter = "HARMFUL", max = 16 }, ... },
 --            (a group may add cand = candidate filters, size = its own icon size, sameLine = true to stay on the line before it)
 --            size = 20, gap = 2, lineWidth = 180, anchor = "TOPLEFT", growH = "RIGHT", growV = "DOWN",
+--            wide = true (icons wider than high), timerScale = 0.6 (size of the time left, compared to the icon),
 --            noClicks = true (nameplates: clicks go through to the plate) }
 -- Returns the container, or nil where the system isn't there.
 --------------------------------------------------------------------------------
@@ -911,16 +915,17 @@ local function LowTimeColor()
 end
 Compat.LowTimeColor = LowTimeColor
 
+function Compat.WideIcon(size) return math.floor(size * 1.35 + 0.5) end
 local function AuraCellInit(spec)
     local size = spec.size or 20
     local function Build(button)
         -- the game's layout only spaces the icons; their size is ours to set (without it they are 0 wide)
-        button:SetSize(size, size)
+        button:SetSize(spec.wide and Compat.WideIcon(size) or size, size)
         -- every region is made and styled first; registering an unstyled FontString makes the game error
         local icon = button:CreateTexture(nil, "ARTWORK")
         icon:SetPoint("TOPLEFT", 1, -1)
         icon:SetPoint("BOTTOMRIGHT", -1, 1)
-        icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        if spec.wide then icon:SetTexCoord(0.08, 0.92, 0.19, 0.81) else icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
         local bg = button:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints(button)
         bg:SetColorTexture(0, 0, 0, 1)
@@ -929,7 +934,7 @@ local function AuraCellInit(spec)
         cd:SetAllPoints(icon)
         if cd.SetDrawEdge then cd:SetDrawEdge(false) end
         cd.noCooldownCount = true
-        Compat.SmallCooldownText(cd, size)
+        Compat.SmallCooldownText(cd, spec.timerScale and size * spec.timerScale / 0.45 or size)
 
         -- text and border sit above the swipe and never take the mouse
         local top = CreateFrame("Frame", nil, button)
@@ -1048,7 +1053,7 @@ function Compat.AuraContainer(parent, unit, spec)
             candidateFilters = g.cand, -- e.g. { includeSpellIDs = { [id] = true } } (only true entries)
             sortMethod = g.sortMethod, sortDirection = g.sortDirection,
             initializeFrame = ginit,
-            layout = { elementWidth = gsize, elementHeight = gsize, elementSpacing = gap, lineSpacing = spec.lineGap or gap,
+            layout = { elementWidth = spec.wide and Compat.WideIcon(gsize) or gsize, elementHeight = gsize, elementSpacing = gap, lineSpacing = spec.lineGap or gap,
                        groupLineSpacing = (spec.lineGap or gap) + 2, forceNewLine = i > 1 and not g.sameLine },
         })
         if not okG then Compat.errors[#Compat.errors + 1] = "Aura container group " .. g.key .. ": " .. tostring(err) end

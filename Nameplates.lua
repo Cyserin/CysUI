@@ -11,6 +11,8 @@
 --     another tank has it, orange when it's loose; DPS: yellow when you are about to pull, orange when it's on you)
 --   * your own debuffs on the mob, plus a small row of other players' raid debuffs (Sunder, curses, Judgements ...),
 --     a small cast bar with a spark, raid markers, a white edge on the plate under your mouse
+--   * crowd control and the mob's own important buffs beside the plate, colors for bosses / strong mobs / casters, and
+--     plates that fade when they are out of your reach or not in the fight (Style on the settings page)
 --   * an execute mark at 20% on enemy bars for Warriors (Execute) and Paladins (Hammer of Wrath)
 --
 -- Plates are made with Blizzard's own plate frames as the parent, so they show and hide
@@ -29,6 +31,35 @@ NP.plates = {} -- Blizzard plate frame -> our plate
 
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 local function DB() return CysUIDB.nameplates end
+
+-- The two styles on the settings page. "raid" is what new and older saves get for every setting they don't have yet;
+-- change one of these by hand and the style reads Custom.
+NP.LOOKS = {
+    raid = { mobBuffs = "key", ccIcon = true, typeColors = "instance", combatSize = true, rangeFade = true, idleFade = true,
+             debuffMax = 8, debuffAlign = "center", otherPct = 85, bigTimers = true, kickedBy = true },
+    clean = { mobBuffs = "off", ccIcon = false, typeColors = "off", combatSize = false, rangeFade = false, idleFade = false,
+              debuffMax = 5, debuffAlign = "left", otherPct = 70, bigTimers = false, kickedBy = false },
+}
+function NP.FillLook()
+    local db = DB()
+    for k, v in pairs(NP.LOOKS.raid) do if db[k] == nil then db[k] = v end end
+end
+function NP.Look()
+    local db = DB()
+    for name, look in pairs(NP.LOOKS) do
+        local same = true
+        for k, v in pairs(look) do if db[k] ~= v then same = false break end end
+        if same then return name end
+    end
+    return "custom"
+end
+function NP.SetLook(name)
+    local look = NP.LOOKS[name]
+    if not look then return end
+    for k, v in pairs(look) do DB()[k] = v end
+    NP:ApplyAll()
+    NP.RebuildAuras()
+end
 
 -- Execute range: Warriors' Execute and Paladins' Hammer of Wrath both work under 20% health.
 -- Checked once and again whenever the spellbook changes (see Enable), not on every health tick.
@@ -67,7 +98,7 @@ function NP.RefreshExecute()
 end
 
 local PLATE_EVENTS = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_NAME_UPDATE", "UNIT_FACTION", "UNIT_AURA", "UNIT_TARGET",
-                       "UNIT_THREAT_LIST_UPDATE", "UNIT_THREAT_SITUATION_UPDATE" }
+                       "UNIT_THREAT_LIST_UPDATE", "UNIT_THREAT_SITUATION_UPDATE", "UNIT_FLAGS" }
 local CAST_EVENTS = { "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED",
                       "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_UPDATE",
                       "UNIT_SPELLCAST_CHANNEL_STOP" }
@@ -333,6 +364,7 @@ local function ThreatColor(unit)
     if mode == "auto" then mode = NP.autoRole or "dps" end
     if mode == "off" then return end
     if IsPlayerUnit(unit) then return end -- players (PvP) always keep their class / reaction color
+    if UnitPlayerControlled and Flag(UnitPlayerControlled(unit)) then return end -- their pets too: no tank holds those
     if not UnitAffectingCombat("player") or not Flag(UnitCanAttack("player", unit)) or not Flag(UnitAffectingCombat(unit)) then return end
     local db = DB()
     local s = ThreatStatus(unit)
@@ -350,14 +382,45 @@ local function ThreatColor(unit)
     return 1, 0.5, 0 -- loose
 end
 NP.ThreatColor = ThreatColor
+
+-- What kind of mob it is, as a color: boss, strong mob (the game's lieutenants; in dungeons at 60 also elites two levels up) or
+-- caster (it has mana). Threat colors win over it. The game keeps rank, level and power type readable in raids.
+local TYPE_COLORS = { boss = { 0.52, 0.24, 0.80 }, strong = { 0.74, 0.50, 0.96 }, caster = { 0.16, 0.70, 0.76 } }
+NP.TYPE_COLORS = TYPE_COLORS
+local inInstance = nil -- "party" or "raid" while inside one
+local function MobType(unit)
+    if IsPlayerUnit(unit) or Ask(UnitPlayerControlled, unit) or Ask(UnitIsDeadOrGhost, unit) or Ask(UnitIsTapDenied, unit) then return end
+    if Ask(UnitCanAttack, "player", unit) == false then return end
+    local reaction = Ask(UnitReaction, unit, "player")
+    if type(reaction) == "number" and reaction >= 4 then return end -- neutral mobs stay yellow
+    local rank, level = Ask(UnitClassification, unit), Ask(UnitLevel, unit)
+    if rank == "worldboss" or level == -1 or Ask(UnitIsBossMob, unit) then return "boss" end
+    if rank == "rareelite" or Ask(UnitIsLieutenant, unit) then return "strong" end
+    local mine = UnitLevel("player") or 1
+    if inInstance == "party" and rank == "elite" and mine >= 60 and type(level) == "number" and level >= mine + 2 then return "strong" end
+    if Ask(UnitPowerType, unit) == 0 then
+        local ok, mx = pcall(UnitPowerMax, unit, 0)
+        if ok and (Secret(mx) or (type(mx) == "number" and mx > 0)) then return "caster" end
+    end
+end
+NP.MobType = MobType
+function NP.RefreshPlace()
+    local ok, _, kind = pcall(IsInInstance)
+    inInstance = ok and (kind == "party" or kind == "raid") and kind or nil
+end
+local function TypeColor(unit)
+    local mode = DB().typeColors
+    if mode ~= "always" and not (mode == "instance" and inInstance) then return end
+    local c = TYPE_COLORS[MobType(unit) or ""]
+    if c then return c[1], c[2], c[3] end
+end
 NP.HasExecute = function() return hasExecute end
 
 --------------------------------------------------------------------------------
 -- Auras (your own debuffs)
 --------------------------------------------------------------------------------
-local MAX_AURAS = 5
-local MAX_ALL = 8
-local MAX_RAID = 8
+local MAX_RAID = 10
+local function MaxMine(all) return max(DB().debuffMax or 8, all and 8 or 1) end
 
 -- Other players' debuffs: "raid" = a small row of raid debuffs from OTHER players (Sunder Armor, Faerie Fire, curses,
 -- Judgements, vulnerabilities ... the list is in Modules\RaidDebuffs), "all" = every debuff from everyone in the
@@ -375,6 +438,15 @@ local function RaidSets()
     local big, small = R.Sets()
     return big, small
 end
+
+-- Crowd control gets its own larger icon beside the plate. The game knows which debuffs those are; the list is for
+-- old spells it may not have marked (Polymorph, Sap, Shackle, Hibernate, Banish, fears, stuns, roots ...).
+local CC_IDS = {}
+for _, id in ipairs({ 118, 12824, 12825, 12826, 28271, 28272, 6770, 2070, 11297, 9484, 9485, 10955, 2637, 18657, 18658,
+    710, 18647, 5782, 6213, 6215, 5484, 17928, 6358, 8122, 8124, 10888, 10890, 3355, 14308, 14309, 19386, 24132, 24133,
+    19503, 2094, 1776, 1777, 8629, 11285, 11286, 408, 8643, 1833, 853, 5588, 5589, 10308, 20066, 2878, 5627, 10326,
+    5211, 6798, 8983, 9005, 9823, 9827, 339, 1062, 5195, 5196, 9852, 9853, 12809, 20253, 20614, 20615, 7922, 5246, 20511,
+    122, 865, 6131, 10230, 5530, 12798, 12355, 15269 }) do CC_IDS[id] = true end
 
 --------------------------------------------------------------------------------
 -- Cast bar
@@ -403,12 +475,55 @@ local function KickApply(bar, unit, info)
     if K and DB().kickCast ~= false then K.Apply(bar, unit, info) end
 end
 
+-- no cast: the bar goes away, unless it is still saying who interrupted it
+local function NoCast(p)
+    p.cast:SetScript("OnUpdate", nil)
+    if not p.kicked then p.cast:Hide() end
+end
+local function EndKicked(p)
+    p.kicked = nil
+    p.cast.text:SetTextColor(1, 1, 1)
+end
+
+-- "Kicked: Name" in class color for a moment. In raids the game can lock who it was: the id then only goes from one
+-- game function into the next, and the name straight into the text.
+local KICKED_SECS = 1.5
+local function ShowKicked(p, by)
+    if DB().kickedBy == false or p.nameOnly or not DB().castBar or not UnitNameFromGUID then return end
+    if not Secret(by) and (type(by) ~= "string" or by == "") then return end
+    local ok, name = pcall(UnitNameFromGUID, by)
+    if not ok or not (Secret(name) or (type(name) == "string" and name ~= "")) then return end
+    local bar = p.cast
+    if not pcall(bar.text.SetFormattedText, bar.text, "Kicked: %s", name) then return end
+    bar.text:SetTextColor(1, 1, 1)
+    pcall(function()
+        local _, class = UnitClassFromGUID(by)
+        local c = Secret(class) and C_ClassColor.GetClassColor(class) or RAID_CLASS_COLORS[class]
+        bar.text:SetTextColor(c.r, c.g, c.b)
+    end)
+    if CUI.Kick then CUI.Kick.Clear(bar) end
+    bar:SetScript("OnUpdate", nil)
+    bar.time:SetText("")
+    bar:SetMinMaxValues(0, 1)
+    bar:SetValue(1)
+    bar:SetStatusBarColor(0.26, 0.26, 0.29)
+    bar:Show()
+    local mark = {}
+    p.kicked = mark
+    C_Timer.After(KICKED_SECS, function()
+        if p.kicked ~= mark then return end
+        EndKicked(p)
+        bar:Hide()
+    end)
+end
+ShowKicked = Guard("Nameplate interrupt name", ShowKicked)
+
 local function UpdateCast(p)
     local bar = p.cast
     if CUI.Kick then CUI.Kick.Clear(bar) end
-    if p.nameOnly or not DB().castBar then bar:Hide(); bar:SetScript("OnUpdate", nil); return end
+    if p.nameOnly or not DB().castBar then EndKicked(p); bar:Hide(); bar:SetScript("OnUpdate", nil); return end
     bar.time:SetShown(DB().castTime ~= false)
-    bar.time:SetText("")
+    if not p.kicked then bar.time:SetText("") end
     local unit = p.unit
     local name, _, texture, startMS, endMS = UnitCastingInfo(unit)
     local channel = false
@@ -417,7 +532,8 @@ local function UpdateCast(p)
     if Locked() or (name == nil and CysUICompat.LockedCast(unit)) then
         local kind, lname, ltex, dur = CysUICompat.LockedCast(unit)
         bar:SetScript("OnUpdate", nil)
-        if not kind then bar:Hide(); return end
+        if not kind then NoCast(p); return end
+        EndKicked(p)
         bar.icon:SetTexture(ltex)
         bar.text:SetText(lname)
         if kind == "channel" then bar:SetStatusBarColor(0.3, 0.6, 1) else bar:SetStatusBarColor(T.accent[1], T.accent[2], T.accent[3]) end
@@ -430,10 +546,11 @@ local function UpdateCast(p)
     end
     if not name then
         name, _, texture, startMS, endMS = UnitChannelInfo(unit)
-        if Locked() then bar:Hide(); bar:SetScript("OnUpdate", nil); return end
+        if Locked() then NoCast(p); return end
         channel = name ~= nil
     end
     if name and startMS and endMS then
+        EndKicked(p)
         bar.startT, bar.endT, bar.channel = startMS / 1000, endMS / 1000, channel
         bar.icon:SetTexture(texture)
         bar.text:SetText(name)
@@ -443,8 +560,7 @@ local function UpdateCast(p)
         CastOnUpdate(bar)
         KickApply(bar, unit, { startT = bar.startT, endT = bar.endT, channel = channel })
     else
-        bar:Hide()
-        bar:SetScript("OnUpdate", nil)
+        NoCast(p)
     end
 end
 UpdateCast = Guard("Nameplate cast bar", UpdateCast)
@@ -530,19 +646,24 @@ local function PlaceName(p, full)
     p.level:Show()
 end
 
+-- mobs that are fighting get a somewhat bigger plate and cast bar
+local COMBAT_W, COMBAT_H = 8, 4
 function NP:ApplySize(p)
     local db = DB()
-    p:SetSize(db.width, db.height)
+    local width = db.width + (p.cysBig and COMBAT_W or 0)
+    local height = db.height + (p.cysBig and COMBAT_H or 0)
+    p.cysW = width
+    p:SetSize(width, height)
     p.name:SetFont(CysUICompat.Font(), CysUICompat.FontSize(11), "OUTLINE")
     p.level:SetFont(CysUICompat.Font(), CysUICompat.FontSize(11), "OUTLINE")
-    p.healthText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(max(db.height - 3, 7)), "OUTLINE")
+    p.healthText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(max(height - 3, 7)), "OUTLINE")
     -- health text on the right, clear of the execute line (or in the middle: setting "Health text position")
     p.healthText:ClearAllPoints()
     if db.healthPos == "middle" then p.healthText:SetPoint("CENTER", p, "CENTER", 0, 0)
     else p.healthText:SetPoint("RIGHT", p, "RIGHT", -4, 0) end
     p.shade:SetShown(db.shade ~= false)
     p.cast.shade:SetShown(db.shade ~= false)
-    local ch = max(floor(db.height * 0.8), 8)
+    local ch = max(floor(height * 0.8), 8)
     p.cast:SetHeight(ch)
     p.cast.icon:SetSize(ch + 2, ch + 2)
     -- name on the left and level on the right above the bar, or both centred (the older look)
@@ -563,10 +684,10 @@ function NP:ApplySize(p)
         PlaceName(p, NameMode(db) == "full")
     end
     -- the gold side marks stand a little off the bar, as tall as the bar plus a bit
-    for _, m in ipairs(p.marks) do m:SetHeight(db.height + 6) end
+    for _, m in ipairs(p.marks) do m:SetHeight(height + 6) end
     -- the execute mark sits at 20% of the health bar (the bar is the plate minus its 1 px border)
     p.exec:ClearAllPoints()
-    local x = floor((db.width - 2) * EXECUTE_PCT + 0.5)
+    local x = floor((width - 2) * EXECUTE_PCT + 0.5)
     p.exec:SetPoint("TOP", p.health, "TOPLEFT", x, 0)
     p.exec:SetPoint("BOTTOM", p.health, "BOTTOMLEFT", x, 0)
 end
@@ -689,10 +810,20 @@ local function CreatePlate(base)
     p.cast:Hide()
     p.aim = MakeAim(p)
 
+    -- crowd control and the mob's own buffs, right of the plate (see MakeAuraBox); hidden on friendly units
+    p.side = CreateFrame("Frame", nil, p)
+    p.side:SetSize(1, 1)
+    p.side:SetPoint("LEFT", p, "RIGHT", 8, 0)
+
     NP:ApplySize(p)
 
-    p:SetScript("OnEvent", function(self, event)
-        if event:find("^UNIT_SPELLCAST") then UpdateCast(self); UpdateAim(self) return end
+    p:SetScript("OnEvent", function(self, event, _, _, _, by)
+        if event:find("^UNIT_SPELLCAST") then
+            UpdateCast(self)
+            if event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_CHANNEL_STOP" then ShowKicked(self, by) end
+            UpdateAim(self)
+            return
+        end
         if event == "UNIT_TARGET" then UpdateAim(self, true) end
         -- health and threat ticks come often in combat; the debuff icons only need a redraw on aura changes
         self.cysSkipAuras = event ~= "UNIT_AURA" and event ~= "UNIT_FACTION" and event ~= "UNIT_NAME_UPDATE"
@@ -807,6 +938,19 @@ local function SetNameOnly(p, on)
     NP:ApplySize(p) -- moves the name onto the bar's spot, or back above it
 end
 
+-- the quest sword sits right of the plate, or left of it while crowd control and buffs have the right side; the raid
+-- marker makes room for it
+local function PlaceMarks(p)
+    local left = p.cysSideBox and true or false
+    local shift = left and p.quest:IsShown() and (DB().questMarkSize or 14) + 3 or 0
+    if p.cysMarksLeft == left and p.cysMarksShift == shift then return end
+    p.cysMarksLeft, p.cysMarksShift = left, shift
+    p.quest:ClearAllPoints()
+    if left then p.quest:SetPoint("RIGHT", p, "LEFT", -8, 0) else p.quest:SetPoint("LEFT", p, "RIGHT", 8, 0) end
+    p.raid:ClearAllPoints()
+    p.raid:SetPoint("RIGHT", p, "LEFT", -9 - shift, 0)
+end
+
 local function UpdateRaidIcon(p, unit)
     local index = GetRaidTargetIndex and GetRaidTargetIndex(unit)
     if index and SetRaidTargetIconTexture then
@@ -825,6 +969,71 @@ local function FadeAlpha(db, onTarget)
     return 1
 end
 
+-- Out of reach: none of your class's spells reaches it. The first ones that answer yes end the search; when the game
+-- answers nothing at all (spell not learned, no valid target) the plate doesn't fade.
+local RANGE_SPELLS = {
+    WARRIOR = { 100, 5246, 355, 20252 },     -- Charge, Intimidating Shout, Taunt, Intercept
+    PALADIN = { 20271, 853, 879 },           -- Judgement, Hammer of Justice, Exorcism
+    HUNTER = { 75, 3044, 2973 },             -- Auto Shot, Arcane Shot, Raptor Strike
+    ROGUE = { 2764, 2094, 1752 },            -- Throw, Blind, Sinister Strike
+    PRIEST = { 589, 585 },                   -- Shadow Word: Pain, Smite
+    SHAMAN = { 403, 8042 },                  -- Lightning Bolt, Earth Shock
+    MAGE = { 133, 116 },                     -- Fireball, Frostbolt
+    WARLOCK = { 172, 686 },                  -- Corruption, Shadow Bolt
+    DRUID = { 8921, 5176, 6795 },            -- Moonfire, Wrath, Growl
+}
+local NEAR_ITEM = 17626 -- a 10 yard item: closes the gap between melee range and the shortest Charge / shot
+local rangeNames
+local function OutOfReach(unit)
+    if not (C_Spell and C_Spell.IsSpellInRange) then return false end
+    if not rangeNames then
+        rangeNames = {}
+        for _, id in ipairs(RANGE_SPELLS[playerClass] or {}) do
+            local ok, n = pcall(C_Spell.GetSpellName or GetSpellInfo, id) -- by name: the rank you know
+            rangeNames[#rangeNames + 1] = ok and type(n) == "string" and n or id
+        end
+        if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, NEAR_ITEM) end
+    end
+    local said = false
+    for _, n in ipairs(rangeNames) do
+        local yes = Ask(C_Spell.IsSpellInRange, n, unit)
+        if yes == true or yes == 1 then return false end
+        if yes ~= nil then said = true end
+    end
+    if not said then return false end
+    if C_Item and Ask(C_Item.IsItemInRange, NEAR_ITEM, unit) == true then return false end
+    return true
+end
+NP.OutOfReach = OutOfReach
+function NP.ForgetRange() rangeNames = nil end
+
+-- how see-through a plate is: not your target, out of reach, and not in the fight you are in. Your target never fades.
+local RANGE_ALPHA, IDLE_ALPHA = 0.65, 0.6
+local function PlateAlpha(p, onTarget)
+    local db = DB()
+    local a = FadeAlpha(db, onTarget)
+    if onTarget or p.cysCanHit == false then return a end
+    if db.rangeFade and p.cysFar then a = a * RANGE_ALPHA end
+    if db.idleFade and p.cysIdle then a = a * IDLE_ALPHA end
+    return max(a, 0.25)
+end
+function NP.UpdateRange()
+    local db = DB()
+    if not (db.rangeFade or db.idleFade) then return end
+    local fight = Ask(UnitAffectingCombat, "player") == true
+    for _, p in pairs(NP.plates) do
+        if p.unit and not p.nameOnly and not p.friendHidden then
+            local can = p.cysCanHit ~= false
+            local far = db.rangeFade and can and OutOfReach(p.unit) or false
+            local idle = fight and can and Ask(UnitAffectingCombat, p.unit) == false
+            if far ~= (p.cysFar or false) or idle ~= (p.cysIdle or false) then
+                p.cysFar, p.cysIdle = far, idle
+                p:SetAlpha(PlateAlpha(p, Ask(UnitIsUnit, p.unit, "target") and true or false))
+            end
+        end
+    end
+end
+
 function NP:Update(p)
     local unit = p.unit
     if not (unit and UnitExists(unit)) then return end
@@ -832,7 +1041,7 @@ function NP:Update(p)
     -- WoW Forever: addons can't read the mob's auras in combat. The game fills our aura container itself, or
     -- (without containers) its own debuff row stays visible (see ShowBlizzardAuras)
     if p.cysAuraBox then
-        local want = db.myDebuffs and (OtherMode() == "all" and MAX_ALL or MAX_AURAS) or 0
+        local want = db.myDebuffs and MaxMine(OtherMode() == "all") or 0
         if p.cysAuraCap ~= want then
             p.cysAuraCap = want
             CysUICompat.AuraContainerCap(p.cysAuraBox, "mine", want)
@@ -861,6 +1070,8 @@ function NP:Update(p)
     local nameOnly = db.friendlyStyle ~= "full" and IsFriendlyNPC(unit)
     SetNameOnly(p, nameOnly)
     if nameOnly then
+        p.side:Hide()
+        if p.cysBig then p.cysBig = nil; NP:ApplySize(p) end
         p.name:SetText(UnitName(unit) or "")
         PaintColor(p.name, "SetTextColor", unit, BaseColor(unit))
         local onTarget = UnitIsUnit(unit, "target")
@@ -870,6 +1081,15 @@ function NP:Update(p)
         UpdateRaidIcon(p, unit)
         return
     end
+
+    -- in the fight or not: size and fading
+    local canHit = Ask(UnitCanAttack, "player", unit) ~= false -- a locked answer counts as yes
+    local fighting = Ask(UnitAffectingCombat, unit)
+    p.cysCanHit = canHit
+    p.cysIdle = canHit and fighting == false and Ask(UnitAffectingCombat, "player") == true
+    p.side:SetShown(canHit)
+    local big = db.combatSize and canHit and fighting == true or nil
+    if big ~= p.cysBig then p.cysBig = big; NP:ApplySize(p) end
 
     local cur, mx = UnitHealth(unit), UnitHealthMax(unit)
     -- WoW Forever: other units' health is locked. The bar can still show it; the percent text can't be worked out.
@@ -882,6 +1102,7 @@ function NP:Update(p)
         p.health:SetValue(cur)
     end
     local r, g, b = ThreatColor(unit)
+    if not r then r, g, b = TypeColor(unit) end
     if r then p.health:SetStatusBarColor(r, g, b) else PaintColor(p.health, "SetStatusBarColor", unit, BaseColor(unit)) end
 
     -- health text: percent, value, both or none (older saves: healthText off = none)
@@ -896,6 +1117,7 @@ function NP:Update(p)
         local short = AbbreviateNumbers and AbbreviateNumbers(cur) or tostring(cur)
         if hm == "value" then p.healthText:SetText(short)
         elseif hm == "both" then p.healthText:SetText(format("%s  %d%%", short, pct))
+        elseif hm == "percent1" then p.healthText:SetText(format("%.1f%%", cur / mx * 100))
         else p.healthText:SetText(format("%d%%", pct)) end
     else
         p.healthText:SetText("")
@@ -945,7 +1167,7 @@ function NP:Update(p)
     local mode = NameMode(db)
     if split then PlaceName(p, mode == "full" or (mode == "short" and not name)) end
     if name and name ~= "" and (mode == "short" or (mode == "full" and not split)) then
-        local avail = split and (db.width - 4 - (TextWidth(p.level) or 30)) or 156
+        local avail = split and ((p.cysW or db.width) - 4 - (TextWidth(p.level) or 30)) or 156
         name = FitName(p.name, name, avail)
     end
     if name and db.showLevel and not split then
@@ -977,7 +1199,7 @@ function NP:Update(p)
         if marks then for _, t in ipairs(m.parts) do t:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 1) end end
         m:SetShown(marks)
     end
-    p:SetAlpha(FadeAlpha(db, onTarget))
+    p:SetAlpha(PlateAlpha(p, onTarget))
     UpdateRaidIcon(p, unit)
 end
 NP.Update = Guard("Nameplates", NP.Update) -- WoW Forever: a locked value skips one update instead of erroring
@@ -1058,6 +1280,7 @@ end
 -- your own debuffs. The small row holds the rest of what other players put on.
 function NP.AuraGroups()
     local mode = OtherMode()
+    local cc = DB().ccIcon
     local groups, listed = {}, {}
     if mode ~= "off" then
         for i, b in ipairs((RaidSets())) do
@@ -1066,37 +1289,70 @@ function NP.AuraGroups()
             groups[i] = { key = "big" .. i, filter = "HARMFUL", max = b.max, cand = { includeSpellIDs = ids }, sameLine = true }
         end
     end
-    groups[#groups + 1] = { key = "mine", filter = mode == "all" and "HARMFUL" or "HARMFUL|PLAYER",
-        max = mode == "all" and MAX_ALL or MAX_AURAS, cand = next(listed) and { excludeSpellIDs = listed } or nil, sameLine = true }
+    if cc then for id in pairs(CC_IDS) do listed[id] = true end end -- shown beside the plate instead
+    groups[#groups + 1] = { key = "mine", filter = (mode == "all" and "HARMFUL" or "HARMFUL|PLAYER") .. (cc and "|!CROWD_CONTROL" or ""),
+        max = MaxMine(mode == "all"), cand = next(listed) and { excludeSpellIDs = listed } or nil, sameLine = true }
+    return groups
+end
+
+-- right of the plate: crowd control first, then the mob's buffs. "key" = buffs the game marks as important, ones that
+-- can be dispelled or purged, and anything that lasts two minutes or less (enrages, shields).
+function NP.SideGroups(size)
+    local db, groups = DB(), {}
+    local function Add(key, filter, n, cand, s) groups[#groups + 1] = { key = key, filter = filter, max = n, cand = cand, size = s, sameLine = true } end
+    if db.ccIcon then
+        local big = floor(size * 1.25 + 0.5)
+        Add("cc", "HARMFUL|CROWD_CONTROL", 2, nil, big)
+        Add("cclist", "HARMFUL|!CROWD_CONTROL", 1, { includeSpellIDs = CC_IDS }, big)
+    end
+    if db.mobBuffs == "all" then
+        Add("buffs", "HELPFUL", 6)
+    elseif db.mobBuffs == "key" then
+        Add("buffs", "HELPFUL|IMPORTANT", 3)
+        Add("purge", "HELPFUL|!IMPORTANT|DISPELLABLE", 2)
+        Add("short", "HELPFUL|!IMPORTANT|!DISPELLABLE", 2, { maxDuration = 120 })
+    end
     return groups
 end
 
 function NP.MakeAuraBox(p, unit)
-    local size = DB().debuffSize or 20
+    local db = DB()
+    local size = db.debuffSize or 20
+    local wide, timer = db.iconShape == "wide", db.bigTimers and 0.6 or nil
+    -- a container is as wide as the icons in it, so hung by its middle the row stays centered
+    local from, to = "BOTTOMLEFT", "TOPLEFT"
+    if db.debuffAlign == "center" then from, to = "BOTTOM", "TOP" end
     p.cysAuraBox = CysUICompat.AuraContainer(p, unit, {
-        point = { "BOTTOMLEFT", p, "TOPLEFT", 0, 18 },
-        anchor = "BOTTOMLEFT", growV = "UP", size = size, gap = 2, noClicks = true, cornerCount = true,
+        point = { from, p, to, 0, 18 },
+        anchor = "BOTTOMLEFT", growV = "UP", size = size, gap = 2, noClicks = true, cornerCount = true, wide = wide, timerScale = timer,
         groups = NP.AuraGroups(),
     }) or false
     p.cysAuraCap = nil
     -- raid debuffs from everyone else ("!PLAYER" = not yours): a smaller row above yours (it keeps its spot, so the icons never jump around)
     local ids = OtherMode() == "raid" and select(2, RaidSets())
     if ids and next(ids) then
-        local rs = max(10, floor(size * 0.7 + 0.5))
+        local rs = max(10, floor(size * (db.otherPct or 85) / 100 + 0.5))
         p.cysRaidBox = CysUICompat.AuraContainer(p, unit, {
-            point = { "BOTTOMLEFT", p, "TOPLEFT", 0, 18 + size + 3 },
-            anchor = "BOTTOMLEFT", growV = "UP", size = rs, gap = 1, noClicks = true, cornerCount = true,
+            point = { from, p, to, 0, 18 + size + 3 },
+            anchor = "BOTTOMLEFT", growV = "UP", size = rs, gap = 1, noClicks = true, cornerCount = true, wide = wide, timerScale = timer,
             groups = { { key = "raid", filter = "HARMFUL|!PLAYER", max = MAX_RAID, cand = { includeSpellIDs = ids } } },
         }) or false
     else
         p.cysRaidBox = false
     end
+    local groups = NP.SideGroups(size)
+    p.cysSideBox = #groups > 0 and CysUICompat.AuraContainer(p.side, unit, {
+        point = { "LEFT", p.side, "LEFT", 0, 0 },
+        anchor = "LEFT", size = size, gap = 2, noClicks = true, cornerCount = true, wide = wide, timerScale = timer,
+        groups = groups,
+    }) or false
+    PlaceMarks(p)
 end
 
 -- the debuff icon size changed: rebuild the containers (they are built at one size)
 function NP.RebuildAuras()
     for _, p in pairs(NP.plates) do
-        for _, k in ipairs({ "cysAuraBox", "cysRaidBox" }) do
+        for _, k in ipairs({ "cysAuraBox", "cysRaidBox", "cysSideBox" }) do
             local box = p[k]
             if box then
                 pcall(box.SetEnabled, box, false)
@@ -1156,17 +1412,54 @@ local function QuestNeededRaw(unit)
     end
     return nil
 end
-local function UpdateQuestMark(p)
-    local mark = p.quest
-    if not mark then return end
-    if DB().questMark == false or not p.unit then mark:Hide() return end
-    local ok, need = pcall(QuestNeededRaw, p.unit)
-    if ok and need ~= nil and not Secret(need) then p.questNeed = need end
+-- Every mob of a kind has the same answer, so it is read once per kind and kept until the quest log changes. Reads go
+-- through a queue, a few per frame: a pack coming into view or a quest update no longer reads every plate at once.
+local questGen, questKnown, questQueue = 0, {}, {}
+local QUEST_READS = 3
+local function MobKind(unit)
+    local guid = Ask(UnitGUID, unit)
+    return type(guid) == "string" and guid:match("^%a+%-%d+%-%d+%-%d+%-%d+%-(%d+)%-") or nil
+end
+local function PaintQuestMark(p)
     local size = DB().questMarkSize or 14
-    mark:SetSize(size, size)
-    mark:SetShown(p.questNeed == true)
+    p.quest:SetSize(size, size)
+    p.quest:SetShown(DB().questMark ~= false and p.questNeed == true)
+    PlaceMarks(p)
+end
+-- true when the answer is up to date without asking the game
+local function KnownQuest(p)
+    local known = questKnown[MobKind(p.unit) or ""]
+    if known then p.questNeed = known.need end -- an old answer is shown until the new one is in
+    PaintQuestMark(p)
+    return known ~= nil and known.gen == questGen
+end
+local questWorker = CreateFrame("Frame")
+questWorker:Hide()
+questWorker:SetScript("OnUpdate", function(self)
+    local reads = 0
+    for p in pairs(questQueue) do
+        if reads >= QUEST_READS then return end
+        questQueue[p] = nil
+        if p.unit and DB().questMark ~= false and not KnownQuest(p) then
+            reads = reads + 1
+            local ok, need = pcall(QuestNeededRaw, p.unit)
+            if ok and need ~= nil and not Secret(need) then
+                p.questNeed = need
+                local kind = MobKind(p.unit)
+                if kind then questKnown[kind] = { need = need, gen = questGen } end
+            end
+            PaintQuestMark(p)
+        end
+    end
+    self:Hide()
+end)
+local function UpdateQuestMark(p)
+    if not p.unit then return end
+    if DB().questMark == false then PaintQuestMark(p) return end
+    if not KnownQuest(p) then questQueue[p] = true; questWorker:Show() end
 end
 function NP.UpdateQuestMarks()
+    questGen = questGen + 1
     for _, p in pairs(NP.plates) do if p.unit then UpdateQuestMark(p) end end
 end
 
@@ -1244,12 +1537,16 @@ function NP:Add(unit)
     end
     p.unit = unit
     p.questNeed = nil
+    p.cysFar = nil
+    p.kicked = nil
+    p.cast.text:SetTextColor(1, 1, 1)
     -- WoW Forever: the game fills our debuff icons itself through an aura container (works in combat)
     if p.cysAuraBox == nil then
         NP.MakeAuraBox(p, unit)
     else
         CysUICompat.AuraContainerUnit(p.cysAuraBox, unit)
         if p.cysRaidBox then CysUICompat.AuraContainerUnit(p.cysRaidBox, unit) end
+        if p.cysSideBox then CysUICompat.AuraContainerUnit(p.cysSideBox, unit) end
     end
     p:UnregisterAllEvents()
     for _, ev in ipairs(PLATE_EVENTS) do pcall(p.RegisterUnitEvent, p, ev, unit) end
@@ -1267,6 +1564,7 @@ function NP:Remove(unit)
         if p.unit == unit then
             if NP.hoverPlate == p then NP.hoverPlate = nil end
             p.cysHover = nil
+            p.kicked = nil
             p.unit = nil
             p:UnregisterAllEvents()
             p.cast:Hide()
@@ -1306,8 +1604,10 @@ function NP.Enable()
     if not DB().threatAuto then DB().threatAuto = true; DB().threat = "auto" end
     -- one-time (0.58.59): the gold edge alone marks the target; the side marks can be ticked back on
     if not DB().plateLook then DB().plateLook = 1; DB().targetMarks = false end
+    NP.FillLook()
     pcall(NP.RefreshRole)
     pcall(NP.RefreshExecute)
+    NP.RefreshPlace()
     if CUI.Fixate then CUI.Fixate.Start() end
     -- learning Execute / Hammer of Wrath (or a respec) turns the execute mark on without a reload
     local sb = CreateFrame("Frame")
@@ -1315,6 +1615,7 @@ function NP.Enable()
     sb:SetScript("OnEvent", function()
         local was = hasExecute
         pcall(NP.RefreshExecute)
+        NP.ForgetRange()
         if was ~= hasExecute then NP:ApplyAll() end
     end)
     if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then
@@ -1327,9 +1628,13 @@ function NP.Enable()
     f:RegisterEvent("PLAYER_TARGET_CHANGED")
     f:RegisterEvent("RAID_TARGET_UPDATE") -- a skull or other marker set or cleared: show it right away
     f:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
+    f:RegisterEvent("PLAYER_REGEN_DISABLED")
+    f:RegisterEvent("PLAYER_REGEN_ENABLED")
+    f:RegisterEvent("PLAYER_ENTERING_WORLD")
     C_Timer.NewTicker(0.2, function()
         if NP.hoverPlate then NP.UpdateHover() end
         if next(NP.skipped) then NP.CheckSkipped() end
+        NP.UpdateRange()
     end)
     f:SetScript("OnEvent", function(_, event, unit)
         if event == "UPDATE_MOUSEOVER_UNIT" then
@@ -1339,6 +1644,7 @@ function NP.Enable()
         elseif event == "NAME_PLATE_UNIT_REMOVED" then
             NP:Remove(unit)
         else
+            if event == "PLAYER_ENTERING_WORLD" then NP.RefreshPlace() end
             for _, p in pairs(NP.plates) do if p.unit then NP:Update(p) end end
         end
     end)
@@ -1401,8 +1707,18 @@ CUI:RegisterPage("Nameplates", function(page)
     if db.questMark == nil then db.questMark = true end
     if not db.healthMode then db.healthMode = db.healthText == false and "none" or "percent" end
     OtherMode()
+    NP.FillLook()
 
     local y = -38
+    local rows, style = {}, nil -- everything the style changes at once; its own dropdown follows single changes
+    local function Row(w)
+        rows[#rows + 1] = w
+        return w
+    end
+    local function Done(after)
+        if after then after() else NP:ApplyAll() end
+        if style then style:Refresh() end
+    end
     local function Section(title)
         y = y - 10
         W.Header(page, title, width):SetPoint("TOPLEFT", 0, y)
@@ -1410,36 +1726,48 @@ CUI:RegisterPage("Nameplates", function(page)
     end
     local function Check(label, key, after)
         local cb = W.Checkbox(page, label, function() return db[key] ~= false and db[key] ~= nil end,
-            function(on) db[key] = on and true or false; if after then after() else NP:ApplyAll() end end)
+            function(on) db[key] = on and true or false; Done(after) end)
         cb:SetPoint("TOPLEFT", 4, y)
         y = y - 26
-        return cb
+        return Row(cb)
     end
     -- for switches that are ON unless turned off (nil = on)
     local function CheckOn(label, key, after)
         local cb = W.Checkbox(page, label, function() return db[key] ~= false end,
-            function(on) db[key] = on and true or false; if after then after() else NP:ApplyAll() end end)
+            function(on) db[key] = on and true or false; Done(after) end)
         cb:SetPoint("TOPLEFT", 4, y)
         y = y - 26
-        return cb
+        return Row(cb)
     end
-    local function Drop(label, opts, key, fallback, after)
+    local function Drop(label, opts, key, fallback, after, get, set)
         local lab = W.Text(page, 12, T.accent)
         lab:SetPoint("TOPLEFT", 24, y)
         lab:SetText(label)
-        local dd = W.Dropdown(page, 230, opts, function() return db[key] or fallback end,
-            function(v) db[key] = v; if after then after() else NP:ApplyAll() end end)
+        local dd = W.Dropdown(page, 230, opts, get or function() return db[key] or fallback end,
+            set or function(v) db[key] = v; Done(after) end)
         dd:SetPoint("TOPLEFT", 24, y - 18)
         dd:Refresh()
         y = y - 50
-        return dd
+        return Row(dd)
     end
     local function Step(label, get, set, lo, hi, step, suffix)
         local st = W.Stepper(page, label, get, set, lo, hi, step, suffix)
         st:SetPoint("TOPLEFT", 4, y)
         y = y - 30
-        return st
+        return Row(st)
     end
+
+    local function Rebuild() NP.RebuildAuras() end
+
+    Section("Style")
+    style = Drop("Nameplate style", function()
+        local o = { { "raid", "Raid: buffs, crowd control, mob types" }, { "clean", "Clean: fewer things on the plate" } }
+        if NP.Look() == "custom" then o[3] = { "custom", "Custom: your own mix" } end
+        return o
+    end, nil, nil, nil, NP.Look, function(v)
+        NP.SetLook(v)
+        for _, w in ipairs(rows) do w:Refresh() end
+    end)
 
     Section("Threat")
     -- the colors of the role in use, as little bars (the same colors as ThreatColor)
@@ -1493,6 +1821,21 @@ CUI:RegisterPage("Nameplates", function(page)
     CheckOn("Tank: blue when another tank holds the mob", "coTank")
     CheckOn("Damage: yellow when you are about to pull", "pullWarn")
     Describe()
+    Drop("Color mobs by type (threat colors come first)", {
+        { "instance", "In dungeons and raids" }, { "always", "Everywhere" }, { "off", "Off" },
+    }, "typeColors", "instance")
+    local types, last = CreateFrame("Frame", nil, page), nil
+    types:SetSize(W.SETTINGS_W, 18)
+    types:SetPoint("TOPLEFT", 4, y)
+    for _, t in ipairs({ { "Boss", "boss" }, { "Strong mob", "strong" }, { "Caster", "caster" } }) do
+        local bar, text = W.Texture(types, "ARTWORK", NP.TYPE_COLORS[t[2]]), W.Text(types, 12, W.GREY)
+        bar:SetSize(18, 6)
+        if last then bar:SetPoint("LEFT", last, "RIGHT", 18, 0) else bar:SetPoint("LEFT", 0, 0) end
+        text:SetPoint("LEFT", bar, "RIGHT", 6, 0)
+        text:SetText(t[1])
+        last = text
+    end
+    y = y - 26
 
     Section("Debuffs")
     Check("Show my debuffs on the mob", "myDebuffs")
@@ -1524,11 +1867,25 @@ CUI:RegisterPage("Nameplates", function(page)
     end
     Step("Debuff icon size", function() return db.debuffSize or 20 end,
         function(v) db.debuffSize = v; NP.RebuildAuras() end, 12, 36, 2, " px")
+    Step("Other players' icons, compared to mine", function() return db.otherPct or 85 end,
+        function(v) db.otherPct = v; Done(Rebuild) end, 50, 100, 5, " %")
+    Step("Most debuffs of mine at once", function() return db.debuffMax or 8 end,
+        function(v) db.debuffMax = v; Done(Rebuild) end, 3, 12, 1)
+    Drop("Debuff rows", { { "center", "Centered over the plate" }, { "left", "From the left edge" } }, "debuffAlign", "center", Rebuild)
+    Drop("Icon shape", { { "square", "Square" }, { "wide", "Wide" } }, "iconShape", "square", Rebuild)
+    Check("Larger time left on the icons", "bigTimers", Rebuild)
+
+    Section("Beside the plate")
+    Check("Crowd control as its own larger icon", "ccIcon", Rebuild)
+    Drop("Buffs on the mob", {
+        { "key", "Important ones: enrages, shields, short buffs" }, { "all", "Every buff" }, { "off", "Off" },
+    }, "mobBuffs", "key", Rebuild)
 
     Section("Casts")
     Check("Show a small cast bar", "castBar")
     Check("Show the time left on casts", "castTime")
     Check("Color casts by my interrupt (green when ready)", "kickCast")
+    Check("Say who interrupted it", "kickedBy")
     Drop("Who it is aimed at, under the cast bar (in a group)", {
         { "channel", "Fixates and channels" }, { "all", "Every cast" }, { "off", "Off" },
     }, "aimAt", "channel")
@@ -1540,11 +1897,13 @@ CUI:RegisterPage("Nameplates", function(page)
     Check("Fade the other plates while you have a target", "fadeOthers")
     Step("Faded plates", function() return db.fadeAlpha or 70 end,
         function(v) db.fadeAlpha = v; NP:ApplyAll() end, 20, 100, 5, " %")
+    Check("Fade enemies out of my reach", "rangeFade", function() NP.UpdateRange(); NP:ApplyAll() end)
+    Check("Fade enemies that aren't in the fight while I am", "idleFade")
 
     Section("Look")
     Check("Show the level", "showLevel")
     Check("Class colors for players", "classColors")
-    Drop("Health text on the bar", { { "percent", "Percent" }, { "value", "Value" }, { "both", "Value and percent" }, { "none", "None" } },
+    Drop("Health text on the bar", { { "percent", "Percent" }, { "percent1", "Percent with one decimal" }, { "value", "Value" }, { "both", "Value and percent" }, { "none", "None" } },
         "healthMode", "percent")
     Drop("Health text position", { { "right", "Right side" }, { "middle", "Middle" } }, "healthPos", "right")
     Drop("Mob names", { { "white", "White" }, { "reaction", "Red, yellow or green" } }, "nameColor", "white")
@@ -1553,6 +1912,7 @@ CUI:RegisterPage("Nameplates", function(page)
     Drop("Long names", { { "full", "Full name" }, { "short", "Shorten to initials" }, { "cut", "Cut off" } }, "longNames", "full")
     Step("Plate width", function() return db.width end, function(v) db.width = v; NP:ApplyAll() end, 60, 220, 4)
     Step("Plate height", function() return db.height end, function(v) db.height = v; NP:ApplyAll() end, 4, 24, 1)
+    Check("Bigger plates for mobs in combat", "combatSize")
 
     Section("Extras")
     Check("Execute mark at 20% (Execute, Hammer of Wrath)", "executeMark")

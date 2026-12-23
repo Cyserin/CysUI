@@ -17,6 +17,14 @@ local T = W.T
 local SPOTLIGHT = {
     version = "0.58.64",
     items = { -- class = "DRUID": only listed on that class
+        { title = "Nameplates for raids", page = "Nameplates", module = "nameplates",
+          icon = "Interface\\Icons\\Spell_Nature_Polymorph",
+          text = "Crowd control and the mob's own buffs beside the plate, colors for bosses and casters, and who interrupted a cast. Want it simple? Pick Clean under Style.",
+          where = "Frames & Combat: Nameplates, under Style."},
+        { title = "Plates that show what matters", page = "Nameplates", module = "nameplates",
+          icon = "Interface\\Icons\\Ability_Hunter_MarkedForDeath",
+          text = "Mobs in combat get a bigger plate. Enemies out of your reach, or not in the fight you are in, fade.",
+          where = "Frames & Combat: Nameplates, under Look and Target and mouse."},
         { title = "Who a boss is after", page = "Nameplates", module = "nameplates",
           icon = "Interface\\Icons\\Ability_Hunter_SniperShot",
           text = "A boss that fixates or channels on someone shows the player's name under its cast bar. On you: a red edge and ON YOU.",

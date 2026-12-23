@@ -600,6 +600,12 @@ if CysChangelog then
         entries = {
             { version = "0.58.64", date = "2026-12-22",
               added = {
+                  "Nameplates: a Style dropdown at the top of the page. Raid shows more on each plate and is the new standard, Clean is the look from before, and every part has its own setting below.",
+                  "Nameplates: crowd control (Polymorph, Sap, stuns and the like) shows as its own larger icon beside the plate, whoever cast it.",
+                  "Nameplates: the mob's own buffs show beside the plate. Pick the important ones (enrages, shields, short buffs), every buff, or off.",
+                  "Nameplates: colors for bosses, strong mobs and casters in dungeons and raids. Threat colors always come first. Everywhere and off are choices too.",
+                  "Nameplates: when someone interrupts a cast, the cast bar says who for a moment, in class color.",
+                  "Nameplates: mobs in combat get a slightly bigger plate. Enemies out of your reach fade, and so do enemies that aren't in the fight while you are.",
                   "Nameplates: when a boss fixates or channels on someone in your group, the player's name shows under its cast bar in class color. If it's you, the plate gets a red edge and says ON YOU. A dropdown shows it for every cast, or turns it off (Nameplates page, Casts).",
                   "Warnings: Fixated on you. A big orange box above the other warnings while a boss's fixate is on you, with the time running down. Its sound stays off while BigWigs is on, which plays its own.",
                   "Nameplates, target and boss frames: pick which raid debuffs show big from anyone. Each group (armor, Faerie Fire, curses, Judgements and more) can be big, small or off (Nameplates page, Debuffs).",
@@ -616,6 +622,9 @@ if CysChangelog then
                   "Talent Planner: knows the Talented legacy perk. Levels in the plan start one level earlier per rank (5/5 = first point at level 5). A Talented perk dropdown lets you plan for a character with a different rank.",
               },
               improved = {
+                  "Nameplates: up to 8 of your debuffs instead of 5, centered over the plate, with larger times. Other players' raid debuffs are bigger too. Counts, sizes, alignment and a wide icon shape are settings (Nameplates page, Debuffs).",
+                  "Nameplates: health can show one decimal (Health text on the bar).",
+                  "Nameplates: the quest sword is looked up once per kind of mob instead of on every plate, which means less work when a pack comes into view. It sits left of the plate while buffs and crowd control use the right side.",
                   "Warriors: Sunder Armor and Expose Armor now sit big at the front of the debuffs on nameplates, the target frame and boss frames, whoever put them on. If your Sunder won't go on, you can see the Rogue's Expose Armor right there.",
                   "Settings: the New page and the gold dots in the sidebar show this version's new things again, and a dot comes back when a page gets something new. New things for one class only show on that class.",
                   "Quest Tracker: with This zone only on, the XP line at the bottom counts just this zone's quests and says Zone instead of Tracked.",
@@ -627,6 +636,7 @@ if CysChangelog then
                   "XP / Reputation bar: at level 60 a click now opens the Character window, where Reputation is a tab. Opening the Reputation tab directly could cause blocked-action errors on the world map.",
               },
               fixed = {
+                  "Nameplates: pets of enemy players no longer turn orange as a loose mob while you are a tank.",
                   "Roll Tracker: a late /roll no longer starts the same item over after it was awarded. It's listed as too late.",
                   "Roll Tracker: a /roll in a raid with no item called no longer opens the window or starts a timer.",
                   "Roll Tracker: two players with the same first name no longer count as one.",
