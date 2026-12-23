@@ -620,6 +620,7 @@ if CysChangelog then
               },
               fixed = {
                   "The pop-up after an update showed the whole list again when something was added to it, or when you logged in on another class.",
+                  "Loot rolls list: it stayed open long after the rolls were done, for good when the mouse happened to rest on it. It now notices sooner that a roll is over, and a finished item leaves after 8 seconds (Loot page: Keep a finished item). The x also clears items you have picked on already.",
                   "Crate Tracker: a crate says Ready as soon as you have one whole pack for it, not only when you have all of them.",
               },
             },

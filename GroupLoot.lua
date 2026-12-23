@@ -29,7 +29,9 @@ local function DB()
     if CysUIDB.grouploot.qualityColors == nil then CysUIDB.grouploot.qualityColors = true end
     if CysUIDB.grouploot.style == nil then CysUIDB.grouploot.style = "list" end   -- list | boxes
     if CysUIDB.grouploot.listWidth == nil then CysUIDB.grouploot.listWidth = 360 end
-    if CysUIDB.grouploot.keep == nil then CysUIDB.grouploot.keep = 20 end          -- seconds a finished item stays
+    local g = CysUIDB.grouploot
+    if g.keep == nil or (g.keep == 20 and not g.keepShort) then g.keep = 8 end     -- seconds a finished item stays (was 20)
+    g.keepShort = true
     if CysUIDB.grouploot.rollCounts == nil then CysUIDB.grouploot.rollCounts = true end
     return CysUIDB.grouploot
 end
@@ -289,6 +291,11 @@ local function BuildKinds()
     Add("pass", LOOT_ROLL_PASSED, LOOT_ROLL_PASSED_SELF)
     Add("won", LOOT_ROLL_WON, LOOT_ROLL_YOU_WON)
     Add("allpassed", nil, LOOT_ROLL_ALL_PASSED)
+    -- the winner in one line with the roll ("Corvin (Greed - 87) Won: [item]"), and the item arriving in somebody's bags
+    for _, k in ipairs({ "NEED", "GREED", "DE" }) do
+        Add("won", _G["LOOT_ROLL_WON_NO_SPAM_" .. k], _G["LOOT_ROLL_YOU_WON_NO_SPAM_" .. k])
+    end
+    Add("got", LOOT_ITEM, LOOT_ITEM_SELF)
 end
 
 -- the roll a chat line is about: the same item can be up twice, then the first one this player hasn't picked on yet
@@ -355,8 +362,8 @@ local function OnChatLoot(_, event, msg)
             name = string.gsub(name, "|H.-|h(.-)|h", "%1")
             name = string.gsub(name, "^.*%]:%s*", "")
             name = string.match(name, "^%s*(.-)%s*$")
-            if k.kind == "won" or k.kind == "allpassed" then
-                GL.ChatResult(link, k.kind == "won" and name or nil)
+            if k.kind == "won" or k.kind == "allpassed" or k.kind == "got" then
+                GL.ChatResult(link, k.kind ~= "allpassed" and name or nil, k.kind == "got")
                 return
             end
             local rollID = RollIDForItem(link, name)
@@ -476,6 +483,7 @@ local function ReadDrop(it, d)
     local w = d.winner
     local name = type(w) == "table" and Plain(w.playerName)
     if type(name) == "string" then
+        if it.byChat then it.over, it.byChat = nil, nil end -- the history knows better than chat who won which one
         Finish(it, { name = name, class = Plain(w.playerClass), roll = Plain(w.roll), kind = KIND_OF[Plain(w.state) or -1] })
     elseif Flag(d.allPassed) then Finish(it, nil) end
 end
@@ -500,17 +508,19 @@ local function ReadHistory()
     end)
 end
 
--- "X won: [item]" / "Everyone passed on: [item]" in chat, for loot the history doesn't have
-function GL.ChatResult(link, name)
+-- "X won: [item]" / "Everyone passed on: [item]" in chat, for loot the history doesn't have or never settles.
+-- got = "X receives loot": only counts for an item you have already picked on, it may be another one of the same kind
+function GL.ChatResult(link, name, got)
     local id = link and link:match("item:(%d+)")
     if not id then return end
     for _, it in ipairs(items) do
-        if not it.over and not it.drop and it.link and it.link:match("item:(%d+)") == id then
+        if not it.over and (it.closed or not got) and it.link and it.link:match("item:(%d+)") == id then
             local kind
             for _, k in ipairs({ "need", "greed" }) do
                 for _, n in ipairs(rolls[it.id] and rolls[it.id][k] or {}) do if n == name then kind = k end end
             end
             Finish(it, name and { name = name, kind = kind } or nil)
+            it.byChat = true
             GL.PaintList()
             return
         end
@@ -591,13 +601,13 @@ local function BuildList()
     list.title:SetPoint("TOPLEFT", 8, -5)
     list.more = W.Text(list, 11, T.dim, "RIGHT")
     list.more:SetPoint("TOPRIGHT", -28, -5)
-    -- the x clears finished items only: an open roll never disappears by a stray click
+    -- the x clears what you are done with: a roll you still have to pick on never disappears by a stray click
     list.x = CreateFrame("Button", nil, list)
     list.x:SetSize(16, 16)
     list.x:SetPoint("TOPRIGHT", -5, -3)
     W.CloseGlyph(list.x, T.desc, true)
     list.x:SetScript("OnClick", function()
-        for i = #items, 1, -1 do if items[i].over then rolls[items[i].id] = nil; table.remove(items, i) end end
+        for i = #items, 1, -1 do if items[i].over or items[i].closed then rolls[items[i].id] = nil; table.remove(items, i) end end
         GL.PaintList()
     end)
     list:Hide()
@@ -732,13 +742,13 @@ function GL.PaintList()
     local up = y and y * (holder:GetEffectiveScale() or 1) < UIParent:GetHeight() * (UIParent:GetEffectiveScale() or 1) / 2
     list:ClearAllPoints()
     if up then list:SetPoint("BOTTOMLEFT", holder, "BOTTOMLEFT", 0, 0) else list:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0) end
-    local open, over = 0, 0
+    local open, done = 0, 0
     for _, it in ipairs(items) do
-        if it.over then over = over + 1 elseif not it.closed then open = open + 1 end
+        if it.over or it.closed then done = done + 1 else open = open + 1 end
     end
     list.title:SetText(open > 0 and ("Loot rolls, " .. open .. " to pick") or "Loot rolls")
     list.more:SetText(#items > n and ("+" .. (#items - n) .. " more") or "")
-    list.x:SetShown(over > 0)
+    list.x:SetShown(done > 0)
     list:Show()
     for i = 1, n do
         local r = MakeRow(i)
@@ -776,16 +786,35 @@ local function FillItem(it)
     end
 end
 
+-- nothing moves under the mouse while you point at the list. A mouse that just rests there (while you turn the camera
+-- or walk) doesn't count: it used to keep the window open for good.
+local mouseX, mouseY, mouseAt
+local function Pointing(now)
+    local x, y = GetCursorPosition()
+    if x ~= mouseX or y ~= mouseY then mouseX, mouseY, mouseAt = x, y, now end
+    return list and list:IsMouseOver() and now - (mouseAt or now) < 4
+end
+-- everybody has picked: the winner is only a moment away
+local function AllPicked(it)
+    local r = rolls[it.id]
+    if not r then return false end
+    local n = #(r.need or {}) + #(r.greed or {}) + #(r.de or {}) + #(r.pass or {})
+    if r.fromGame then return n > 0 and #r.wait == 0 end
+    local group = GetNumGroupMembers() or 0
+    return group > 1 and n >= group
+end
+
 local ticker
 local function Tick()
     local now = GetTime()
-    local changed, busy = false, list and list:IsMouseOver() -- nothing moves under the mouse
+    local changed, busy = false, Pointing(now)
     for i = #items, 1, -1 do
         local it = items[i]
         if not it.sample then
             if not it.name and not it.over then FillItem(it); changed = changed or it.name ~= nil end
-            -- the time ran out and no result came in
-            if not it.over and it.ends and now > it.ends + 8 then it.lost = true; Finish(it, nil); changed = true end
+            -- the time ran out, or everybody picked, and no result came in
+            if not it.over then it.allAt = AllPicked(it) and (it.allAt or now) or nil end
+            if not it.over and (it.ends and now > it.ends + 3 or it.allAt and now - it.allAt > 4) then it.lost = true; Finish(it, nil); changed = true end
             if it.over and not busy and now - it.overAt > DB().keep then
                 rolls[it.id] = nil
                 table.remove(items, i)
