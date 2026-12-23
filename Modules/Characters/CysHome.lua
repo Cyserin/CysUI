@@ -144,6 +144,9 @@ local COMMANDS = {
               local r = CUI.Runs and CUI.Runs.Last()
               return r and r.name and "Last: " .. r.name or "No runs saved yet"
           end },
+        { id = "avrep", label = "AV reputation", icon = "shield", module = "avrep", cmd = "CYSAVREP", frame = "CysAVRepFrame", type = "/cysav",
+          text = "What each Alterac Valley gave you, and about how many are left to Exalted.", sub = "Battles left to Exalted",
+          live = function() return CUI.AVRep and CUI.AVRep.Live() end },
         { id = "friends", label = "Friends", icon = "friends", module = "friends", cmd = "CYSFRIENDS", type = "/cfriends",
           frame = "CysFriendsFrame", size = { 600, 552 },
           text = "Friends, guild and raid in one window.", sub = "Friends, guild and raid",

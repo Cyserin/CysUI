@@ -598,9 +598,20 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.66",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.67",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.67", date = "2026-12-23",
+              added = {
+                  "Trinkets, Carrot on a Stick: the carrot goes on when you mount up, and your own trinket comes back when you get off. Knocked off in a fight, it comes back when the fight ends. Pick the slot, and whether it also works in dungeons, raids and battlegrounds. Off until you switch it on, on the Trinkets page.",
+                  "AV Reputation: a small card in Alterac Valley with what this battle gave you so far, your average, and about how many battles are left to Exalted. New file: restart the game once, a /reload isn't enough.",
+                  "AV Reputation window: your standing, the time left and your last battles, won or lost. Open it with /cysav or from CysUI Home. The battles AV Rep Tracker saved come along if that addon is on the first time.",
+              },
+              improved = {
+                  "Upgrade compares trinkets with your own one while the carrot is in its slot.",
+                  "The Conflicts window knows AutoCarrot Forever and AV Rep Tracker.",
+              },
+            },
             { version = "0.58.66", date = "2026-12-23",
               added = {
                   "CysUI Home: one window for everything. Your character in 3D, four Favorites with a live line each, every other command under them, and your other characters. Open it with the button that used to open Your Characters, with /cyshome, or with a key of your own (Options > Keybindings > AddOns).",

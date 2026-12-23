@@ -6,6 +6,12 @@ CysUI:RegisterModule({
 local ADDON_NAME, addon = ...
 local CC = C_Container or { GetContainerNumSlots = GetContainerNumSlots, GetContainerItemLink = GetContainerItemLink }
 local CysUpgrade = CreateFrame("Frame", "CysUpgradeFrame", UIParent)
+-- what you wear in a slot. While you ride with the Carrot on a Stick on, that is the trinket that comes back (Trinkets module)
+local function WornLink(slot)
+    local TR = (slot == 13 or slot == 14) and CysUI and CysUI.Trinkets
+    if TR and TR.WornLink then return TR.WornLink(slot) end
+    return GetInventoryItemLink("player", slot)
+end
 _G["CysUpgrade"] = CysUpgrade
 
 CysUpgrade:RegisterEvent("PLAYER_LOGIN")
@@ -854,8 +860,8 @@ GetTargetSlotAndEquipped = function(itemLink, profileWeights)
             return slot1, link1, ep1
         end
 
-        local link1 = GetInventoryItemLink("player", slot1)
-        local link2 = GetInventoryItemLink("player", slot2)
+        local link1 = WornLink(slot1)
+        local link2 = WornLink(slot2)
         local ep1 = link1 and CysUpgrade:GetItemEP(link1, profileWeights) or 0
         local ep2 = link2 and CysUpgrade:GetItemEP(link2, profileWeights) or 0
 
@@ -936,7 +942,7 @@ local function GetBaseline(itemLink, weights)
     local equipLoc = select(9, GetItemInfo(itemLink))
 
     local setName   -- always nil now (was the linked Era Armory set); kept so callers stay unchanged
-    local function Current(sl) return GetInventoryItemLink("player", sl) end
+    local function Current(sl) return WornLink(sl) end
     local function EP(l) return l and CysUpgrade:GetItemEP(l, weights) or 0 end
 
     if IsItemValidForClass(itemLink) and not (isTank and equipLoc == "INVTYPE_2HWEAPON") then
@@ -1201,7 +1207,7 @@ local function OnTooltipItem(tooltip)
 
     local isWorn = false
     for sl = 1, 19 do
-        if GetInventoryItemLink("player", sl) == itemLink then isWorn = true; break end
+        if WornLink(sl) == itemLink then isWorn = true; break end
     end
     if isWorn then
         tooltip:AddLine(" ")
@@ -1807,7 +1813,7 @@ end
 local arrowFor, arrowCount, arrowSig = {}, 0, nil
 function _G.UpdateCysBagsUpgradeOverlays(bagsOnly)
 local sig = { tostring(CysUpgrade.weights), CysUpgrade.activeProfileName or "", UnitLevel("player") or 0, CanDualWield() and "dw" or "" }
-for slot = 1, 19 do sig[#sig + 1] = GetInventoryItemLink("player", slot) or "-" end
+for slot = 1, 19 do sig[#sig + 1] = WornLink(slot) or "-" end
 sig = table.concat(sig, ";")
 local carried, n, unknown = {}, 0, false
 for bag = 0, 4 do

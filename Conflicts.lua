@@ -60,6 +60,14 @@ local LIST = {
     { addon = "Capping",            label = "Capping",            match = "^Capping", modules = { "pvptimers" } },
     { addon = "ForeverCombatText",  label = "Forever Combat Text", modules = { "combattext" } },
     { addon = "Consumable-Connoisseur", label = "Connoisseur & Restocker", modules = { "consumables" } },
+    { addon = "AVRepTracker",       label = "AV Rep Tracker",     modules = { "avrep" } },
+    -- overlaps one setting, not a whole module: the answer switches that setting (picked)
+    { addon = "AutoCarrotForever",  label = "AutoCarrot Forever", modules = {}, feature = "the Carrot on a Stick setting on the Trinkets page",
+      picked = function(cys)
+          CysUIDB.trinkets = CysUIDB.trinkets or {}
+          local db = CysUIDB.trinkets
+          if not cys then db.carrot = "off" elseif (db.carrot or "off") == "off" then db.carrot = "world" end
+      end },
     -- Questie's own quest tracker overlaps Cys's Quest Tracker; "Cys's" switches off Questie, QuestieDB and QuestieTrace
     { addon = "Questie",            label = "Questie",            match = "^Questie", modules = { "questlist" } },
     -- overlaps one button, not a whole module: "theirs" just hides the bag's Junk button
@@ -122,6 +130,7 @@ local function Apply(found, choice, noReload)
     for _, c in ipairs(found) do
         local pick = choice[c.addon] or "cys"
         DB()[c.addon] = pick
+        if c.picked then c.picked(pick == "cys") end
         for _, key in ipairs(c.modules) do
             covered[key] = true
             if pick == "theirs" then off[key] = true end

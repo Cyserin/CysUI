@@ -17,10 +17,20 @@ local T = W.T
 
 local SPOTLIGHT = {
     version = "0.58.64", -- a new number brings every dot back; label is what the page and the pop-up show
-    label = "0.58.66",
+    label = "0.58.67",
     -- new lines on a page that has no item of its own
     also = { ["Cys's UI Users"] = { "Share my role with my group (tank and healer icons)" } },
     items = { -- class = "DRUID": only listed on that class
+        { title = "Carrot on a Stick", page = "Trinkets", module = "trinkets",
+          icon = "Interface\\Icons\\INV_Misc_Food_54",
+          text = "The carrot goes on when you mount up, and your own trinket comes back when you get off.",
+          where = "Handy Extras: Trinkets, under Carrot on a Stick. Off until you switch it on.",
+          lines = { "Carrot on a Stick", "Put it on while mounted", "Carrot goes in" }},
+        { title = "Alterac Valley reputation", page = "AV Reputation", module = "avrep",
+          icon = "Interface\\Icons\\INV_Jewelry_StormPikeTrinket_01",
+          text = "See what each battle gave you, your average, and about how many are left to Exalted. The card shows by itself in Alterac Valley.",
+          where = "/cysav, or CysUI Home. Settings: PvP, AV Reputation tab.",
+          lines = { "Show the card in Alterac Valley", "Say in chat what each battle gave" }},
         { title = "CysUI Home", page = "Characters", module = "characters",
           icon = "Interface\\Icons\\INV_Misc_GroupNeedMore",
           text = "One window for everything: your character in 3D, your favorite commands with a live line each, every other command, all your characters, and the settings. What you open from it stays inside it, with an arrow back to Home.",

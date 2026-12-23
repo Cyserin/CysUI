@@ -69,6 +69,7 @@ By hand:
 | `/cysbest` | Best Dungeons: which dungeon has the most upgrades for you (needs the addon Forever Leveling BiS) |
 | `/cyslegacy` | Your unfinished Legacy challenges, closest to done first |
 | `/cysmob` | Give your target's name its own nameplate color |
+| `/cysav` | Alterac Valley reputation: what each battle gave you, and about how many are left to Exalted |
 | `/cysready` | Ready check window |
 | `/cuicrates` | Crate Tracker |
 | `/cuirecruit` | Guild Recruiter |

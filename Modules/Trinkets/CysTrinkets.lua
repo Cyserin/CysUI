@@ -6,6 +6,8 @@
 -- it in the other slot, shift-click to link it.
 -- In combat (or while dead) the game won't let you change trinkets, so the swap waits: the trinket shows small
 -- in the corner of the slot and goes on as soon as the fight ends. Right-click the slot to cancel it.
+-- Carrot on a Stick (off until you pick it): goes on when you mount up, and your own trinket comes back when you
+-- get off.
 -- Settings: /cui -> Trinkets. Move it in /cui layout.
 --------------------------------------------------------------------------------
 local CUI = CysUI
@@ -27,6 +29,8 @@ local DEFAULTS = {
     size = 34,          -- button size
     useOnly = false,    -- list only trinkets with a Use: effect
     numbers = true,     -- cooldown numbers on the buttons
+    carrot = "off",     -- Carrot on a Stick while mounted: off / world (not in dungeons, raids and battlegrounds) / all
+    carrotSlot = 14,    -- the slot it goes in
     -- key13, key14: keys that use each trinket
 }
 
@@ -113,6 +117,8 @@ local menu
 
 local function Paint() end -- defined with the buttons below
 
+local swappedAt = 0 -- when the last swap was asked for: the carrot waits for the answer
+
 local function CanSwap()
     return not InCombatLockdown() and not UnitIsDeadOrGhost("player")
 end
@@ -121,6 +127,7 @@ end
 local function SwapNow(id, slot)
     if GetInventoryItemID("player", slot) == id then return true end
     if CursorHasItem() then return false end
+    swappedAt = GetTime()
     if GetInventoryItemID("player", Other(slot)) == id then
         -- already worn in the other slot: trade places
         PickupInventoryItem(Other(slot))
@@ -162,6 +169,133 @@ local function RunQueue()
         end
     end
     Paint()
+end
+
+--------------------------------------------------------------------------------
+-- Carrot on a Stick: on while you ride, your own trinket back when you get off.
+-- What it replaced is saved per character (CysUICharDB.carrot), so it still comes back after a /reload or a logout.
+-- A trinket you change by hand while riding is left alone until the next time you mount.
+--------------------------------------------------------------------------------
+local CARROT = 11122
+local THEIRS = "AutoCarrotForever" -- does the same: ours does nothing while it runs
+local SETTLE, TRIES = 0.8, 4
+local hold, tries, wasWanted = false, 0, nil
+local carrotReady = false          -- a moment after the loading screen, when gear and bags are known
+local checkAt
+
+local IsLoaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+function TR.OtherCarrot() return IsLoaded and IsLoaded(THEIRS) and true or false end
+
+local function Riding()
+    local mode = DB().carrot
+    if mode == "off" or not IsMounted() or UnitOnTaxi("player") then return false end
+    if mode == "world" then
+        local inside = IsInInstance()
+        if inside ~= nil and Plain(inside) ~= false then return false end
+    end
+    return true
+end
+
+local function Casting()
+    local ok, busy = pcall(function() return UnitCastingInfo("player") ~= nil or UnitChannelInfo("player") ~= nil end)
+    return ok and busy
+end
+
+local CheckCarrot
+local function CheckSoon(delay)
+    local at = GetTime() + delay
+    if checkAt and checkAt <= at then return end
+    checkAt = at
+    C_Timer.After(delay, function()
+        if checkAt ~= at then return end -- an earlier one took over
+        checkAt = nil
+        CheckCarrot()
+    end)
+end
+TR.CheckCarrot = function() tries = 0; CheckSoon(0) end
+
+-- the trinket that comes back into this slot, while the carrot is in it
+local function Under(slot)
+    local c = CysUICharDB and CysUICharDB.carrot
+    if c and c.slot == slot and c.old and GetInventoryItemID("player", slot) == CARROT then return c end
+end
+-- for Upgrade: compare with your own trinket, not with the carrot
+function TR.WornLink(slot)
+    local c = Under(slot)
+    return c and c.link or GetInventoryItemLink("player", slot)
+end
+-- off the mount in a fight: your trinket has to wait
+local function CarrotWaits(slot)
+    local c = Under(slot)
+    return c and InCombatLockdown() and not Riding() and c.old or nil
+end
+
+CheckCarrot = function()
+    if not carrotReady or TR.OtherCarrot() then return end
+    local want = Riding()
+    if want ~= wasWanted then wasWanted, tries = want, 0 end
+    if not want then hold = false end
+
+    local c = CysUICharDB.carrot
+    local worn = c and GetInventoryItemID("player", c.slot)
+    if c and worn == CARROT then
+        c.on = true
+        if want and GetTime() - swappedAt > SETTLE then c.back = nil end
+    elseif c and not c.on and GetTime() - swappedAt < SETTLE then -- on its way
+        CheckSoon(SETTLE)
+        return
+    elseif c and (c.on or not want) then -- your own trinket is back, or you put another one in yourself
+        if want and not c.back then hold = true end
+        CysUICharDB.carrot, c = nil, nil
+    end
+
+    local id, slot
+    if want then
+        if hold or GetInventoryItemID("player", 13) == CARROT or GetInventoryItemID("player", 14) == CARROT then return end
+        id, slot = CARROT, DB().carrotSlot
+    elseif c then
+        if not c.old or GetInventoryItemID("player", Other(c.slot)) == c.old then CysUICharDB.carrot = nil return end
+        id, slot = c.old, c.slot
+    else
+        return
+    end
+    if queued[slot] or not CanSwap() then Paint() return end -- the end of the fight checks again
+    if tries >= TRIES or not FindInBags(id) then return end
+    local wait = swappedAt + SETTLE - GetTime()
+    if wait > 0 then CheckSoon(wait) return end
+    if CursorHasItem() or Casting() then CheckSoon(0.5) return end
+    if want then
+        CysUICharDB.carrot = { slot = slot, old = GetInventoryItemID("player", slot), link = GetInventoryItemLink("player", slot) }
+    else
+        c.back = true -- we asked for it, so the change isn't yours
+    end
+    tries = tries + 1
+    SwapNow(id, slot)
+    CheckSoon(SETTLE + 0.2)
+end
+
+local function WatchMount()
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({ "PLAYER_MOUNT_DISPLAY_CHANGED", "PLAYER_CONTROL_GAINED", "PLAYER_CONTROL_LOST", "PLAYER_REGEN_ENABLED",
+                         "PLAYER_UNGHOST", "PLAYER_ALIVE", "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "PLAYER_ENTERING_WORLD" }) do
+        pcall(ev.RegisterEvent, ev, e)
+    end
+    local function Ready()
+        carrotReady = false
+        C_Timer.After(1.5, function() carrotReady = true; CheckSoon(0) end)
+        C_Timer.After(4, function() CheckSoon(0) end) -- "are we in a battleground" can be late after a loading screen
+    end
+    ev:SetScript("OnEvent", function(_, event, slot)
+        if event == "PLAYER_ENTERING_WORLD" then Ready() return end
+        if event == "PLAYER_EQUIPMENT_CHANGED" then
+            if slot ~= 13 and slot ~= 14 then return end
+            swappedAt = 0 -- answered
+        elseif event == "PLAYER_REGEN_ENABLED" then
+            tries = 0
+        end
+        CheckSoon(0)
+    end)
+    Ready()
 end
 
 --------------------------------------------------------------------------------
@@ -327,7 +461,7 @@ Paint = function()
             b.icon:SetDesaturated(id ~= nil and not HasUse(id))
             SetCD(b, GetInventoryItemCooldown("player", slot))
             TickText(b)
-            local q = queued[slot]
+            local q = queued[slot] or CarrotWaits(slot)
             b.queued:SetShown(q ~= nil)
             if q then b.queued.icon:SetTexture(IconOf(q)) end
         end
@@ -412,6 +546,9 @@ local function SlotButton(slot)
         if queued[slot] then
             GameTooltip:AddLine(format("Goes on after the fight: %s", ItemName(queued[slot]) or "?"), T.accent[1], T.accent[2], T.accent[3])
             GameTooltip:AddLine("Right-click to cancel", 0.6, 0.6, 0.6)
+        elseif Under(slot) then
+            GameTooltip:AddLine(format(CarrotWaits(slot) and "Goes on after the fight: %s" or "Comes back when you dismount: %s",
+                ItemName(Under(slot).old) or "?"), T.accent[1], T.accent[2], T.accent[3])
         end
         GameTooltip:Show()
     end)
@@ -454,6 +591,7 @@ end
 
 function TR.Enable()
     DB()
+    WatchMount()
     if InCombatLockdown() then
         local f = CreateFrame("Frame")
         f:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -467,7 +605,7 @@ CUI:RegisterModule({
     key = "trinkets",
     name = "Trinkets",
     addon = "CysUI",
-    desc = "Buttons for your two trinkets: click to use, point at one to swap in another from your bags. Swaps made in combat go on after the fight.",
+    desc = "Buttons for your two trinkets: click to use, point at one to swap in another from your bags. Swaps made in combat go on after the fight. Can put your Carrot on a Stick on while you ride.",
     onEnable = TR.Enable,
     open = function() CUI:OpenConfig("Trinkets") end,
 })
@@ -562,6 +700,15 @@ CUI:RegisterPage("Trinkets", function(page)
     KeyPicker(page, db, "key13", "Trinket 1 key", y); y = y - 30
     KeyPicker(page, db, "key14", "Trinket 2 key", y); y = y - 40
 
+    W.Header(page, "Carrot on a Stick", width):SetPoint("TOPLEFT", 0, y)
+    y = y - 34
+    W.Dropdown(page, 320, { { "off", "Put it on while mounted: Off" }, { "world", "Put it on while mounted: Only out in the world" }, { "all", "Put it on while mounted: Everywhere" } },
+        function() return db.carrot end, function(v) db.carrot = v; TR.CheckCarrot() end):SetPoint("TOPLEFT", 4, y)
+    y = y - 36
+    W.Dropdown(page, 320, { { 13, "Carrot goes in: Trinket 1" }, { 14, "Carrot goes in: Trinket 2" } },
+        function() return db.carrotSlot end, function(v) db.carrotSlot = v; TR.CheckCarrot() end):SetPoint("TOPLEFT", 4, y)
+    y = y - 40
+
     W.Notes(page, 4, y, width, "", {
         "Left-click a trinket button to use it.",
         "In the list: left-click puts the trinket in the slot you opened it from, right-click puts it in the other slot, shift-click links it in chat. Your other worn trinket is outlined; trinkets with no Use effect show grey.",
@@ -569,5 +716,9 @@ CUI:RegisterPage("Trinkets", function(page)
         "A trinket that isn't soulbound yet asks before it goes on, like the game does.",
         "Move the buttons in /cui layout, or attach them to another element above (a cooldown bar, your player frame, an action bar...) so they move with it. The buttons are secure, so if that element moves during a fight the trinkets catch up when it ends. Fine-tune the gap in Layout mode (X / Y).",
         "Turn off Forever Trinket Menu if you use this, so both don't swap at once.",
+        TR.OtherCarrot() and "AutoCarrot Forever is running, so Cys's UI leaves the carrot to it. Switch that addon off to use this one."
+            or "The carrot goes on when you mount up, and your own trinket comes back when you get off. Knocked off in a fight, it comes back when the fight ends.",
+        "Put another trinket in while you ride and it stays in until the next time you mount.",
+        "A trinket with a Use effect can't be used for 30 seconds after it goes back on. That is the game's rule, so give the carrot the slot you need least.",
     })
 end)
