@@ -1397,6 +1397,13 @@ local function SwapSync()
     C_Timer.After(0.5, QueueSync)
     C_Timer.After(2, QueueSync)
 end
+if CUI.SwingSweep then -- the swing on Heroic Strike and the like (ActionBars.lua)
+    CUI.SwingSweep.source = function(fn)
+        for _, bar in ipairs(ownBars) do
+            for _, f in ipairs(bar.icons) do if f.entry and f.entry.spell and f:IsVisible() then fn(f, f.entry.spell) end end
+        end
+    end
+end
 local function QueueUpdate()
     if updateQueued or not ownActive then return end
     updateQueued = true

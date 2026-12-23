@@ -1012,6 +1012,19 @@ local function OpenMenu(row, e)
         menu.maintank = Item("Main tank", Later)
         menu.mainassist = Item("Main assist", Later)
         menu.focus = Item("Set focus", Later)
+        -- the game's own role, seen by everyone (icons on party and raid frames)
+        menu.role = W.Dropdown(menu, 130, { { "NONE", "none" }, { "TANK", "tank" }, { "HEALER", "healer" }, { "DAMAGER", "damage" } },
+            function()
+                local r = menu.entry and menu.entry.id and CysUICompat.Plain(UnitGroupRolesAssigned("raid" .. menu.entry.id))
+                return r or "NONE"
+            end,
+            function(v)
+                local e = menu.entry
+                CloseMenu()
+                if InCombatLockdown() then Print("Roles can be set after the fight.") return end
+                if e and e.id and type(UnitSetRole) == "function" then UnitSetRole("raid" .. e.id, v) end
+            end, "Role: ")
+        menu.items[#menu.items + 1] = menu.role
         menu.looter = Item("Make master looter", function() G.Act("looter", menu.entry); CloseMenu() end)
         menu.lead = Item("Make leader", function(s)
             if s.armed then G.Act("lead", menu.entry); CloseMenu()
@@ -1045,6 +1058,10 @@ local function OpenMenu(row, e)
                 show[#show + 1] = menu.maintank
                 show[#show + 1] = menu.mainassist
             end
+        end
+        if not InCombatLockdown() and (G.CanMove() or me) and type(UnitSetRole) == "function" then
+            menu.role:Refresh()
+            show[#show + 1] = menu.role
         end
         if lead and G.CanLoot("Masterlooter") then
             menu.looter:SetLabel(e.looter and "Stop master loot" or "Make master looter")
@@ -1171,6 +1188,7 @@ function FooterLayout()
         densityDD:SetShown(not groups)
         G.viewDD:SetShown(inRaid and true or false)
         G.ready:SetShown(groups and G.CanMove() and true or false)
+        G.poll:SetShown(G.ready:IsShown())
         G.convert:SetShown(lead)
         G.frame:SetShown(groups and true or false)
         list:SetShown(not groups)
@@ -1203,10 +1221,10 @@ do
             local name, rank, sub, level, class, file, zone, online, dead, part, looter = GetRaidRosterInfo(i)
             if CysUICompat.Secret(name) or CysUICompat.Secret(sub) then return end
             if name and sub then
-                local okR, role = pcall(UnitGroupRolesAssigned, "raid" .. i)
+                local role = CUI.Roles.Get("raid" .. i)
                 out[#out + 1] = { kind = "raider", key = "raid:" .. name, id = i, name = name, rank = Plain(rank) or 0, sub = sub,
                     level = Plain(level), class = Plain(class), file = Plain(file), area = Plain(zone), online = Flag(online),
-                    dead = Flag(dead), part = Plain(part), looter = Flag(looter), role = okR and Plain(role) or nil }
+                    dead = Flag(dead), part = Plain(part), looter = Flag(looter), role = role }
             end
         end
         roster = out
@@ -1384,6 +1402,8 @@ do
         end
     end
 
+    CUI.Roles.OnChange(function() if G.frame and G.frame:IsShown() then G.Paint() end end)
+
     function G.Layout()
         if not G.frame then return end
         local w = (f:GetWidth() - 24 - 6) / 2
@@ -1493,15 +1513,18 @@ do
         G.frame:Hide()
         G.frame:SetScript("OnHide", StopDrag)
         for g = 1, GROUPS do boxes[g] = MakeBox(g) end
-        G.viewDD = W.Dropdown(f, 150, { { "groups", "Raid groups" }, { "saved", "Saved raids" } }, G.View, function(v)
+        G.viewDD = W.Dropdown(f, 120, { { "groups", "Raid groups" }, { "saved", "Saved raids" } }, G.View, function(v)
             DB().raidView = v
             Layout()
             F.Rebuild()
         end)
         G.viewDD:SetHeight(SEARCH_H)
         G.viewDD:SetPoint("TOPLEFT", 12, -SEARCH_Y)
-        G.ready = W.Button(f, 100, SEARCH_H, "Ready check")
+        G.ready = W.Button(f, 84, SEARCH_H, "Ready check")
         G.ready:SetPoint("TOPRIGHT", -12, -SEARCH_Y)
+        G.poll = W.Button(f, 78, SEARCH_H, "Role check") -- everyone gets the game's "pick your role" window
+        G.poll:SetPoint("RIGHT", G.ready, "LEFT", -6, 0)
+        G.poll:SetScript("OnClick", function() CUI.Roles.Poll() end)
         G.ready:SetScript("OnClick", function() ((C_PartyInfo and C_PartyInfo.DoReadyCheck) or DoReadyCheck)() end)
         G.loot = W.Dropdown(G.frame, 165, LootOptions, G.LootMethod, function(v)
             local me -- master looter from here = you; right-click someone to give it to them

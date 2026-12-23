@@ -196,7 +196,7 @@ local function Tanks()
     for i = 1, raid and 40 or 4 do
         local u = (raid and "raid" or "party") .. i
         if Ask(UnitExists, u) and not Ask(UnitIsUnit, u, "player")
-            and (Ask(UnitGroupRolesAssigned, u) == "TANK" or Ask(GetPartyAssignment, "MAINTANK", u)) then tanks[#tanks + 1] = u end
+            and ((CUI.Roles and CUI.Roles.Get(u) == "TANK") or Ask(GetPartyAssignment, "MAINTANK", u)) then tanks[#tanks + 1] = u end
     end
     return tanks
 end
@@ -205,6 +205,7 @@ do
     local ev = CreateFrame("Frame")
     for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED", "PLAYER_ENTERING_WORLD", "UNIT_NAME_UPDATE" }) do pcall(ev.RegisterEvent, ev, e) end
     ev:SetScript("OnEvent", function() tanks = nil end)
+    function NP.ForgetTanks() tanks = nil end
 end
 
 -- Is the mob on another tank of your group?

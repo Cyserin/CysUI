@@ -59,6 +59,7 @@ local KINDS = {
     { key = "pet",     label = "Pet dead or missing",     show = "big",   sound = true, group = 2 },
     { key = "gear",    label = "Worn or broken gear",     show = "small", sound = false, group = 2, opts = SMALL_ONLY },
     { key = "talents", label = "Unspent talent points",   show = "small", sound = false, group = 2 },
+    { key = "legacy",  label = "Unspent Legacy points",   show = "small", sound = false, group = 2 },
 }
 local KIND = {}
 for _, k in ipairs(KINDS) do KIND[k.key] = k end
@@ -654,7 +655,6 @@ local function GroupUnits()
     end
     return out
 end
-local function Role(unit) return Ask(UnitGroupRolesAssigned, unit) end
 
 -- the role the nameplates work with: your pick there, else what they read from your group role, talents or form
 local function IAmTank()
@@ -915,6 +915,24 @@ local function CheckTalents()
     end
 end
 
+-- Legacy points: one currency for all three trees, read the way the game's own Legacy window does. Not there yet
+-- (the system unlocks later on a new account) = no config = nothing.
+local function CheckLegacy()
+    if Show("legacy") == "off" or InCombatLockdown() then return end
+    local L = Constants and Constants.LegacyConsts
+    local tree = L and L.LEGACY_TREE_PROFESSIONS_ID
+    if not (tree and C_Traits and C_Traits.GetConfigIDByTreeID and C_Traits.GetTreeCurrencyInfo) then return end
+    local okC, config = pcall(C_Traits.GetConfigIDByTreeID, tree)
+    if not (okC and config) then return end
+    local okT, cur = pcall(C_Traits.GetTreeCurrencyInfo, config, tree, false)
+    local c = okT and type(cur) == "table" and cur[1]
+    local n = c and Plain(c.quantity)
+    if type(n) == "number" and n > 0 then
+        CUI.Warn("legacy", { kind = "legacy", color = "yellow", icon = "Interface\\Icons\\INV_Misc_Book_11", hold = db.hold + 2,
+            text = n == 1 and "1 unspent Legacy point" or "%d unspent Legacy points", a = n > 1 and n or nil })
+    end
+end
+
 --------------------------------------------------------------------------------
 -- Potions: ready again (when one in your bags goes on its long cooldown, we wait for it to end), and the last one gone
 --------------------------------------------------------------------------------
@@ -1007,23 +1025,26 @@ end
 local HEAL_CLASS = { PRIEST = true, DRUID = true, PALADIN = true, SHAMAN = true }
 local REARM = 10
 local manaStage = {}   -- guid -> 0 armed, 1 low shown, 2 nearly out shown
-local healers, anyRole = {}, false
+local jobs, anyRole = {}, false -- guid -> role, for everyone whose role is more than a guess by class
 local function FindHealers()
-    wipe(healers)
+    for _, u in ipairs(GroupUnits()) do if UnitExists(u) and Secret(UnitGUID(u)) then return end end -- locked mid-fight: keep what we know
+    wipe(jobs)
     anyRole = false
     for _, u in ipairs(GroupUnits()) do
-        if UnitExists(u) and Role(u) == "HEALER" then
-            anyRole = true
+        if UnitExists(u) then
+            local role, how = CUI.Roles.Get(u)
             local g = UnitGUID(u)
-            if g and not Secret(g) then healers[g] = true end
+            if how ~= "class" and g and not Secret(g) then jobs[g] = role end
+            if role == "HEALER" and (how == "game" or how == "hand") then anyRole = true end
         end
     end
 end
+CUI.Roles.OnChange(FindHealers)
 local function IsHealer(unit)
-    if anyRole then
-        local g = UnitGUID(unit)
-        return g and not Secret(g) and healers[g] or false
-    end
+    local g = UnitGUID(unit)
+    local job = g and not Secret(g) and jobs[g]
+    if job then return job == "HEALER" end
+    if anyRole then return false end
     local _, class = UnitClass(unit)
     return class and not Secret(class) and HEAL_CLASS[class] or false
 end
@@ -1044,7 +1065,8 @@ local function CheckMana(unit)
     if not UnitExists(unit) or not IsHealer(unit) then return end
     if UnitIsDeadOrGhost(unit) or not UnitIsConnected(unit) then return end
     local okT, ptype = pcall(UnitPowerType, unit)
-    if not okT or Secret(ptype) or ptype ~= 0 then return end -- a Druid in a form shows no mana
+    if not okT or Secret(ptype) then return end
+    if ptype ~= 0 and CUI.Roles.Class(unit) ~= "DRUID" then return end -- (a Druid in a form still has their mana)
     local ok1, cur = pcall(UnitPower, unit, 0)
     local ok2, top = pcall(UnitPowerMax, unit, 0)
     if not (ok1 and ok2) or Secret(cur) or Secret(top) or type(cur) ~= "number" or type(top) ~= "number" or top <= 0 then return end
@@ -1093,7 +1115,7 @@ local function SnapshotGroup()
     end
 end
 local function OnDeath(unit)
-    local tank = Role(unit) == "TANK" or Ask(GetPartyAssignment, "MAINTANK", unit) and true or false
+    local tank = CUI.Roles.Get(unit) == "TANK" or Ask(GetPartyAssignment, "MAINTANK", unit) and true or false
     local f, name = Who(unit)
     if not f then return end
     local skull = "Interface\\Icons\\Ability_Creature_Cursed_02"
@@ -1221,8 +1243,8 @@ CUI.ZeroXPCheck = CheckZeroXP
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED", "UNIT_PET", "PLAYER_REGEN_DISABLED",
     "PLAYER_REGEN_ENABLED", "PLAYER_MOUNT_DISPLAY_CHANGED", "PLAYER_ALIVE", "PLAYER_UNGHOST", "UNIT_HEALTH", "UNIT_FLAGS",
-    "GROUP_ROSTER_UPDATE", "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "PLAYER_ROLES_ASSIGNED", "UNIT_LEVEL", "CHAT_MSG_RAID_WARNING",
-    "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT" }) do
+    "GROUP_ROSTER_UPDATE", "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_LEVEL", "CHAT_MSG_RAID_WARNING",
+    "MAJOR_FACTION_RENOWN_LEVEL_CHANGED", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT" }) do
     pcall(ev.RegisterEvent, ev, e)
 end
 local casts = CreateFrame("Frame")
@@ -1264,14 +1286,15 @@ ev:SetScript("OnEvent", function(_, event, unit, ...)
     elseif event == "UNIT_LEVEL" then
         C_Timer.After(1, CheckZeroXP)
         return
-    elseif event == "PLAYER_ROLES_ASSIGNED" then
-        FindHealers()
-        return
     elseif event == "CHAT_MSG_RAID_WARNING" then
         OnRaidWarning(unit, ...)
         return
     elseif event == "BAG_UPDATE_DELAYED" then
         CountSoon()
+        return
+    elseif event == "MAJOR_FACTION_RENOWN_LEVEL_CHANGED" then -- a new Legacy level brings points
+        local L = Constants and Constants.LegacyConsts
+        if L and unit == L.LEGACY_REWARD_TRACK_FACTION_ID then C_Timer.After(3, CheckLegacy) end
         return
     end
     if event == "UNIT_HEALTH" or event == "UNIT_FLAGS" then
@@ -1289,6 +1312,7 @@ ev:SetScript("OnEvent", function(_, event, unit, ...)
         if not loggedIn then
             loggedIn = true
             C_Timer.After(6, CheckTalents)
+            C_Timer.After(8, CheckLegacy)
         end
         C_Timer.After(5, function() CheckPet(false) end)
         ScanPotions()

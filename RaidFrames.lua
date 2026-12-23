@@ -37,7 +37,7 @@ RF.MODES = MODES
 
 -- barStyle, showHots, showBig and showAggro count for the party frames too
 local DEFAULTS = { mode = "auto", groups = "rows", barStyle = "class", healthText = "deficit", rangeFade = true,
-                   debuffIcons = true, dispelBorder = true, dispelOnly = true, roleIcons = "tankheal", roles = {}, powerBar = true,
+                   debuffIcons = true, dispelBorder = true, dispelOnly = true, roleIcons = "tankheal", roleSize = "medium", roleLook = true, roles = {}, powerBar = true,
                    showHots = true, showBig = true, showAggro = true, wAdj = 0, hAdj = 0 }
 
 local function DB()
@@ -54,6 +54,239 @@ local function DB()
     return db
 end
 CUI.GroupDB = DB
+
+--------------------------------------------------------------------------------
+-- Who does what: one answer for party frames, raid frames, warnings, nameplates and the Raids tab.
+-- Order: set by hand (/cysraid role), the game's role, Main Tank, what another Cys's UI user shares (CysHello.lua),
+-- your own talents, other players' talents (looked at out of combat), then the class: a Priest heals, the rest is damage.
+-- In a fight the game can lock who somebody is; the last answer it gave for that spot is used then.
+--------------------------------------------------------------------------------
+local Roles = {}
+CUI.Roles = Roles
+do
+    local Plain, Flag = CysUICompat.Plain, CysUICompat.Flag
+    local shared, seen = {}, {}   -- guid -> role: told by them / read from their talents (false = no idea)
+    local kept = {}               -- what was last readable: kept[function][unit]
+    local watchers = {}
+    local NP = function() return CUI.Nameplates end
+
+    local function Read(fn, unit)
+        if not fn then return nil end
+        local ok, v = pcall(fn, unit)
+        if not ok then return nil end
+        local fixed = unit == "player" or unit:find("^party%d$") or unit:find("^raid%d+$")
+        local t = kept[fn]
+        if not t then t = {}; kept[fn] = t end
+        if Secret(v) then return fixed and t[unit] or nil end
+        if fixed then t[unit] = v end
+        return v
+    end
+    local function ClassOf(unit) local _, c = UnitClass(unit); return c end
+    local function NameOf(unit) return (UnitName(unit)) end
+    local function GameRole(unit) return (UnitGroupRolesAssigned(unit)) end
+    function Roles.Class(unit) return Read(ClassOf, unit) end
+
+    -- talents: points per tree, the way the game's own talent window reads them
+    local HEAL, TANK, FERAL = "HEALER", "TANK", "FERAL"
+    local BY_SKILL = { [613] = HEAL, [56] = HEAL, [594] = HEAL, [374] = HEAL, [573] = HEAL, [257] = TANK, [267] = TANK, [134] = FERAL }
+    local BY_TAB = { WARRIOR = { false, false, TANK }, PALADIN = { HEAL, TANK, false }, PRIEST = { HEAL, HEAL, false },
+        SHAMAN = { false, false, HEAL }, DRUID = { false, FERAL, HEAL } }
+    local function FromTalents(class, config, tree)
+        local tabs, X = BY_TAB[class], C_Traits
+        if not (tabs and config and X and X.GetConfigInfo and X.GetGroupDisplayInfoByTreeID and X.GetGroupCurrencyInfo) then return nil end
+        local info = X.GetConfigInfo(config)
+        tree = info and info.treeIDs and info.treeIDs[1] or tree
+        local groups = tree and X.GetGroupDisplayInfoByTreeID(tree)
+        if type(groups) ~= "table" or #groups == 0 then return nil end
+        table.sort(groups, function(a, b) return (a.orderIndex or 0) < (b.orderIndex or 0) end)
+        local ids, spent, bySkill = {}, {}, false
+        for i, g in ipairs(groups) do
+            ids[i] = g.groupID
+            if BY_SKILL[g.skillLineID or 0] then bySkill = true end
+        end
+        for _, g in ipairs(X.GetGroupCurrencyInfo(config, ids) or {}) do
+            local c = g.currencyInfos and g.currencyInfos[1]
+            spent[g.traitNodeGroupID] = c and tonumber(c.spent) or 0
+        end
+        local sum, damage, total = {}, 0, 0
+        for i, g in ipairs(groups) do
+            local n, job = spent[g.groupID] or 0, nil
+            if bySkill then job = BY_SKILL[g.skillLineID or 0] else job = tabs[i] end
+            total = total + n
+            if job then sum[job] = (sum[job] or 0) + n else damage = max(damage, n) end
+        end
+        if total < 5 then return nil end
+        local best, most = "DAMAGER", damage
+        for job, n in pairs(sum) do if n > most then best, most = job, n end end
+        return best
+    end
+
+    -- yourself. A Feral Druid is what the last fight ended in: Bear Form = tank, else damage.
+    local form
+    function Roles.Mine()
+        local pick = CysUIDB and CysUIDB.nameplates and CysUIDB.nameplates.threat
+        if pick == "tank" then return TANK end
+        local class = Roles.Class("player")
+        local config = C_ClassTalents and C_ClassTalents.GetActiveConfigID and C_ClassTalents.GetActiveConfigID()
+        local ok, role = pcall(FromTalents, class, config)
+        if not ok then role = nil end
+        if role == FERAL then role = form or nil
+        -- Protection, or a Shaman with Rockbiter Weapon on (Nameplates.lua reads that)
+        elseif class ~= "DRUID" and NP() and NP().autoRole == "tank" then role = TANK end
+        if role == TANK and pick == "dps" then role = "DAMAGER" end
+        return role
+    end
+    local mine -- worked out when something changes, not on every question
+    local function RefreshMine() mine = Roles.Mine() end
+
+    -- role, where it comes from
+    function Roles.Get(unit)
+        local name = Read(NameOf, unit)
+        local hand = name and DB().roles[name]
+        if hand then return hand, "hand" end
+        if IsInGroup() then
+            local r = UnitGroupRolesAssigned and Read(GameRole, unit)
+            if r and r ~= "NONE" then return r, "game" end
+        end
+        if GetPartyAssignment then
+            local ok, mt = pcall(GetPartyAssignment, "MAINTANK", unit)
+            if ok and Flag(mt) then return "TANK", "maintank" end
+        end
+        local guid = Read(UnitGUID, unit)
+        if guid then
+            if guid == Read(UnitGUID, "player") then
+                if mine then return mine, "own" end
+            elseif shared[guid] then return shared[guid], "shared"
+            elseif seen[guid] then return seen[guid], "talents" end
+        end
+        return Read(ClassOf, unit) == "PRIEST" and "HEALER" or "DAMAGER", "class"
+    end
+
+    -- what the group should know about you: nothing while the game has a role for you, everyone sees that one
+    function Roles.ToShare()
+        local role, how = Roles.Get("player")
+        return (how == "own" or how == "hand") and role or nil
+    end
+
+    function Roles.OnChange(fn) watchers[#watchers + 1] = fn end
+    local soon = false
+    function Roles.Changed()
+        if soon then return end
+        soon = true
+        C_Timer.After(0.1, function()
+            soon = false
+            RefreshMine()
+            if NP() and NP().ForgetTanks then NP().ForgetTanks() end
+            for _, fn in ipairs(watchers) do
+                local ok, err = pcall(fn)
+                if not ok then CysUICompat.errors[#CysUICompat.errors + 1] = "Roles: " .. tostring(err) end
+            end
+        end)
+    end
+    function Roles.Shared(guid, role)
+        if shared[guid] ~= role then shared[guid] = role; Roles.Changed() end
+    end
+
+    local function Units()
+        local out = {}
+        if IsInRaid() then for i = 1, 40 do out[i] = "raid" .. i end
+        elseif IsInGroup() then for i = 1, 4 do out[i] = "party" .. i end end
+        return out
+    end
+
+    -- everyone picks a role in the game's own window; the answers come back as the game's roles
+    function Roles.Poll()
+        if not IsInGroup() then CUI:Print("A role check needs a group.") return end
+        if not (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")) then CUI:Print("Only the leader and assistants can start a role check.") return end
+        if InCombatLockdown() then CUI:Print("The role check waits until you leave combat.") return end
+        if type(InitiateRolePoll) ~= "function" then CUI:Print("The game has no role check here.") return end
+        InitiateRolePoll()
+    end
+
+    local WHY = { hand = "set by hand", game = "the game's role", maintank = "Main Tank", shared = "shared by their Cys's UI",
+        own = "your talents", talents = "their talents", class = "guess by class" }
+    function Roles.Print()
+        local units = Units()
+        if not IsInRaid() then table.insert(units, 1, "player") end
+        local n = 0
+        for _, u in ipairs(units) do
+            if UnitExists(u) then
+                local role, how = Roles.Get(u)
+                if role ~= "DAMAGER" then
+                    n = n + 1
+                    CUI:Print(format("%s: %s (%s)", tostring(Read(NameOf, u) or "?"), role == "TANK" and "tank" or "healer", WHY[how] or how))
+                end
+            end
+        end
+        if n == 0 then CUI:Print("Nobody counts as tank or healer. Start a role check with /cysraid rolecheck.") end
+    end
+
+    -- other players' talents: one player every few seconds, out of combat, only classes that can tank or heal and only
+    -- while nothing better is known. Stays out of the way of the inspect window and other addons' inspecting.
+    local asked, pending, lastAsk = {}, nil, 0
+    if type(NotifyInspect) == "function" then hooksecurefunc("NotifyInspect", function() lastAsk = GetTime() end) end
+    local function Look()
+        if not IsInGroup() or InCombatLockdown() or not DB().roleLook or GetTime() - lastAsk < 5 then return end
+        if type(NotifyInspect) ~= "function" or type(CanInspect) ~= "function" then return end
+        if InspectFrame and InspectFrame:IsShown() then return end
+        local _, where = IsInInstance()
+        if where == "pvp" or where == "arena" then return end
+        for _, u in ipairs(Units()) do
+            if UnitExists(u) and Flag(UnitIsConnected(u)) and Flag(UnitIsVisible(u)) and not Flag(UnitIsUnit(u, "player")) then
+                local guid = Plain(UnitGUID(u))
+                local _, how = Roles.Get(u)
+                if guid and how == "class" and seen[guid] == nil and BY_TAB[Roles.Class(u) or ""] and GetTime() - (asked[guid] or -99) > 60 then
+                    local ok, can = pcall(CanInspect, u)
+                    if ok and Flag(can) then
+                        asked[guid], pending = GetTime(), guid
+                        NotifyInspect(u)
+                        return
+                    end
+                end
+            end
+        end
+    end
+    local function Inspected(guid)
+        guid = Plain(guid)
+        if not guid or guid ~= pending then return end
+        pending = nil
+        if not (C_Traits and C_Traits.HasValidInspectData and C_Traits.HasValidInspectData()) then return end
+        for _, u in ipairs(Units()) do
+            if UnitExists(u) and Plain(UnitGUID(u)) == guid then
+                local tree
+                if C_ClassTalents and C_ClassTalents.GetTraitTreeForSpec and C_SpecializationInfo and C_SpecializationInfo.GetInspectSpecialization then
+                    local ok, spec = pcall(C_SpecializationInfo.GetInspectSpecialization, u)
+                    if ok and spec and spec > 0 then tree = C_ClassTalents.GetTraitTreeForSpec(spec) end
+                end
+                local role = FromTalents(Roles.Class(u), Constants and Constants.TraitConsts and Constants.TraitConsts.INSPECT_TRAIT_CONFIG_ID or -1, tree)
+                seen[guid] = role and role ~= FERAL and role or false -- cat or bear can't be told from talents
+                if seen[guid] then Roles.Changed() end
+                return
+            end
+        end
+    end
+
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "TRAIT_CONFIG_UPDATED",
+        "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED", "INSPECT_READY" }) do pcall(ev.RegisterEvent, ev, e) end
+    ev:SetScript("OnEvent", function(_, e, guid)
+        if e == "INSPECT_READY" then pcall(Inspected, guid) return end
+        if e == "PLAYER_REGEN_ENABLED" then
+            local id = GetShapeshiftFormID and Plain(GetShapeshiftFormID())
+            form = (id == 5 or id == 8) and TANK or "DAMAGER"
+        elseif e == "GROUP_ROSTER_UPDATE" and not IsInGroup() then
+            wipe(shared); wipe(seen); wipe(asked)
+        end
+        Roles.Changed()
+    end)
+    C_Timer.NewTicker(3, function()
+        pcall(Look)
+        local was = mine -- a weapon buff or a changed setting has no event of its own
+        RefreshMine()
+        if mine ~= was then Roles.Changed() end
+    end)
+end
+
 
 local anchor
 local hidden = CreateFrame("Frame")
@@ -171,22 +404,28 @@ function GL.Dress(b, kind)
 end
 
 -- sizes and spots. opt = { font, icon, role, hot }
+local ROLE_SIZE = { small = { 11, 14 }, medium = { 14, 18 }, large = { 18, 22 } } -- raid, party
+function GL.RoleSize(party)
+    local s = ROLE_SIZE[DB().roleSize] or ROLE_SIZE.medium
+    return party and s[2] or s[1]
+end
 function GL.Layout(b, opt)
     b.cysOpt = opt or b.cysOpt
     opt = b.cysOpt
     local party = b.cysCell == "party"
+    local role = GL.RoleSize(party)
     local F, S = CysUICompat.Font(), CysUICompat.FontSize
     for _, k in ipairs({ "missText", "status", "pctText" }) do
         if b[k] then b[k]:SetFont(F, S(opt.font), "OUTLINE"); b[k]:ClearAllPoints() end
     end
-    b.role:SetSize(opt.role, opt.role)
+    b.role:SetSize(role, role)
     b.role:ClearAllPoints()
     b.res:SetSize(opt.icon, opt.icon)
     b.res:ClearAllPoints()
     if party then
         b.role:SetPoint("TOPLEFT", b, "TOPLEFT", 6, -6)
         b.pctText:SetPoint("TOPRIGHT", b.health, "TOPRIGHT", -4, -3)
-        local x = b.role:IsShown() and 22 or 5
+        local x = b.role:IsShown() and role + 8 or 5
         b.missText:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", x, 2)
         b.status:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", x, 2)
         b.res:SetPoint("CENTER", b.health, "CENTER", 0, 0)
@@ -194,7 +433,11 @@ function GL.Layout(b, opt)
         b.role:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", 3, 2)
         b.missText:SetPoint("BOTTOMRIGHT", b.health, "BOTTOMRIGHT", -3, 1)
         b.status:SetPoint("BOTTOMRIGHT", b.health, "BOTTOMRIGHT", -3, 1)
-        b.res:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", 17, 1)
+        b.res:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", role + 6, 1)
+        if b.cysSpots and b.cysSpotX ~= role + 6 and not InCombatLockdown() then -- the size was changed: the icons beside it move along
+            b.cysSpotX = role + 6
+            for _, f in ipairs(b.cysSpots) do pcall(f.SetPoint, f, "BOTTOMLEFT", b.health, "BOTTOMLEFT", role + 6, 1) end
+        end
     end
     GL.PlaceName(b)
 end
@@ -202,7 +445,7 @@ function GL.PlaceName(b)
     local y = b.aggro:IsShown() and -4 or -2
     b.name:ClearAllPoints()
     if b.cysCell == "party" then
-        b.name:SetPoint("TOPLEFT", b.health, "TOPLEFT", b.role:IsShown() and 22 or 5, y - 1)
+        b.name:SetPoint("TOPLEFT", b.health, "TOPLEFT", b.role:IsShown() and GL.RoleSize(true) + 8 or 5, y - 1)
         b.name:SetPoint("RIGHT", b.pctText, "LEFT", -4, 0)
     else
         b.name:SetPoint("TOPLEFT", b.health, "TOPLEFT", 4, y)
@@ -218,7 +461,7 @@ function GL.FitName(b)
     local w = b:GetWidth()
     local known = w and not Secret(w) and w > 20
     local room = 0
-    if known then room = b.cysCell == "party" and w - 24 - 46 or w - 9 end
+    if known then room = b.cysCell == "party" and w - GL.RoleSize(true) - 10 - 46 or w - 9 end
     for size = opt.font, 9, -1 do
         b.name:SetFont(F, S(size), "OUTLINE")
         if not known then return end
@@ -324,6 +567,7 @@ function GL.SetRole(b, role)
     local show = role and mode ~= "off" and (mode == "all" or role ~= "DAMAGER") and true or false
     if show then
         if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(ROLE_ART[role]) then
+            b.role:SetTexCoord(0, 1, 0, 1)
             b.role:SetAtlas(ROLE_ART[role])
         else
             b.role:SetTexture("Interface\\LFGFrame\\UI-LFG-ICON-PORTRAITROLES")
@@ -403,7 +647,11 @@ function GL.Auras(b, unit, want)
             b.cysTypes = key
             local cand = { includeDispelTypes = key ~= "" and types or ALL_TYPES }
             local function Place(f, up)
-                if party then f:SetPoint("CENTER", b.health, "CENTER", 0, 0) else f:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", 17, 1) end
+                if party then f:SetPoint("CENTER", b.health, "CENTER", 0, 0) else
+                    b.cysSpots, b.cysSpotX = b.cysSpots or {}, GL.RoleSize() + 6
+                    b.cysSpots[#b.cysSpots + 1] = f
+                    f:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", b.cysSpotX, 1)
+                end
                 f:SetSize(opt.icon, opt.icon)
                 f:SetFrameLevel(L + up)
             end
@@ -500,8 +748,9 @@ function GL.Fake(b, d, want)
         p.heal:SetPoint("TOPLEFT", b.health:GetStatusBarTexture(), "TOPRIGHT")
         p.heal:SetPoint("BOTTOMLEFT", b.health:GetStatusBarTexture(), "BOTTOMRIGHT")
         p.icon = FakeIcon(b, b.cysOpt.icon, L + 8)
-        p.icon:SetPoint(party and "CENTER" or "BOTTOMLEFT", b.health, party and "CENTER" or "BOTTOMLEFT", party and 0 or 17, party and 0 or 1)
+        p.icon:SetPoint(party and "CENTER" or "BOTTOMLEFT", b.health, party and "CENTER" or "BOTTOMLEFT", party and 0 or GL.RoleSize() + 6, party and 0 or 1)
     end
+    if not party then p.icon:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", GL.RoleSize() + 6, 1) end
     local c = RAID_CLASS_COLORS[d.class] or { r = 0.6, g = 0.6, b = 0.6 }
     b.cysGone, b.cysPaintKey = d.gone or false, nil
     GL.Paint(b, c.r, c.g, c.b, d.gone)
@@ -599,15 +848,16 @@ function UpdatePower(b)
     local unit = b.unit
     if not unit or not UnitExists(unit) then return end
     -- mana users only: it is what a healer looks for; everyone else keeps the full height for health
-    local on = PowerOn() and not b.cysGone and CysUICompat.Plain(UnitPowerType(unit)) == 0
+    -- (a Druid keeps their mana in every form, so theirs is asked for by name and never folds away)
+    local on = PowerOn() and not b.cysGone and (CysUICompat.Plain(UnitPowerType(unit)) == 0 or CUI.Roles.Class(unit) == "DRUID")
     if b.cysPowerOn ~= on then
         b.cysPowerOn = on
         b.power:SetHeight(on and 4 or 0.001)
         b.power:SetShown(on)
     end
     if not on then return end
-    pcall(b.power.SetMinMaxValues, b.power, 0, UnitPowerMax(unit))
-    pcall(b.power.SetValue, b.power, UnitPower(unit))
+    pcall(b.power.SetMinMaxValues, b.power, 0, UnitPowerMax(unit, 0))
+    pcall(b.power.SetValue, b.power, UnitPower(unit, 0))
 end
 
 local function UpdateTarget(b) GL.Target(b, b.unit) end
@@ -621,21 +871,7 @@ local function UpdateAuras(b)
     if b.unit and UnitExists(b.unit) then GL.Auras(b, b.unit, Wanted(DB())) end
 end
 
--- Roles. Order: your own /cysraid role setting, then a role the game assigned (role check), then Main Tank from the
--- raid tab, then a guess by class (priests heal, everyone else damage).
-local function GetRole(unit)
-    local name = CysUICompat.Plain((UnitName(unit)))
-    local manual = name and DB().roles[name]
-    if manual then return manual end
-    if UnitGroupRolesAssigned then
-        local r = CysUICompat.Plain((UnitGroupRolesAssigned(unit)))
-        if r and r ~= "NONE" then return r end
-    end
-    if GetPartyAssignment and CysUICompat.Flag(GetPartyAssignment("MAINTANK", unit)) then return "TANK" end
-    local _, class = UnitClass(unit)
-    if CysUICompat.Plain(class) == "PRIEST" then return "HEALER" end
-    return "DAMAGER"
-end
+local function GetRole(unit) return (CUI.Roles.Get(unit)) end -- (see Who does what, above)
 local function UpdateRole(b)
     if not b.unit or not UnitExists(b.unit) then return end
     GL.SetRole(b, GetRole(b.unit))
@@ -1011,7 +1247,7 @@ local ev = CreateFrame("Frame")
 local EVENTS = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_NAME_UPDATE", "UNIT_CONNECTION", "UNIT_HEAL_PREDICTION",
                  "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER", "UNIT_MANA", "UNIT_RAGE", "UNIT_ENERGY",
                  "GROUP_ROSTER_UPDATE", "PLAYER_TARGET_CHANGED", "RAID_TARGET_UPDATE", "PLAYER_REGEN_ENABLED",
-                 "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "UNIT_PET", "PLAYER_LEVEL_UP", "PLAYER_ROLES_ASSIGNED", "PARTY_LEADER_CHANGED",
+                 "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "UNIT_PET", "PLAYER_LEVEL_UP", "PARTY_LEADER_CHANGED",
                  "UNIT_THREAT_SITUATION_UPDATE", "INCOMING_RESURRECT_CHANGED", "UNIT_FLAGS" }
 
 local POWER = { UNIT_POWER_UPDATE = true, UNIT_MAXPOWER = true, UNIT_DISPLAYPOWER = true, UNIT_MANA = true,
@@ -1027,6 +1263,8 @@ function RF.RefreshAll()
     EachActive(Refresh)
     if RF.previewing then RF:LayoutPreview() end
 end
+
+CUI.Roles.OnChange(function() EachActive(UpdateRole) end)
 
 local function OnEvent(_, event, unit)
     if event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" or event == "UNIT_HEAL_PREDICTION" then
@@ -1051,8 +1289,6 @@ local function OnEvent(_, event, unit)
         EachActive(UpdateTarget)
     elseif event == "RAID_TARGET_UPDATE" or event == "PARTY_LEADER_CHANGED" then
         EachActive(UpdateMarks)
-    elseif event == "PLAYER_ROLES_ASSIGNED" then
-        EachActive(UpdateRole)
     elseif event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_ENTERING_WORLD" then
         if DB().mode == "auto" then RF:ApplyMode() end
         EachActive(Refresh)
@@ -1113,6 +1349,8 @@ SlashCmdList["CYSRAID"] = function(msg)
         if UF and UF.PartyTest then UF.PartyTest() end
         return
     end
+    if msg == "rolecheck" then CUI.Roles.Poll() return end
+    if msg == "roles" then CUI.Roles.Print() return end
     local rest = msg:match("^role%s+(.+)$")
     if rest then
         local words = {}
@@ -1128,12 +1366,14 @@ SlashCmdList["CYSRAID"] = function(msg)
         if not name then CUI:Print("Target someone, or type /cysraid role <name> tank|healer|dps|clear") return end
         DB().roles[name] = role or nil
         CUI:Print(format("%s: %s", name, role and (role == "DAMAGER" and "DPS" or role:lower()) or "back to automatic"))
-        EachActive(UpdateRole)
+        CUI.Roles.Changed()
         return
     end
     CUI:Print("/cysraid test - toggle a made-up 40-player preview")
     CUI:Print("/cysraid party - toggle a made-up 5-player party preview")
     CUI:Print("/cysraid role [name] tank|healer|dps|clear - set a role by hand (uses your target without a name)")
+    CUI:Print("/cysraid rolecheck - ask everyone for their role (leader, assistants)")
+    CUI:Print("/cysraid roles - who counts as tank and healer, and why")
 end
 
 CUI:RegisterModule({
@@ -1213,6 +1453,13 @@ CUI:RegisterPage("Raid Frames", function(page)
         function() return db.barStyle end, function(v) db.barStyle = v; All() end)
     Pick("Role icons", { { "tankheal", "tank and healer" }, { "all", "everyone" }, { "off", "off" } },
         function() return db.roleIcons end, function(v) db.roleIcons = v; All() end)
+    Pick("Role icon size", { { "small", "small" }, { "medium", "medium" }, { "large", "large" } },
+        function() return db.roleSize end, function(v) db.roleSize = v; All() end)
+    Tick("Work out missing roles from talents (looks at players near you, out of combat)", "roleLook", function() CUI.Roles.Changed() end)
+    local poll = W.Button(page, 230, 22, "Role check (leader, assistants)")
+    poll:SetPoint("TOPLEFT", 4, y - 2)
+    poll:SetScript("OnClick", function() CUI.Roles.Poll() end)
+    y = y - 34
     Tick("Your own heals on them, small in the corner", "showHots")
     Tick("Big cooldowns (Shield Wall, Last Stand, Blessing of Protection)", "showBig")
     Tick("Red strip on top: has aggro and is not a tank", "showAggro")
@@ -1228,6 +1475,7 @@ CUI:RegisterPage("Raid Frames", function(page)
     Tick("Mana bar for mana users on 10-man frames", "powerBar", function() RF:ApplyMode() end)
 
     W.Notes(page, 4, y - 12, width, "", {
+            { "Where a role comes from", "in this order: set by hand (/cysraid role), the game's role, Main Tank, what other Cys's UI users share, their talents. A Priest nobody knows more about counts as a healer." },
             "Auto picks 10, 20 or 40-man from the highest raid group in use.",
             "Colors of the dispel outline: blue Magic, purple Curse, brown Disease, green Poison.",
             "Only debuffs I can remove goes by the cures you have learned (warlocks: Felhunter out).",

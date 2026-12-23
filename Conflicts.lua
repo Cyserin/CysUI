@@ -24,6 +24,14 @@ local ALL_ELVUI = { "unitframes", "castbar", "nameplates", "actionbars", "chat",
 -- modules = the Cys's UI modules it overlaps
 local LIST = {
     { addon = "ElvUI",              label = "ElvUI",              match = "^ElvUI", modules = ALL_ELVUI },
+    -- made of one folder per part: only the parts that are switched on count, and only those are switched off
+    { addon = "EllesmereUI",        label = "EllesmereUI",        modules = {}, parts = {
+        EllesmereUIActionBars = { "actionbars" }, EllesmereUIBags = { "bags" }, EllesmereUIBlizzardSkin = { "skins" },
+        EllesmereUIAuraBuffReminders = { "missingbuffs" }, EllesmereUIChat = { "chat" }, EllesmereUICooldownManager = { "cooldowns" },
+        EllesmereUIDamageMeters = { "meter" }, EllesmereUIDataBars = { "infobar", "xpbar" }, EllesmereUIFriends = { "friends" },
+        EllesmereUIMinimap = { "minimap", "mmbuttons" }, EllesmereUINameplates = { "nameplates" },
+        EllesmereUIQuestTracker = { "questlist" }, EllesmereUIRaidFrames = { "raidframes" },
+        EllesmereUIResourceBars = { "resource", "castbar" }, EllesmereUIUnitFrames = { "unitframes" } } },
     { addon = "Plater",             label = "Plater",             modules = { "nameplates" } },
     { addon = "Platynator",         label = "Platynator",         modules = { "nameplates" } },
     { addon = "TidyPlates",         label = "TidyPlates",         match = "^TidyPlates", modules = { "nameplates" } },
@@ -65,10 +73,20 @@ local function DB()
     return CysUIDB.conflicts
 end
 
+-- an addon of parts: what the loaded ones overlap. nil when none of them does
+local function Parts(c)
+    local folders, modules = {}, {}
+    for folder in pairs(c.parts) do if IsLoaded(folder) then folders[#folders + 1] = folder end end
+    if #folders == 0 then return nil end
+    table.sort(folders)
+    for _, folder in ipairs(folders) do for _, key in ipairs(c.parts[folder]) do modules[#modules + 1] = key end end
+    return { addon = c.addon, label = c.label, modules = modules, folders = folders }
+end
+
 local function Found()
     local out = {}
     for _, c in ipairs(LIST) do
-        if IsLoaded and IsLoaded(c.addon) then out[#out + 1] = c end
+        if IsLoaded and IsLoaded(c.addon) then out[#out + 1] = c.parts and Parts(c) or not c.parts and c or nil end
     end
     return out
 end
@@ -85,6 +103,7 @@ end
 
 -- every installed folder this entry covers (the addon itself plus its plugins / options)
 local function Folders(c)
+    if c.folders then return c.folders end
     local out = { c.addon }
     if c.match and NumAddOns and AddOnInfo then
         for i = 1, NumAddOns() do

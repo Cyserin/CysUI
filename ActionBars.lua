@@ -45,6 +45,7 @@ local DEFAULTS = {
     cooldownNumbers = true,
     rangeColor = true,     -- the icon turns red when the target is out of range
     manaColor = true,      -- the icon turns blue when you don't have the mana / rage / energy
+    swingSweep = true,     -- your main hand swing as a sweep on Heroic Strike, Cleave, Maul, Raptor Strike
     showEmpty = true,      -- draw a dark slot behind every button, even empty ones
     goldBorders = true,    -- Cys gold edge on every slot (off = a quiet dark edge)
     thinBorders = true,    -- the slot edge is 1 pixel (off = the older 2 pixel edge)
@@ -662,6 +663,111 @@ function AB:StartRangeColors()
     end)
 end
 
+--------------------------------------------------------------------------------
+-- Abilities that wait for your next swing (Heroic Strike, Cleave, Maul, Raptor Strike): the main hand swing runs over
+-- their button as a soft light sweep, so you see when they will land. Also on Cys's own cooldown bars (they hand their
+-- icons in through SwingSweep.source). Looked up on every swing, so changed bars, pages and macros need no events.
+--------------------------------------------------------------------------------
+do
+    local SS = {}
+    CUI.SwingSweep = SS
+    local Secret = CysUICompat.Secret
+    local BY_CLASS = { WARRIOR = { 78, 845 }, DRUID = { 6807 }, HUNTER = { 2973 } }
+    local sweeps = {}  -- button -> its sweep
+    local starts, length = 0, 0
+    local names
+
+    local function SpellName(id)
+        local ok, n = pcall(C_Spell and C_Spell.GetSpellName or GetSpellInfo, id)
+        if ok and type(n) == "string" and not Secret(n) then return n end
+    end
+    local function Names()
+        if names then return names end
+        local _, class = UnitClass("player")
+        names = {}
+        for _, id in ipairs(BY_CLASS[class] or {}) do
+            local n = SpellName(id)
+            if n then names[n] = true end
+        end
+        return names
+    end
+    -- the spell on an action slot, macros included
+    local function ActionSpell(action)
+        local kind, id, sub = GetActionInfo(action)
+        if Secret(kind) or Secret(id) or not id then return nil end
+        if kind == "spell" then return id end
+        if kind == "macro" then
+            if sub == "spell" then return id end
+            return GetMacroSpell and GetMacroSpell(id) or nil
+        end
+    end
+
+    local on = {}
+    local function Put(b, spell)
+        local n = spell and SpellName(spell)
+        if not (n and Names()[n]) then return end
+        on[b] = true
+        local cd = sweeps[b]
+        if not cd then
+            cd = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
+            cd:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
+            cd:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
+            cd:SetSwipeTexture("Interface\\Buttons\\WHITE8X8")
+            cd:SetSwipeColor(1, 0.86, 0.5, 0.30)
+            cd:SetReverse(true) -- fills up toward the swing: a light one, so it never reads as "on cooldown"
+            cd:SetDrawEdge(true)
+            if cd.SetDrawBling then cd:SetDrawBling(false) end
+            cd:SetHideCountdownNumbers(true)
+            cd.noCooldownCount = true
+            cd:EnableMouse(false)
+            sweeps[b] = cd
+        end
+        if cd.at ~= starts then
+            cd.at = starts
+            cd:SetCooldown(starts, length)
+        end
+    end
+    local function Sweep()
+        wipe(on)
+        if GetTime() < starts + length then
+            for _, bar in pairs(AB.bars) do
+                for _, b in ipairs(bar.buttons or {}) do
+                    local action = b:IsVisible() and ButtonAction(b)
+                    if type(action) == "number" and not Secret(action) and action > 0 and HasAction(action) then Put(b, ActionSpell(action)) end
+                end
+            end
+            if SS.source then SS.source(Put) end
+        end
+        for b, cd in pairs(sweeps) do if not on[b] and cd.at then cd.at = nil; cd:Clear() end end
+    end
+    function SS.Stop() starts, length = 0, 0; Sweep() end
+
+    local MAIN = Enum and Enum.PlayerSwingType and Enum.PlayerSwingType.MainHand or 0
+    local ev = CreateFrame("Frame")
+    local _, class = UnitClass("player")
+    if BY_CLASS[class] then
+        for _, e in ipairs({ "PLAYER_SWING", "ACTIONBAR_PAGE_CHANGED", "UPDATE_BONUS_ACTIONBAR", "ACTIONBAR_SLOT_CHANGED" }) do pcall(ev.RegisterEvent, ev, e) end
+    end
+    local queued = false
+    ev:SetScript("OnEvent", function(_, e, duration, kind)
+        local db = CysUIDB and CysUIDB.actionbars
+        if db and db.swingSweep == false then return end
+        if e == "PLAYER_SWING" then
+            if Secret(kind) or kind ~= MAIN then return end
+            if Secret(duration) then
+                duration = UnitAttackSpeed("player")
+                if Secret(duration) then return end
+            end
+            if type(duration) ~= "number" or duration <= 0 then return end
+            starts, length = GetTime(), duration
+            pcall(Sweep)
+        elseif not queued and GetTime() < starts + length then -- another bar page mid-swing
+            queued = true
+            C_Timer.After(0.05, function() queued = false; pcall(Sweep) end)
+        end
+    end)
+end
+
 function AB:ApplyCooldownNumbers()
     pcall(SetCVar, "countdownForCooldowns", DB().cooldownNumbers and "1" or "0")
 end
@@ -930,6 +1036,7 @@ CUI:RegisterPage("Action Bars", function(page)
     Check("Show cooldown numbers", "cooldownNumbers", function() AB:ApplyCooldownNumbers() end)
     Check("Red icon when my target is out of range", "rangeColor")
     Check("Blue icon when I don't have enough mana, rage or energy", "manaColor")
+    Check("Swing timer as a sweep on Heroic Strike, Cleave, Maul, Raptor Strike", "swingSweep", function() CUI.SwingSweep.Stop() end)
     Check("Hide Blizzard's gryphons and bar art (needs a /reload)", "art")
 
 

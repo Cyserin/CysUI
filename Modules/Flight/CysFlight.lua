@@ -29,6 +29,7 @@ db.times = db.times or {}   -- ["From>To"] = seconds, as flown (names)
 db.ids = db.ids or {}       -- ["fromID>toID"] = seconds without speed bonuses (node IDs)
 if db.width == nil then db.width = 320 end
 if db.details == nil then db.details = true end
+if db.hover == nil then db.hover = true end
 if db.leave == nil then -- the button was its own module (Vehicle Exit) before 0.58.61: switched off there = off here
     local m = CysUICharDB and CysUICharDB.modules
     db.leave = not (m and m.vehicleexit == false)
@@ -455,6 +456,37 @@ local function Start(src, dst, opts)
 end
 
 --------------------------------------------------------------------------------
+-- The flight map: point at a stop for how long the flight takes (the same times the card counts down)
+--------------------------------------------------------------------------------
+local function HoverTime(slot, name, id)
+    if not db.hover then return end
+    if not here then pcall(ReadMap) end
+    name, id = name or nodes[slot], id or ids[slot]
+    if not (here and name) or name == here then return end
+    local secs, est = Lookup(here, name, hereID, id)
+    if secs then GameTooltip:AddDoubleLine("Flight time", (est and "~" or "") .. Clock(secs), 1, 0.82, 0, 1, 1, 1)
+    else GameTooltip:AddLine("Flight time: known after your first flight", 0.6, 0.6, 0.6) end
+    GameTooltip:Show()
+end
+if type(TaxiNodeOnButtonEnter) == "function" then -- the classic flight map
+    hooksecurefunc("TaxiNodeOnButtonEnter", function(button)
+        local ok, slot = pcall(button.GetID, button)
+        if ok and TaxiNodeGetType and TaxiNodeGetType(slot) == "REACHABLE" then HoverTime(slot) end
+    end)
+end
+local mapHooked = false -- the newer one loads the first time it opens; its pins copy the hooked function
+local function HookFlightMap()
+    local M = _G.FlightMap_FlightPointPinMixin
+    if mapHooked or type(M) ~= "table" or type(M.OnMouseEnter) ~= "function" then return end
+    mapHooked = true
+    hooksecurefunc(M, "OnMouseEnter", function(pin)
+        local n = pin.taxiNodeData
+        if n and Enum.FlightPathState and n.state == Enum.FlightPathState.Reachable then HoverTime(n.slotIndex, n.name, n.nodeID) end
+    end)
+end
+HookFlightMap()
+
+--------------------------------------------------------------------------------
 -- The button, and the game's own one (faded and click-through while ours is on: alpha and mouse only)
 --------------------------------------------------------------------------------
 btn:SetScript("OnClick", function()
@@ -512,13 +544,18 @@ end
 
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("TAXIMAP_OPENED")
+if not mapHooked then ev:RegisterEvent("ADDON_LOADED") end
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 for _, e in ipairs({ "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE", "VEHICLE_UPDATE", "UPDATE_BONUS_ACTIONBAR",
                      "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED" }) do
     pcall(ev.RegisterEvent, ev, e)
 end
 local settling = false
-ev:SetScript("OnEvent", function(_, e)
+ev:SetScript("OnEvent", function(_, e, name)
+    if e == "ADDON_LOADED" then
+        if name == "Blizzard_FlightMap" then HookFlightMap(); ev:UnregisterEvent("ADDON_LOADED") end
+        return
+    end
     if e == "TAXIMAP_OPENED" then
         pcall(ReadMap)
         C_Timer.After(0.3, function() pcall(ReadMap) end) -- the map fills in a moment after it opens
@@ -585,8 +622,12 @@ CUI:RegisterPage("Flight Timer", function(page)
         Paint()
     end):SetPoint("TOPLEFT", 4, -92)
 
+    W.Checkbox(page, "Flight time when you point at a stop on the flight map", function() return db.hover end, function(v)
+        db.hover = v and true or false
+    end):SetPoint("TOPLEFT", 4, -118)
+
     local test = W.Button(page, 150, 22, "Show a test flight")
-    test:SetPoint("TOPLEFT", 4, -126)
+    test:SetPoint("TOPLEFT", 4, -152)
     test:SetScript("OnClick", function()
         if flight and not flight.test then return end
         Start("Auberdine, Darkshore", "Talrendis Point, Azshara", { test = true, known = 30, air = true })
@@ -600,7 +641,7 @@ CUI:RegisterPage("Flight Timer", function(page)
         count:SetText(format("|cffffd100%d|r saved by you, |cffffd100%d|r built in", n, BuiltCount()))
     end
     local forget = W.Button(page, 150, 22, "Forget my saved times")
-    forget:SetPoint("TOPLEFT", 4, -156)
+    forget:SetPoint("TOPLEFT", 4, -182)
     forget:SetScript("OnClick", function(self)
         if not self.armed then self.armed = true; self:SetLabel("Click again to forget"); return end
         self.armed = nil
@@ -612,7 +653,7 @@ CUI:RegisterPage("Flight Timer", function(page)
     page:HookScript("OnShow", Count)
     Count()
 
-    W.Notes(page, 4, -194, width, "", {
+    W.Notes(page, 4, -220, width, "", {
         "Shows only while you are on a flight path or in a vehicle. Move it in Layout mode (Flight Timer).",
         "Land asks to land at the next stop, like the game's own button. In a vehicle the card is just the Leave button. While the button is on, the game's own one is faded; switch it off here to get that one back.",
         "Most Classic flight paths are built in, so they count down from your first flight. The Frequent Flier perk is taken into account.",

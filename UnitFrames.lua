@@ -441,16 +441,20 @@ local function UpdatePower(f)
     if not f.power or f.powerHidden then return end
     local unit = f.unit
     if not UnitExists(unit) then return end
-    if f.isParty and not PartyPowerShown(f, CysUICompat.Plain(UnitPowerType(unit))) then return end
-    local mx = UnitPowerMax(unit)
+    local ptype = CysUICompat.Plain(UnitPowerType(unit))
+    -- a Druid in a form still has their mana, and that is what the group looks for (nil = the power in use)
+    local kind
+    if f.isParty and ptype ~= 0 and DB().partyManaOnly ~= false and CUI.Roles.Class(unit) == "DRUID" then kind, ptype = 0, 0 end
+    if f.isParty and not PartyPowerShown(f, ptype) then return end
+    local mx = UnitPowerMax(unit, kind)
     local r, g, b = PowerColor(unit)
     r, g, b = r * 0.8, g * 0.8, b * 0.8 -- a touch calmer than health, so health stays the focus
-    if (f.cysCell or f.cysBig) and CysUICompat.Plain(UnitPowerType(unit)) == 0 then
+    if kind or ((f.cysCell or f.cysBig) and ptype == 0) then
         local m = CUI.GroupLook.MANA
         r, g, b = m[1], m[2], m[3]
     end
     UF.Paint(f.power, f.powerBg, r, g, b, UF.HealthStyle() == "gradient" and "gradient" or "bright")
-    local pcur = UnitPower(unit)
+    local pcur = UnitPower(unit, kind)
     if Secret(mx) or Secret(pcur) then
         -- WoW Forever: this unit's power is locked. The bar can still show it; the math and text can't run.
         pcall(f.power.SetMinMaxValues, f.power, 0, mx)
@@ -1056,24 +1060,13 @@ local function BuildParty()
         UF.party[i] = f
         UF.frames[i == 5 and "partyself" or unit] = f
     end
-    -- roles: one set by hand on the Raid Frames page, the game's assigned role, or a Priest by default.
+    -- roles: worked out in one place for party and raid (CUI.Roles, RaidFrames.lua).
     -- party order: tank, then healer, then damage, so the tank and healer sit in the top two spots.
     -- The frames are secure, so they are only moved out of combat; a change mid-fight is applied after it.
+    local RANKS = { TANK = 1, HEALER = 2 }
     local function Rank(unit)
         if not UnitExists(unit) then return 9 end -- empty slots go to the bottom
-        local name = CysUICompat.Plain((UnitName(unit)))
-        local roles = CysUIDB and CysUIDB.raidframes and CysUIDB.raidframes.roles
-        local r = name and roles and roles[name]
-        if not r and UnitGroupRolesAssigned then
-            r = CysUICompat.Plain((UnitGroupRolesAssigned(unit)))
-        end
-        if r == "TANK" then return 1 end
-        if r == "HEALER" then return 2 end
-        if r ~= "DAMAGER" then
-            local _, class = UnitClass(unit)
-            if CysUICompat.Plain(class) == "PRIEST" then return 2 end
-        end
-        return 3
+        return RANKS[(CUI.Roles.Get(unit))] or 3
     end
     local function UpdateHealers()
         if UF.partyPreview then return end
@@ -1124,6 +1117,7 @@ local function BuildParty()
         pcall(LayoutParty)
     end)
     UF.UpdateHealers = UpdateHealers
+    CUI.Roles.OnChange(function() pcall(UpdateHealers); pcall(LayoutParty) end)
     -- a setting changed
     function UF.RefreshParty()
         if UF.partyPreview then return UF.RefreshPartyPreview() end

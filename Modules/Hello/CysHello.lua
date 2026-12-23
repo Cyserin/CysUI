@@ -7,7 +7,9 @@
 -- How: addon messages on the "CysUI" prefix, which other players never see in chat.
 --   "H:<version>"  hello, sent to your group when it grows, and to your guild at login
 --   "R:<version>"  the answer, whispered back once to whoever said hello
--- Nothing but "uses Cys's UI + its version" is ever sent. Sent only out of combat.
+--   "P:<T|H|D>:<guid>"  your role (tank, healer, damage), to your group only, when the game has no role for you
+--   "Q:1"          asks the group for those roles after a login or reload
+-- Nothing else is ever sent. Sent only out of combat.
 --------------------------------------------------------------------------------
 local CUI = CysUI
 local W = CUI.W
@@ -27,6 +29,7 @@ local function DB()
     if db.tooltip == nil then db.tooltip = true end
     if db.chatNote == nil then db.chatNote = false end
     if db.guild == nil then db.guild = true end
+    if db.role == nil then db.role = true end
     if db.frameMark == nil then db.frameMark = true end
     db.seen = db.seen or {} -- [Name] = { v = version, t = last seen }
     if not db.nameKeys then
@@ -92,6 +95,13 @@ local function GroupChannel()
 end
 
 local pendingGroup, pendingGuild = false, false
+local pendingRole, askRoles, sentRole = false, false, nil
+local CODES = { TANK = "T", HEALER = "H", DAMAGER = "D" }
+local function RoleMessage()
+    local role = DB().role and CUI.Roles and CUI.Roles.ToShare()
+    local guid = role and Compat.Plain(UnitGUID("player"))
+    return guid and "P:" .. CODES[role] .. ":" .. guid or nil
+end
 local lastGroupHello, lastGroupSize = 0, 0
 
 local function Flush()
@@ -100,12 +110,30 @@ local function Flush()
     if pendingGroup then
         pendingGroup = false
         local ch = GroupChannel()
-        if ch then Send(hello, ch); lastGroupHello = GetTime() end
+        if ch then Send(hello, ch); lastGroupHello = GetTime(); pendingRole = true end
+    end
+    if pendingRole then
+        pendingRole = false
+        local ch, msg = GroupChannel(), RoleMessage()
+        if ch and msg then Send(msg, ch) end
+        sentRole = msg
+    end
+    if askRoles then
+        askRoles = false
+        local ch = GroupChannel()
+        if ch then Send("Q:1", ch) end
     end
     if pendingGuild then
         pendingGuild = false
         if IsInGuild() and DB().guild then Send(hello, "GUILD") end
     end
+end
+
+-- your role changed (talents, a form, set by hand): tell the group once
+local function RoleChanged()
+    if not Hello.enabled or not IsInGroup() or RoleMessage() == sentRole then return end
+    pendingRole = true
+    C_Timer.After(2, Flush)
 end
 
 local function GroupGrew()
@@ -122,6 +150,7 @@ end
 --------------------------------------------------------------------------------
 -- Receiving
 --------------------------------------------------------------------------------
+local lastAnswer = -99
 local answered = {} -- [key] = GetTime() of our last answer (this session)
 local noted = {}    -- chat note shown this session
 
@@ -208,7 +237,22 @@ function Hello.Heard(sender, version)
 end
 
 local function OnAddonMessage(prefix, msg, channel, sender)
-    if prefix ~= PREFIX or type(msg) ~= "string" then return end
+    if Compat.Secret(prefix) or Compat.Secret(msg) or prefix ~= PREFIX or type(msg) ~= "string" then return end
+    local code, guid = msg:match("^P:([THD]):(Player%-[%w%-]+)$")
+    if code then
+        if channel ~= "GUILD" and CUI.Roles then
+            CUI.Roles.Shared(guid, code == "T" and "TANK" or code == "H" and "HEALER" or "DAMAGER")
+        end
+        return
+    end
+    if msg == "Q:1" then -- someone logged in or reloaded; everyone answers in the group, spread over a few seconds
+        if KeyFromSender(sender) ~= myKey and not pendingRole and GetTime() - lastAnswer > 15 then
+            lastAnswer = GetTime()
+            pendingRole = true
+            C_Timer.After(1 + math.random() * 4, Flush)
+        end
+        return
+    end
     local kind, version = msg:match("^([HR]):([%w%.%-]+)$")
     if not kind then return end
     local key = KeyFromSender(sender)
@@ -284,7 +328,7 @@ function Hello.Enable()
                 greeted = true
                 lastGroupSize = 0
                 pendingGuild = true
-                C_Timer.After(10, function() GroupGrew(); Flush() end)
+                C_Timer.After(10, function() askRoles = IsInGroup() and true or false; GroupGrew(); Flush() end)
             end
         elseif ev == "GROUP_ROSTER_UPDATE" then
             if greeted then GroupGrew() end
@@ -293,9 +337,11 @@ function Hello.Enable()
         elseif ev == "PLAYER_TARGET_CHANGED" or ev == "PLAYER_FOCUS_CHANGED" then
             pcall(Hello.UpdateMarks)
         elseif ev == "PLAYER_REGEN_ENABLED" then
-            if pendingGroup or pendingGuild then Flush() end
+            if pendingGroup or pendingGuild or pendingRole or askRoles then Flush() end
         end
     end)
+
+    if CUI.Roles then CUI.Roles.OnChange(RoleChanged) end
 
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
         pcall(TooltipDataProcessor.AddTooltipPostCall, Enum.TooltipDataType.Unit, OnUnit)
@@ -334,7 +380,7 @@ CUI:RegisterModule({
     key = "hello",
     name = "Cys's UI Users",
     addon = "CysUI",
-    desc = "Spots other players running Cys's UI and marks them on their tooltip. Only the version is shared.",
+    desc = "Spots other players running Cys's UI and marks them on their tooltip. Shares only the version, and your role with your group.",
     onEnable = Hello.Enable,
     open = function() CUI:OpenConfig("Cys's UI Users") end,
 })
@@ -355,12 +401,15 @@ CUI:RegisterPage("Cys's UI Users", function(page)
     local fm = W.Checkbox(page, "Small Cys mark on their target, focus and party frames",
         function() return db.frameMark end, function(on) db.frameMark = on; pcall(Hello.UpdateMarks) end)
     fm:SetPoint("TOPLEFT", 4, -112)
+    local ro = W.Checkbox(page, "Share my role with my group (tank and healer icons)", function() return db.role end,
+        function(on) db.role = on; RoleChanged() end)
+    ro:SetPoint("TOPLEFT", 4, -138)
     local forget = W.Button(page, 150, 22, "Forget everyone seen")
-    forget:SetPoint("TOPLEFT", 4, -148)
+    forget:SetPoint("TOPLEFT", 4, -174)
     forget:SetScript("OnClick", function() wipe(db.seen); pcall(Hello.UpdateMarks) end)
-    W.Notes(page, 4, -186, width, "", {
+    W.Notes(page, 4, -212, width, "", {
         "Cys's UI quietly says hello to your group when it grows and to your guild when you log in. Other players running it answer, and their tooltip gets a line: Cys's UI and their version.",
-        "These are hidden addon messages: nobody sees them in chat, and nothing but the version of Cys's UI is shared. Nothing is sent during a fight.",
+        "These are hidden addon messages: nobody sees them in chat. What is shared: the version of Cys's UI, and with your group whether you are tank, healer or damage, for the role icons. Nothing is sent during a fight.",
         "Players are remembered for 30 days. /cuiusers lists who has been seen; /cuiusers ping says hello right now.",
     })
 end)
