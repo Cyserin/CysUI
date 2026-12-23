@@ -616,6 +616,7 @@ if CysChangelog then
               },
               improved = {
                   "Nameplates: debuffs are bigger (30 instead of 20 or 22, unless you picked your own size) and the time on them is smaller, so you can see which debuff it is. Debuff icon size goes up to 48 now. Larger time left on the icons brings the big numbers back.",
+                  "Nameplates: Name size and Level size, under Look, make the name and level above the bar bigger or smaller. The debuffs move up with them.",
                   "Click-Casting: bind straight from the spellbook. Press Bind from spellbook, point at a spell and press the click you want, with Shift, Ctrl or Alt. Press Done when you're finished. It switches itself off in a fight and when the spellbook closes.",
                   "Click-Casting: the list shows every click by mouse button, so you see what is free. Drag a spell or macro onto a line, press the name of a click to move a binding, and Undo takes back the last change. Target and the menu have a box to pick their click.",
                   "Spellbook: the look of the character window, with square icons on a dark page. A spell your trainer has ready for you has a gold edge.",

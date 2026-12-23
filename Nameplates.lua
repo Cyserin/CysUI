@@ -720,6 +720,13 @@ local function PlaceName(p, full)
     p.level:Show()
 end
 
+-- the size of the name and the level, and how far above the bar the debuffs start so they stay clear of both
+local TEXT = 11
+local function Lift(db)
+    local big = max(db.nameSize or TEXT, db.showLevel ~= false and db.levelSize or TEXT)
+    return 18 + math.ceil(max(0, big - TEXT) * 1.25)
+end
+
 -- mobs that are fighting get a somewhat bigger plate and cast bar
 local COMBAT_W, COMBAT_H = 8, 4
 function NP:ApplySize(p)
@@ -728,8 +735,9 @@ function NP:ApplySize(p)
     local height = db.height + (p.cysBig and COMBAT_H or 0)
     p.cysW = width
     p:SetSize(width, height)
-    p.name:SetFont(CysUICompat.Font(), CysUICompat.FontSize(11), "OUTLINE")
-    p.level:SetFont(CysUICompat.Font(), CysUICompat.FontSize(11), "OUTLINE")
+    p.name:SetFont(CysUICompat.Font(), CysUICompat.FontSize(db.nameSize or TEXT), "OUTLINE")
+    local room = 180 * max(1, (db.nameSize or TEXT) / TEXT)
+    p.level:SetFont(CysUICompat.Font(), CysUICompat.FontSize(db.levelSize or TEXT), "OUTLINE")
     p.healthText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(max(height - 3, 7)), "OUTLINE")
     -- health text on the right, clear of the execute line (or in the middle: setting "Health text position")
     p.healthText:ClearAllPoints()
@@ -745,12 +753,12 @@ function NP:ApplySize(p)
     if p.nameOnly then
         -- friendly NPC: just the name, where the bar would be
         p.name:SetPoint("CENTER", p, "CENTER", 0, 0)
-        p.name:SetWidth(180)
+        p.name:SetWidth(room)
         p.name:SetJustifyH("CENTER")
         p.level:Hide()
     elseif db.nameStyle == "center" then
         p.name:SetPoint("BOTTOM", p, "TOP", 0, 3)
-        p.name:SetWidth(180)
+        p.name:SetWidth(room)
         p.name:SetJustifyH("CENTER")
         p.level:Hide()
     else
@@ -1397,12 +1405,13 @@ end
 function NP.MakeAuraBox(p, unit)
     local db = DB()
     local size = db.debuffSize or 30
+    local lift = Lift(db)
     local wide, timer = db.iconShape == "wide", db.bigTimers and 0.6 or 0.4
     -- a container is as wide as the icons in it, so hung by its middle the row stays centered
     local from, to = "BOTTOMLEFT", "TOPLEFT"
     if db.debuffAlign == "center" then from, to = "BOTTOM", "TOP" end
     p.cysAuraBox = CysUICompat.AuraContainer(p, unit, {
-        point = { from, p, to, 0, 18 },
+        point = { from, p, to, 0, lift },
         anchor = "BOTTOMLEFT", growV = "UP", size = size, gap = 2, noClicks = true, cornerCount = true, wide = wide, timerScale = timer,
         groups = NP.AuraGroups(),
     }) or false
@@ -1412,7 +1421,7 @@ function NP.MakeAuraBox(p, unit)
     if ids and next(ids) then
         local rs = max(10, floor(size * (db.otherPct or 85) / 100 + 0.5))
         p.cysRaidBox = CysUICompat.AuraContainer(p, unit, {
-            point = { from, p, to, 0, 18 + size + 3 },
+            point = { from, p, to, 0, lift + size + 3 },
             anchor = "BOTTOMLEFT", growV = "UP", size = rs, gap = 1, noClicks = true, cornerCount = true, wide = wide, timerScale = timer,
             groups = { { key = "raid", filter = "HARMFUL|!PLAYER", max = MAX_RAID, cand = { includeSpellIDs = ids } } },
         }) or false
@@ -2076,7 +2085,11 @@ CUI:RegisterPage("Nameplates", function(page)
     Check("Fade enemies that aren't in the fight while I am", "idleFade")
 
     Section("Look")
-    Check("Show the level", "showLevel")
+    Step("Name size", function() return db.nameSize or TEXT end,
+        function(v) db.nameSize = v; NP:ApplyAll(); NP.RebuildAuras() end, 8, 24, 1, " px")
+    Step("Level size", function() return db.levelSize or TEXT end,
+        function(v) db.levelSize = v; NP:ApplyAll(); NP.RebuildAuras() end, 8, 24, 1, " px")
+    Check("Show the level", "showLevel", function() NP:ApplyAll(); NP.RebuildAuras() end)
     Check("Class colors for players", "classColors")
     Drop("Health text on the bar", { { "percent", "Percent" }, { "percent1", "Percent with one decimal" }, { "value", "Value" }, { "both", "Value and percent" }, { "none", "None" } },
         "healthMode", "percent")
