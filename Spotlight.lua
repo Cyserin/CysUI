@@ -17,9 +17,13 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.67", -- shown on the page and the pop-up
+    version = "0.58.68", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Disenchant: add all gear", since = "0.58.68", page = "Bags", module = "bags",
+          icon = "Interface\\Icons\\INV_Enchant_Disenchant",
+          text = "One button puts every green, blue and epic in your bags on the disenchant list. Gear in a saved equipment set, pinned items and your keep list stay out of it.",
+          where = "Enchanters: the Disenchant button in the bags, then Add all gear at the bottom."},
         { title = "Soulstone button", since = "0.58.67", page = "Soulstone", module = "soulstone", class = "WARLOCK",
           icon = "Interface\\Icons\\INV_Misc_Orb_04",
           text = "One button makes your Soulstone and puts it on the right person: you when you are alone, the healer in a group. It shows who has it and when the next one is ready.",
@@ -90,16 +94,6 @@ local SPOTLIGHT = {
           text = "See what each battle gave you, your average, and about how many are left to Exalted. The card shows by itself in Alterac Valley.",
           where = "/cysav, or CysUI Home. Settings: PvP, AV Reputation tab.",
           lines = { "Show the card in Alterac Valley", "Say in chat what each battle gave" }},
-        { title = "CysUI Home", since = "0.58.66", page = "Characters", module = "characters",
-          icon = "Interface\\Icons\\INV_Misc_GroupNeedMore",
-          text = "One window for everything: your character in 3D, your favorite commands with a live line each, every other command, all your characters, and the settings. What you open from it stays inside it, with an arrow back to Home.",
-          where = "/cui, the minimap button that used to open Your Characters, or a key of your own (Options > Keybindings > AddOns). /cui settings goes straight to the settings.",
-          lines = { "Close CysUI Home for Talent Planner and Spell ranks" }},
-        { title = "Thank players who buff you", since = "0.58.66", page = "Automation", module = "automation",
-          icon = "Interface\\Icons\\Spell_Holy_WordFortitude",
-          text = "Someone outside your group gives you a long buff, and your character thanks them with an emote by itself. Pick which one.",
-          where = "Automation, under Group and social. Off until you tick it.",
-          lines = { "Thank players outside your group who buff you", "Emote to use" }},
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do

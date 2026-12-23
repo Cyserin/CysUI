@@ -598,9 +598,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.67",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.68",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.68", date = "2026-12-23",
+              improved = {
+                  "Disenchant window: Add all gear puts every green, blue and epic in your bags on the list, except gear in a saved equipment set, pinned items and your keep list. With blues or epics it says how many and asks for a second click. Greens go first and epics last, and each piece still needs its own click. Add greens is still there.",
+              },
+            },
             { version = "0.58.67", date = "2026-12-23",
               added = {
                   "Trinkets, Carrot on a Stick: the carrot goes on when you mount up, and your own trinket comes back when you get off. Knocked off in a fight, it comes back when the fight ends. Pick the slot, and whether it also works in dungeons, raids and battlegrounds. Off until you switch it on, on the Trinkets page.",

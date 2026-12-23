@@ -3820,7 +3820,7 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
 --   gear that can be disenchanted glows; left-click puts a piece on the list (or takes it off), right-click keeps it for good.
 --   The big button in the window disenchants the next piece ON THE LIST, one per click. Nothing is ever picked for you.
 -- Eligible: green or better armor / weapons, not in an Equipment Manager set, not on your keep list.
--- Epics and Bind on Equip blues need a second click to get on the list.
+-- Epics and Bind on Equip blues need a second click to get on the list, and so does Add all gear.
 -- The list goes by the exact copy (item GUID), so sorting the bags or owning two of the same is fine.
 -- Only the big button is secure. Its window belongs to UIParent and is placed by numbers, so the bag window stays
 -- free in combat; the window closes when a fight starts.
@@ -3843,6 +3843,7 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
     local armed, armedAt      -- guid waiting for its second click
     local lastTry             -- { guid, t } of the last click, until its cast starts or an error comes
     local casting, waiting    -- guid being disenchanted; { guid, t } done, still in the bags until it is looted
+    local allAt = 0           -- when Add all gear was clicked once (it wants a second click)
     local deMode = false
     local win, scroll = nil, 0
     local ROWS, ROW_H, WIDTH = 8, 22, 272
@@ -3963,6 +3964,7 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
         if i then
             if g ~= casting then table.remove(list, i) end
         else
+            allAt = 0
             if ask and not (armed == g and GetTime() - (armedAt or 0) <= 5) then
                 armed, armedAt = g, GetTime()
                 Status("|cFFFFBF26Click it again to add it.|r")
@@ -3975,18 +3977,34 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
         end
         CysBags:UpdateDisenchant()
     end
-    local function AddGreens()
-        local n = 0
+    -- all = blues and epics too, everything that isn't in a saved set, pinned or kept. Greens go first, epics last.
+    -- That asks for a second click, with what it would add; each piece still needs its own click to be disenchanted.
+    local function AddMany(all)
+        local add, count = {}, { 0, 0, 0, 0 }
         EachItem(function(_, _, g, link, itemID, _, quality, _, icon)
-            if quality == 2 and CysBagsDB.overrides[itemID] ~= "PINNED" and not Index(g) then
-                list[#list + 1] = { guid = g, link = link, itemID = itemID, icon = icon }
-                n = n + 1
+            if (all or quality == 2) and CysBagsDB.overrides[itemID] ~= "PINNED" and not Index(g) then
+                add[#add + 1] = { guid = g, link = link, itemID = itemID, icon = icon, q = quality, i = #add }
+                count[quality] = count[quality] + 1
             end
         end)
+        if #add == 0 then allAt = 0; Status(all and "No more gear to add." or "No more greens to add.") return end
+        if count[3] + count[4] > 0 and GetTime() - allAt > 5 then
+            allAt = GetTime()
+            local what = {}
+            for q, word in ipairs({ false, "green", "blue", "epic" }) do
+                if word and count[q] > 0 then what[#what + 1] = count[q] .. " " .. word end
+            end
+            Status("|cFFFFBF26Click again: " .. table.concat(what, ", ") .. (next(setLookup) and "" or ". No sets saved!") .. "|r")
+            if not next(setLookup) then print(GOLD .. "you have no equipment sets saved, so nothing is held back as set gear. Right-click a piece in your bags to keep it.") end
+            return
+        end
+        allAt = 0
+        table.sort(add, function(a, b) if a.q ~= b.q then return a.q < b.q end return a.i < b.i end)
+        for _, e in ipairs(add) do e.q, e.i = nil, nil; list[#list + 1] = e end
         CysBags:UpdateDisenchant()
-        local better = win and win.sellers or 0
-        Status(n > 0 and (n .. (n == 1 and " green added." or " greens added.")
-            .. (better > 0 and (" " .. COIN .. " = better sold (" .. better .. ").") or " Look the list over.")) or "No more greens to add.")
+        local better, n = win and win.sellers or 0, #add
+        local word = all and (n == 1 and " item" or " items") or (n == 1 and " green" or " greens")
+        Status(n .. word .. " added." .. (better > 0 and (" " .. COIN .. " = better sold (" .. better .. ").") or " Look the list over."))
     end
 
     local btn = CreateFrame("Button", "CysBagsDisenchantButton", header)
@@ -4238,10 +4256,20 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
         tl:SetScript("OnLeave", function() GameTooltip:Hide() end)
         win.tally = tl
 
-        local add = W.Button(win, 104, 24, "Add all greens")
+        local add = W.Button(win, 80, 24, "Add greens")
         add:SetPoint("BOTTOMLEFT", 10, 10)
-        add:SetScript("OnClick", AddGreens)
-        local clear = W.Button(win, 104, 24, "Clear list")
+        add:SetScript("OnClick", function() AddMany(false) end)
+        local every = W.Button(win, 80, 24, "Add all gear")
+        every:SetPoint("BOTTOM", 0, 10)
+        every:SetScript("OnClick", function() AddMany(true) end)
+        every:HookScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText("Add all gear", 1, 1, 1)
+            GameTooltip:AddLine("Greens, blues and epics that aren't in a saved equipment set, pinned or on your keep list. With blues or epics it asks for a second click.", 0.8, 0.8, 0.8, true)
+            GameTooltip:Show()
+        end)
+        every:HookScript("OnLeave", function() GameTooltip:Hide() end)
+        local clear = W.Button(win, 80, 24, "Clear list")
         clear:SetPoint("BOTTOMRIGHT", -10, 10)
         clear:SetScript("OnClick", function()
             for i = #list, 1, -1 do if list[i].guid ~= casting then table.remove(list, i) end end
