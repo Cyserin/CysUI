@@ -1071,8 +1071,43 @@ local function ArrangePage(page)
     page.cysHeight = page.contentHeight
     FitContent(page)
 end
+-- a gold dot in the margin beside every setting line (or section title) that is new in this version (Spotlight.lua)
+local function MarkNewLines(page)
+    local def = page and current and pageFrames[current] == page and CUI.pages[current]
+    if not (def and CUI.NewLines) then return end
+    local set = CUI:NewLines(def.title)
+    if not set and not page.cysDotted then return end
+    page.cysDotted = true
+    local function Look(fs)
+        if not fs then return end
+        local new = set and set[CUI.SettingLineKey(fs:GetText())] or false
+        if new and not fs.cysDot then
+            local d = NewDot(fs:GetParent())
+            d:SetSize(5, 5)
+            d:SetPoint("RIGHT", fs, "LEFT", -2, 0)
+            d.isCard = true -- not a part of the page to be set out
+            fs.cysDot = d
+        end
+        if fs.cysDot then fs.cysDot:SetShown(new and fs:IsShown()) end
+    end
+    local parts = {}
+    for _, p in ipairs(page.cysStack or { page }) do
+        parts[#parts + 1] = p
+        if p.cysBody then parts[#parts + 1] = p.cysBody end
+    end
+    for _, p in ipairs(parts) do
+        for _, c in ipairs({ p:GetChildren() }) do
+            if c.isDropdown then Look(c.rowLabel)
+            elseif c.isSwitch or c.isStepper or c.isCardTitle then Look(c.label) end
+        end
+        for _, r in ipairs({ p:GetRegions() }) do
+            if r:GetObjectType() == "FontString" then Look(r) end
+        end
+    end
+end
 local function TryArrange(page)
     local ok, err = pcall(ArrangePage, page)
+    if ok then ok, err = pcall(MarkNewLines, page) end
     if not ok then
         if page then page.cysFailed = true end -- say it once, then leave this page the way its own code set it out
         geterrorhandler()(err)
@@ -1196,6 +1231,7 @@ local function CreateWindow()
     local f = CreateFrame("Frame", "CysUIConfigFrame", UIParent)
     window = f
     f.cysSettings = true -- text and buttons in here use the softer gold (W.InSettings)
+    f:HookScript("OnHide", function() if CUI.MarkLinesSeen then CUI:MarkLinesSeen() end end)
     f:SetSize(WIDTH, HEIGHT)
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
