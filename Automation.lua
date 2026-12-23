@@ -48,6 +48,8 @@ local DEFAULTS = {
     bagSplitBags = false,    -- One bag: a heading and a grid per bag
     bagNewMark = true,       -- One bag: gold dot on items that came in since you last closed the bags
     bagFadeJunk = true,      -- One bag: grey items faded
+    bagMerge = true,         -- Cys's Bags: nearly full = put partial stacks of the same item together
+    bagDropMark = true,      -- Cys's Bags: nearly full = mark the item worth the least
     bagSortReagent = true,   -- Cys's Bags: sorting also fills the reagent bag (WoW Forever)
     trainAll = true,         -- a Train all button on trainer windows (nothing is bought until you click it)
     autoResurrect = false,   -- accept a resurrection, unless the caster is still in a fight
@@ -808,6 +810,8 @@ CUI:RegisterPage("Bags", function(page)
     Check("Alt-click an item to pin or unpin it", "bagPin")
     Check("Own split box on Shift-click (type the amount)", "bagSplit")
     Check("Sorting also fills the reagent bag", "bagSortReagent")
+    Check("Put stacks together when the bags are nearly full", "bagMerge", function() if _G.CysBags and CysBags.CheckFull then CysBags:CheckFull() end end)
+    Check("Mark the cheapest item when the bags are nearly full", "bagDropMark", BagsRefresh)
     Check("Item level in the corner of gear", "bagItemLevel", BagsRefresh)
     Check("Small BoE tag on Bind on Equip gear", "bagBoEText", BagsRefresh)
     y = y - 16
@@ -821,6 +825,7 @@ CUI:RegisterPage("Bags", function(page)
     y = y - 34
     W.Notes(page, 4, y, width - 8, "", {
         { "Bags height", "with grow to fit on, the bags grow with your items up to the tallest height, then scroll. Dragging the corner grip sets your own height instead." },
+        { "Nearly full", "means two free slots or fewer. Stacks only move out of combat, and not while a bank, mailbox, trade or shop window is open. The mark goes by vendor or auction price and skips quest items, set items, tools, reagents, pinned items and your disenchant keep list. Nothing is ever destroyed by itself." },
         { "One bag", "never scrolls: it is always as tall as its slots, and the corner grip sets the number of columns." },
     })
 end)

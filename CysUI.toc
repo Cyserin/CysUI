@@ -58,6 +58,7 @@ PlayerAuras.lua
 ActionBars.lua
 Skins.lua
 Friends.lua
+Modules\Bags\CysWorth.lua
 Modules\Bags\CysBags.lua
 Modules\Upgrade\CysUpgrade.lua
 Modules\Skills\CysSkills.lua

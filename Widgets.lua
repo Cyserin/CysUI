@@ -791,6 +791,20 @@ function W.Stepper(parent, label, get, set, minValue, maxValue, step, suffix)
     f.label = W.Text(f, 12, T.text)
     f.label:SetPoint("LEFT", 0, 0)
     f.label:SetText(label)
+    -- the value box is as wide as the longest value it can show ("90 days", "1000 px"); the track gives up that room,
+    -- so every row keeps its width and the tracks still start in one line
+    local probe = f:CreateFontString(nil, "OVERLAY")
+    probe:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "")
+    probe:Hide()
+    local valueW = VALUE_W
+    for _, v in ipairs({ minValue, maxValue, minValue + step, maxValue - step }) do
+        local s = StepText(v, step, suffix)
+        probe:SetText(s)
+        -- (a font that is still loading measures 0, so the number of letters counts as well)
+        valueW = max(valueW, math.ceil((probe:GetStringWidth() or 0) + 12), math.ceil(#s * 6.5 + 12))
+    end
+    valueW = min(valueW, VALUE_W + 60)
+    local trackW = SLIDER_W - (valueW - VALUE_W)
     -- a long label widens the row instead of sliding under the slider
     local needW = (f.label:GetStringWidth() or 0) + SLIDER_W + VALUE_W + 30
     if needW > 320 then f:SetWidth(needW) end
@@ -810,7 +824,7 @@ function W.Stepper(parent, label, get, set, minValue, maxValue, step, suffix)
 
     -- value box: dark field, gold number; click to type
     local box = CreateFrame("EditBox", nil, f)
-    box:SetSize(VALUE_W, 18)
+    box:SetSize(valueW, 18)
     box:SetPoint("RIGHT", 0, 0)
     box:SetAutoFocus(false)
     box:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "")
@@ -824,13 +838,13 @@ function W.Stepper(parent, label, get, set, minValue, maxValue, step, suffix)
 
     -- track: a thin rounded bar, gold up to the value, with a knob on top
     local track = CreateFrame("Frame", nil, f)
-    track:SetSize(SLIDER_W, 16)
+    track:SetSize(trackW, 16)
     track:SetPoint("RIGHT", box, "LEFT", -12, 0)
     track:EnableMouse(true)
     local bar = CreateFrame("Frame", nil, track)
     bar:SetHeight(4)
     bar:SetPoint("LEFT", 0, 0); bar:SetPoint("RIGHT", 0, 0)
-    local back = Pill(bar, "BORDER", 0, SLIDER_W, 4)
+    local back = Pill(bar, "BORDER", 0, trackW, 4)
     local offTrack = inSettings and ROW_TRACK or OFF_TRACK
     back:Color(offTrack[1], offTrack[2], offTrack[3], 1)
     local fillF = CreateFrame("Frame", nil, bar)
@@ -857,12 +871,15 @@ function W.Stepper(parent, label, get, set, minValue, maxValue, step, suffix)
         shown = v
         local frac = (type(v) == "number" and maxValue > minValue) and (v - minValue) / (maxValue - minValue) or 0
         frac = min(1, max(0, frac))
-        local x = frac * SLIDER_W
+        local x = frac * trackW
         knobF:ClearAllPoints()
         knobF:SetPoint("CENTER", track, "LEFT", x, 0)
         fillF:SetWidth(max(4, x))
         fillF:SetShown(frac > 0)
-        if not box:HasFocus() then box:SetText(StepText(v, step, suffix)) end
+        if not box:HasFocus() then
+            box:SetText(StepText(v, step, suffix))
+            box:SetCursorPosition(0) -- should it ever be too long, the number shows and not the end of the text
+        end
     end
 
     local function Hot()
@@ -887,7 +904,7 @@ function W.Stepper(parent, label, get, set, minValue, maxValue, step, suffix)
     local function CursorValue()
         local x = GetCursorPosition() / track:GetEffectiveScale()
         local left = track:GetLeft() or 0
-        return minValue + (maxValue - minValue) * min(1, max(0, (x - left) / SLIDER_W))
+        return minValue + (maxValue - minValue) * min(1, max(0, (x - left) / trackW))
     end
     track:SetScript("OnMouseDown", function(_, button)
         if button ~= "LeftButton" or type(get()) ~= "number" then return end

@@ -138,7 +138,8 @@ local function OnItem(tip, data)
 
     -- Our sell price line only when the game shows none. When the game shows one it is for the whole stack
     -- (11 Deeprock Salt: 27s 50c), so then a stack gets ours as the price of one ("Sell price each").
-    if db.sellPrice then
+    local gameSell -- the game's own sell price line, when it says how much
+    if db.sellPrice or db.stackPrice ~= false then
         local sell = select(11, GetItemInfo(link))
         if sell and sell > 0 then
             local shown
@@ -152,13 +153,26 @@ local function OnItem(tip, data)
                 end
             end
             if not shown and (tip.shownMoneyFrames or 0) > 0 then shown = true end
-            if not shown then
+            if type(shown) == "number" then gameSell = shown end
+            if not db.sellPrice then -- only the full stack line below
+            elseif not shown then
                 tip:AddDoubleLine("Sell price", GetCoinTextureString(sell), T.accent[1], T.accent[2], T.accent[3], 1, 1, 1)
             elseif type(shown) == "number" and shown > sell then
                 tip:AddDoubleLine("Sell price each", GetCoinTextureString(sell), T.accent[1], T.accent[2], T.accent[3], 1, 1, 1)
             end
         end
     end
+    -- stackable things: what a full stack brings (left out when the game's own line already is for a full stack)
+    if db.stackPrice ~= false then
+        local most = select(8, GetItemInfo(link))
+        local sell = select(11, GetItemInfo(link))
+        if type(most) == "number" and most > 1 and sell and sell > 0 and gameSell ~= sell * most then
+            tip:AddDoubleLine("Full stack of " .. most, GetCoinTextureString(sell * most), T.accent[1], T.accent[2], T.accent[3], 1, 1, 1)
+        end
+    end
+    -- the item Cys's Bags marked as the cheapest while the bags are nearly full
+    local owner = tip.GetOwner and tip:GetOwner()
+    if owner and owner.cysDropText then tip:AddLine(owner.cysDropText, 1, 0.65, 0.2, true) end
     tip:Show() -- re-measure after adding lines
 end
 
@@ -389,6 +403,7 @@ CUI:RegisterPage("Tooltip", function(page)
     end
     Check("Color the border by item rarity", "qualityBorder")
     Check("Show the vendor sell price on items", "sellPrice")
+    Check("Show what a full stack sells for", "stackPrice")
     Check("Show how many of an item you have in your bags and bank", "itemCount")
     Check("Class-colored player names", "classColors")
     Check("Colored health bar on units", "healthBar")

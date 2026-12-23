@@ -2171,6 +2171,9 @@ local function GetBagFamily(bag)
 end
 
 local function StopSort(message)
+    if sorter.quiet then message = nil end -- stacks put together by themselves: no sort messages
+    local done = sorter.quiet
+    sorter.quiet = nil
     sorter.running, CysBags.sorting = false, nil
     sorter.plan = nil
     sorter:Hide()
@@ -2179,6 +2182,7 @@ local function StopSort(message)
     CysBags.dirty = true
     if header then CysBags:UpdateHeader() end
     if message then print("|cFFFFD100Cys's Bags|r: " .. message) end
+    if done and CysBags.MergeDone then CysBags:MergeDone() end
 end
 
 do
@@ -2411,7 +2415,11 @@ do
         local pos, cur, n = Snapshot(false)
         if not pos then return nil end
         local plan = { at = 1 }
-        if not PlanReagents(plan, pos, cur, n) then return nil end
+        if sorter.quiet then -- only put stacks together (nearly full bags, see CysBags:CheckFull)
+            for id in pairs(sorter.leave or {}) do sorter.noMerge[id] = true end
+            PlanMerge(plan, pos, cur, n)
+            if #plan == 0 then StopSort() return nil end
+        elseif not PlanReagents(plan, pos, cur, n) then return nil end
         local left = false
         if #plan == 0 then PlanMerge(plan, pos, cur, n) end
         if #plan == 0 then left = PlanOrder(plan, pos, cur, n, SortBefore) end
@@ -2480,6 +2488,7 @@ end
 
 -- Sort button / "/cysbags sort": start the sorter, or stop it if it is already running
 function CysBags:ToggleSort()
+    if sorter.running and sorter.quiet then StopSort() end -- stacks were being put together: sorting does that too
     if sorter.running then
         StopSort("Sort cancelled.")
         return
@@ -3838,7 +3847,7 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
     local casting, waiting    -- guid being disenchanted; { guid, t } done, still in the bags until it is looted
     local deMode = false
     local win, scroll = nil, 0
-    local ROWS, ROW_H, WIDTH = 8, 22, 236
+    local ROWS, ROW_H, WIDTH = 8, 22, 272
     local PURPLE = { 0.75, 0.45, 1, 1 }
     local GOLD = "|cFFFFD100Cys's Bags|r: "
 
@@ -3852,6 +3861,70 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
         local ask = quality == 4 or (quality == 3 and IsBoE(bag, slot))
         return link, itemID, ask, quality, locked, icon
     end
+    ---------------------------------------------------------------- what it turns into, and what that is worth
+    local Worth = CysUI.Worth
+    local COIN = "|TInterface\\MoneyFrame\\UI-GoldIcon:12:12|t"
+    -- materials, their average value, the best price as it is, "auction" | "vendor", worth more sold?
+    local function Value(link, itemID, bound)
+        local mats, de = Worth.Disenchant(link, itemID)
+        local sold, how = Worth.Sold(link, itemID, bound)
+        return mats, de, sold, how, de and sold and sold > de or false
+    end
+    local function MatName(id)
+        return (GetItemInfo(id)) or Worth.MATS[id]
+    end
+    local function ValueLines(tip, bag, slot)
+        local _, _, _, _, link, itemID, bound = GetSlotItem(bag, slot)
+        if not link then return end
+        local mats, de, sold, how, better = Value(link, itemID, bound)
+        if not mats then return end
+        tip:AddLine(" ")
+        tip:AddLine("Disenchants into about", 0.75, 0.45, 1)
+        for _, m in ipairs(mats) do
+            local n = m.lo == m.hi and m.lo or (m.lo .. "-" .. m.hi)
+            local p = Worth.Auction(nil, m.id)
+            tip:AddDoubleLine((m.chance < 1 and "under 1" or m.chance) .. "%  " .. n .. "x " .. MatName(m.id),
+                p and (Worth.Short(p) .. " each") or "no price", 1, 1, 1, 0.7, 0.7, 0.7)
+        end
+        if de then
+            tip:AddDoubleLine("Worth disenchanted", "about " .. Worth.Short(de), 1, 0.82, 0, 1, 1, 1)
+        elseif not Worth.HasPrices() then
+            tip:AddLine("Material prices need Auctionator, TSM or Cys's Auction House.", 0.6, 0.6, 0.6, true)
+        end
+        if sold then
+            tip:AddDoubleLine(how == "auction" and "At the Auction House, after the cut" or "At a vendor", Worth.Short(sold), 1, 0.82, 0, 1, 1, 1)
+        end
+        if better then tip:AddLine(COIN .. " Worth more sold than disenchanted.", 1, 0.82, 0) end
+    end
+
+    -- this session's disenchanting (until logout or /reload): how many, and which materials came in.
+    -- The materials are counted in the bags, so it doesn't matter how or how fast the loot is taken.
+    local tally = { n = 0, mats = {} }
+    local have, countUntil -- material counts at the last look; until when new ones belong to a disenchant
+    local CountItem = (C_Item and C_Item.GetItemCount) or GetItemCount
+    local function CountMats()
+        local now = {}
+        for id in pairs(Worth.MATS) do now[id] = CountItem(id) or 0 end
+        return now
+    end
+    local function Settle()
+        if not (countUntil and have) then return end
+        if GetTime() > countUntil then countUntil = nil return end
+        local now = CountMats()
+        for id, c in pairs(now) do
+            if c > have[id] then tally.mats[id] = (tally.mats[id] or 0) + c - have[id] end
+        end
+        have = now
+    end
+    local function TallyValue()
+        local sum, all = 0, true
+        for id, c in pairs(tally.mats) do
+            local p = Worth.Auction(nil, id)
+            if p then sum = sum + p * Worth.CUT * c else all = false end
+        end
+        return sum, all
+    end
+
     local function GUID(bag, slot)
         local ok, g = pcall(function() return C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(bag, slot)) end)
         return ok and g or nil
@@ -3913,7 +3986,9 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
             end
         end)
         CysBags:UpdateDisenchant()
-        Status(n > 0 and (n .. (n == 1 and " green added." or " greens added.") .. " Look the list over.") or "No more greens to add.")
+        local better = win and win.sellers or 0
+        Status(n > 0 and (n .. (n == 1 and " green added." or " greens added.")
+            .. (better > 0 and (" " .. COIN .. " = better sold (" .. better .. ").") or " Look the list over.")) or "No more greens to add.")
     end
 
     local btn = CreateFrame("Button", "CysBagsDisenchantButton", header)
@@ -3946,6 +4021,10 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
         o.on:SetAllPoints()
         o.num = CreateText(o, 14, { 1, 1, 1 }, "CENTER")
         o.num:SetPoint("CENTER", 0, 0)
+        o.coin = o:CreateTexture(nil, "OVERLAY") -- worth more sold
+        o.coin:SetTexture("Interface\\MoneyFrame\\UI-GoldIcon")
+        o.coin:SetSize(12, 12)
+        o.coin:SetPoint("TOPRIGHT", -2, -2)
         o:SetScript("OnClick", function(self, mouse)
             if mouse == "RightButton" then
                 keep[self.itemID] = true
@@ -3958,6 +4037,7 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
         o:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             pcall(GameTooltip.SetBagItem, GameTooltip, self.bag, self.slot)
+            ValueLines(GameTooltip, self.bag, self.slot)
             GameTooltip:AddLine(" ")
             GameTooltip:AddLine(self.listed and "Left-click: take it off the disenchant list" or "Left-click: put it on the disenchant list", 0.75, 0.45, 1)
             GameTooltip:AddLine("Right-click: keep (never disenchant)", 0.8, 0.8, 0.8)
@@ -3982,6 +4062,7 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
                     o.listed = Index(g)
                     o.on:SetShown(o.listed and true or false)
                     o.num:SetText(o.listed or "")
+                    o.coin:SetShown(select(5, Value(link, itemID, (select(7, GetSlotItem(bag, slot))))))
                     o:Show()
                 end
             end)
@@ -4004,7 +4085,7 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
     local function BuildWindow()
         win = CreateFrame("Frame", "CysDisenchantFrame", UIParent)
         win:Hide()
-        win:SetSize(WIDTH, 118 + ROWS * ROW_H + 40)
+        win:SetSize(WIDTH, 118 + ROWS * ROW_H + 62)
         win:SetFrameStrata(frame:GetFrameStrata())
         win:SetFrameLevel(frame:GetFrameLevel() + 30)
         win:EnableMouse(true)
@@ -4040,6 +4121,8 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
         go.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         go.label = CreateText(go, 11, { 0.86, 0.74, 1 })
         go.label:SetPoint("TOPLEFT", 46, -7)
+        go.value = CreateText(go, 11, { 0.86, 0.74, 1 }, "RIGHT")
+        go.value:SetPoint("TOPRIGHT", -8, -7)
         go.item = CreateText(go, 13, { 1, 1, 1 })
         go.item:SetPoint("BOTTOMLEFT", 46, 7)
         go.item:SetPoint("RIGHT", -6, 0)
@@ -4066,6 +4149,7 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
             if not e then return end
             GameTooltip:SetOwner(self, "ANCHOR_LEFT")
             pcall(GameTooltip.SetBagItem, GameTooltip, e.at[1], e.at[2])
+            ValueLines(GameTooltip, e.at[1], e.at[2])
             GameTooltip:Show()
         end)
         go:SetScript("OnLeave", function(self) self.bg:SetColorTexture(0.30, 0.16, 0.46, 1); GameTooltip:Hide() end)
@@ -4093,7 +4177,9 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
             r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
             r.name = CreateText(r, 12, C.text)
             r.name:SetPoint("LEFT", 42, 0)
-            r.name:SetPoint("RIGHT", -20, 0)
+            r.name:SetPoint("RIGHT", -82, 0)
+            r.value = CreateText(r, 11, C.dim, "RIGHT")
+            r.value:SetPoint("RIGHT", -20, 0)
             r.name:SetWordWrap(false)
             local x = CreateFrame("Button", nil, r)
             x:SetSize(16, 16)
@@ -4111,6 +4197,7 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
                 s.hl:Show()
                 GameTooltip:SetOwner(s, "ANCHOR_LEFT")
                 pcall(GameTooltip.SetBagItem, GameTooltip, s.entry.at[1], s.entry.at[2])
+                ValueLines(GameTooltip, s.entry.at[1], s.entry.at[2])
                 GameTooltip:Show()
             end)
             r:SetScript("OnLeave", function(s) s.hl:Hide(); GameTooltip:Hide() end)
@@ -4124,6 +4211,34 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
         win.empty:SetText("Click the glowing gear in your bags to put it on this list. Right-click a piece to keep it for good.")
         win:EnableMouseWheel(true)
         win:SetScript("OnMouseWheel", function(_, d) scroll = scroll - d; PaintWindow() end)
+
+        -- this session: hover for the materials
+        local tl = CreateFrame("Frame", nil, win)
+        tl:SetPoint("BOTTOMLEFT", 10, 38)
+        tl:SetPoint("BOTTOMRIGHT", -10, 38)
+        tl:SetHeight(18)
+        tl:EnableMouse(true)
+        tl.text = CreateText(tl, 11, C.text)
+        tl.text:SetPoint("LEFT", 2, 0)
+        tl.text:SetPoint("RIGHT", -2, 0)
+        tl.text:SetWordWrap(false)
+        tl:SetScript("OnEnter", function(self)
+            if tally.n == 0 then return end
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            GameTooltip:SetText("Disenchanted this session", 1, 1, 1)
+            local ids = {}
+            for id in pairs(tally.mats) do ids[#ids + 1] = id end
+            sort(ids)
+            for _, id in ipairs(ids) do
+                local p = Worth.Auction(nil, id)
+                GameTooltip:AddDoubleLine(tally.mats[id] .. "x " .. MatName(id), p and Worth.Short(p * Worth.CUT * tally.mats[id]) or "no price", 1, 1, 1, 0.7, 0.7, 0.7)
+            end
+            if #ids == 0 then GameTooltip:AddLine("No materials looted yet.", 0.8, 0.8, 0.8) end
+            GameTooltip:AddLine("Counts until you log out or reload.", 0.6, 0.6, 0.6)
+            GameTooltip:Show()
+        end)
+        tl:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        win.tally = tl
 
         local add = W.Button(win, 104, 24, "Add all greens")
         add:SetPoint("BOTTOMLEFT", 10, 10)
@@ -4146,8 +4261,24 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
         if not (win and win:IsShown()) then return end
         local n = #list
         scroll = max(0, min(scroll, n - ROWS))
-        win.count:SetText(n > 0 and (n .. " on the list") or "")
+        -- what everything on the list is worth, and which pieces are better sold
+        local sum, sellers = 0, 0
+        for _, it in ipairs(list) do
+            it.de, it.sold, it.better = nil, nil, nil
+            if it.at then
+                local _, de, sold, _, better = Value(it.link, it.itemID, (select(7, GetSlotItem(it.at[1], it.at[2]))))
+                it.de, it.sold, it.better = de, sold, better
+                sum = sum + (de or 0)
+                if better then sellers = sellers + 1 end
+            end
+        end
+        win.sellers = sellers
+        win.count:SetText(n > 0 and (n .. " on the list" .. (sum > 0 and (", about " .. Worth.Short(sum)) or "")) or "")
+        local tv, all = TallyValue()
+        win.tally.text:SetText(tally.n > 0 and ("This session: " .. tally.n .. (tally.n == 1 and " item" or " items")
+            .. (tv > 0 and (", " .. (all and "" or "at least ") .. Worth.Short(tv)) or "")) or "")
         local e = list[1]
+        win.go.value:SetText(e and e.de and ((e.better and COIN .. " " or "") .. "about " .. Worth.Short(e.de)) or "")
         win.go.icon:SetTexture(e and e.icon or "Interface\\Icons\\INV_Enchant_Disenchant")
         win.go.icon:SetDesaturated(not e)
         win.go.label:SetText(e and (casting and "Disenchanting..." or "Disenchant next") or "Disenchant next")
@@ -4162,6 +4293,7 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
                 r.num:SetText(i + scroll)
                 r.icon:SetTexture(it.icon)
                 r.name:SetText((it.link:gsub("[%[%]]", "")) .. (it.fails and "  |cFFF25A4Dfailed|r" or ""))
+                r.value:SetText((it.better and COIN .. " " or "") .. (it.de and Worth.Short(it.de) or ""))
             end
         end
         local below = n - ROWS - scroll
@@ -4215,7 +4347,7 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
     end
 
     local ev = CreateFrame("Frame")
-    for _, e in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "SPELLS_CHANGED", "UI_ERROR_MESSAGE", "PLAYER_ENTERING_WORLD" }) do
+    for _, e in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "SPELLS_CHANGED", "UI_ERROR_MESSAGE", "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED" }) do
         ev:RegisterEvent(e)
     end
     for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_STOP" }) do
@@ -4227,9 +4359,22 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
             casting, lastTry = nil, nil
             if deMode then CysBags:SetDisenchantMode(false) end
         elseif event == "UNIT_SPELLCAST_START" then
-            if lastTry then casting, lastTry = lastTry.guid, nil; PaintWindow() end
+            if lastTry then
+                casting, lastTry = lastTry.guid, nil
+                Settle()
+                if not countUntil then have = CountMats() end
+                PaintWindow()
+            end
         elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
-            if casting then waiting = { guid = casting, t = GetTime() }; casting = nil; PaintWindow() end
+            if casting then
+                waiting = { guid = casting, t = GetTime() }
+                casting = nil
+                tally.n = tally.n + 1
+                countUntil = GetTime() + 20
+                PaintWindow()
+            end
+        elseif event == "BAG_UPDATE_DELAYED" then
+            if countUntil then Settle(); PaintWindow() end
         elseif event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_STOP" then
             if casting then casting = nil; PaintWindow() end -- still first on the list
         elseif event == "UI_ERROR_MESSAGE" or event == "UNIT_SPELLCAST_FAILED" then
@@ -4250,8 +4395,185 @@ events:GetScript("OnEvent")(events, "ADDON_LOADED", ADDON_NAME)
             CysBags:UpdateDisenchant()
         end
     end)
+    CysBags.disenchantTally = tally
     CysBags.ClearDisenchantKeep = function() wipe(keep) end
     CysBags:UpdateDisenchant()
+end)()
+
+--------------------------------------------------------------------------------
+-- Nearly full bags (two free slots or fewer, reagent bag and keyring not counted):
+--   * partial stacks of the same item go together by themselves, but only when that frees a slot (switch bagMerge)
+--   * the slot worth the least gets an orange edge and its price (switch bagDropMark). Only a mark: nothing is destroyed.
+--------------------------------------------------------------------------------
+;(function()
+    if not frame then return end
+    local FULL = 2
+    local Worth = CysUI.Worth
+    local TOOLS = { [7005] = true, [2901] = true, [5956] = true, [6219] = true, [10498] = true, [9149] = true, -- knife, pick, hammer, spanners, stone
+        [6218] = true, [6339] = true, [11130] = true, [11145] = true, [16207] = true, [4471] = true, [5060] = true, [6948] = true } -- rods, flint, thieves' tools, hearthstone
+    local ORANGE = { 1, 0.55, 0.1, 1 }
+
+    local function Free()
+        local free, total = 0, 0
+        for bag = FIRST_BAG, LAST_NORMAL_BAG do
+            if GetBagFamily(bag) == 0 then
+                total = total + GetNumSlots(bag)
+                free = free + ((GetNumFreeSlots(bag)) or 0)
+            end
+        end
+        return free, total
+    end
+    local function NearlyFull()
+        local free, total = Free()
+        return total > 0 and free <= FULL, free
+    end
+
+    ---------------------------------------------------------------- stacks together
+    local npcOpen, splitAt, before, queued = nil, nil, nil, false
+    local refused = {} -- items the game would not put together: left alone until the next login or /reload
+
+    -- how many slots merging would free, and the items it does nothing for
+    local function Gain()
+        local by, gain, leave = {}, 0, {}
+        for bag = FIRST_BAG, LAST_NORMAL_BAG do
+            if GetBagFamily(bag) == 0 then
+                for slot = 1, GetNumSlots(bag) do
+                    local _, count, locked, _, link, id = GetSlotItem(bag, slot)
+                    if locked then return 0, leave, true end
+                    if link and id then
+                        local t = by[id]
+                        if not t then
+                            local most = select(8, GetItemInfo(link))
+                            t = { stacks = 0, n = 0, most = type(most) == "number" and most or 1 }
+                            by[id] = t
+                        end
+                        t.stacks, t.n = t.stacks + 1, t.n + (count or 1)
+                    end
+                end
+            end
+        end
+        for id, t in pairs(by) do
+            local spare = t.most > 1 and t.stacks - ceil(t.n / t.most) or 0
+            if spare > 0 and not refused[id] then gain = gain + spare else leave[id] = true end
+        end
+        return gain, leave
+    end
+
+    local function Busy()
+        return InCombatLockdown() or CursorHasItem() or npcOpen or sorter.running
+            or (TradeFrame and TradeFrame:IsShown()) or (splitBox and splitBox:IsShown())
+            or (UnitCastingInfo and UnitCastingInfo("player")) or (UnitChannelInfo and UnitChannelInfo("player"))
+            or (splitAt and GetTime() - splitAt < 120) -- you just split a stack: that was on purpose
+    end
+
+    function CysBags:CheckFull()
+        if not Opt("bagMerge") or Busy() then return end
+        if not NearlyFull() then return end
+        local gain, leave = Gain()
+        if gain == 0 then return end
+        before = Free()
+        sorter:Begin()
+        sorter.quiet, sorter.leave = true, leave
+        sorter:Show()
+    end
+    function CysBags:MergeDone()
+        C_Timer.After(0.5, function()
+            if sorter.running then return end -- you pressed Sort meanwhile
+            local _, leave, locked = Gain()
+            if not locked and not InCombatLockdown() then
+                -- anything still in needless stacks was refused by the game: don't try it again and again
+                for bag = FIRST_BAG, LAST_NORMAL_BAG do
+                    for slot = 1, GetNumSlots(bag) do
+                        local _, _, _, _, _, id = GetSlotItem(bag, slot)
+                        if id and not leave[id] then refused[id] = true end
+                    end
+                end
+            end
+            local freed = before and Free() - before or 0
+            before = nil
+            if freed > 0 then
+                print("|cFFFFD100Cys's Bags|r: nearly full, so stacks were put together: " .. freed .. (freed == 1 and " slot" or " slots") .. " freed.")
+            end
+        end)
+    end
+
+    ---------------------------------------------------------------- the cheapest slot
+    local marked
+    local function Unmark()
+        if not marked then return end
+        marked.cysDropText = nil
+        marked.cysDrop:Hide()
+        marked = nil
+    end
+    local function Mark(btn, value, how)
+        local d = btn.cysDrop
+        if not d then
+            d = CreateFrame("Frame", nil, btn) -- above the item level and the other corner texts
+            d:SetAllPoints()
+            CreateBorder(d, 2, ORANGE, "BORDER")
+            local back = SolidTexture(d, "BACKGROUND", { 0, 0, 0, 0.8 })
+            back:SetPoint("TOPLEFT", 2, -2); back:SetPoint("TOPRIGHT", -2, -2); back:SetHeight(12)
+            d.text = CreateText(d, 10, { 1, 0.75, 0.3 }, "CENTER")
+            d.text:SetPoint("TOP", 0, -2)
+            btn.cysDrop = d
+        end
+        d.text:SetText(Worth.Short(value))
+        d:Show()
+        btn.cysDropText = "Bags nearly full: this slot is worth the least, " .. Worth.Short(value)
+            .. (how == "auction" and " at the Auction House." or " at a vendor.")
+            .. (Opt("bagPin") and " Alt-click to pin it and it won't be marked." or "")
+        marked = btn
+    end
+
+    -- the entry worth the least that is fine to lose
+    function CysBags:CheapestSlot()
+        local best, low, lowHow
+        local keep, pins = CysBagsDB.deKeep or {}, CysBagsDB.overrides or {}
+        for bag = FIRST_BAG, LAST_NORMAL_BAG do
+            if GetBagFamily(bag) == 0 then
+                for slot = 1, GetNumSlots(bag) do
+                    local e = slotEntries[bag] and slotEntries[bag][slot]
+                    if e and not e.isQuest and not e.locked and (e.quality or 9) <= 2 and not setLookup[e.itemID] and not e.highlight
+                        and not keep[e.itemID] and pins[e.itemID] ~= "PINNED" and not TOOLS[e.itemID] then
+                        local _, _, _, _, _, class, sub = GetItemInfoInstant(e.itemID)
+                        -- never bags, reagents, ammo, quivers, quest items, keys or fishing poles
+                        if class ~= 1 and class ~= 5 and class ~= 6 and class ~= 11 and class ~= 12 and class ~= 13 and not (class == 2 and sub == 20) then
+                            local one, how = Worth.Sold(e.link, e.itemID, (select(7, GetSlotItem(bag, slot))))
+                            local all = one and one * (e.count or 1)
+                            if all and (not low or all < low) then best, low, lowHow = e, all, how end
+                        end
+                    end
+                end
+            end
+        end
+        return best, low, lowHow
+    end
+    function CysBags:UpdateDropMark()
+        Unmark()
+        if not Opt("bagDropMark") or not frame:IsShown() or self.sorting or not NearlyFull() then return end
+        local e, value, how = self:CheapestSlot()
+        local btn = e and buttons[e.bag] and buttons[e.bag][e.slot]
+        if btn and btn.cysEntry == e then Mark(btn, value, how) end
+    end
+    hooksecurefunc(CysBags, "Refresh", function() CysBags:UpdateDropMark() end)
+
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD",
+        "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" }) do
+        pcall(ev.RegisterEvent, ev, e)
+    end
+    ev:SetScript("OnEvent", function(_, event, kind)
+        if event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" then npcOpen = kind or true return end
+        if event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
+            if kind == nil or npcOpen == kind then npcOpen = nil end
+        elseif event == "PLAYER_ENTERING_WORLD" then npcOpen = nil end
+        if queued then return end
+        queued = true
+        C_Timer.After(1, function() queued = false; CysBags:CheckFull() end)
+    end)
+    if C_Container and C_Container.SplitContainerItem then
+        hooksecurefunc(C_Container, "SplitContainerItem", function() splitAt = GetTime() end)
+    end
 end)()
 
 --------------------------------------------------------------------------------
