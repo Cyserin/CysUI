@@ -607,6 +607,9 @@ if CysChangelog then
                   "CysUI Home, Items and Currencies: search the gear, bags and bank of all your characters, and see who holds how much of each currency.",
                   "Automation: thank players who buff you. When someone outside your group gives you a buff of 5 minutes or longer, your character thanks them with an emote. Pick Thank, Bow, Salute, Cheer or a different one each time. Off until you tick it on the Automation page.",
               },
+              fixed = {
+                  "The gold of your other characters could show as 0 because it was saved again while logging out. Log in on each character once to get its gold back.",
+              },
             },
             { version = "0.58.65", date = "2026-12-23",
               improved = {

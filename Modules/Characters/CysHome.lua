@@ -447,11 +447,13 @@ local function MakeTile(p, i)
     b.bg:SetAllPoints()
     b.edges = W.Border(b, 1, T.line, "BORDER")
     b.icon = Icon(b, 28)
-    b.icon:SetPoint("TOPLEFT", 14, -13)
+    b.icon:SetPoint("TOPLEFT", 14, -10)
     b.name = Text(b, 16, WHITE, "LEFT", w - 28)
-    b.name:SetPoint("BOTTOMLEFT", 15, 30)
+    b.name:SetPoint("TOPLEFT", 15, -43)
     b.sub = Text(b, 13, GREY, "LEFT", w - 26)
-    b.sub:SetPoint("BOTTOMLEFT", 15, 13)
+    b.sub:SetPoint("TOPLEFT", 15, -64)
+    b.sub:SetWordWrap(true) -- a long dungeon name goes on a second line
+    b.sub:SetMaxLines(2)
     function b:Light()
         local hot = self.hot and self.c
         local bg = hot and T.selected or T.card
@@ -620,7 +622,7 @@ local function BuildCharacters(p)
     p.wear = Heading(p, PAD, -258, WEAR_W, "")
     p.gear = List(p, PAD, -281, WEAR_W, 18, #SLOTS, function(r)
         r.slot = Text(r, 13, GREY); r.slot:SetPoint("LEFT", 0, 0)
-        r.item = Text(r, 14, WHITE, "LEFT", WEAR_W - 74); r.item:SetPoint("LEFT", 72, 0)
+        r.item = Text(r, 14, WHITE, "LEFT", WEAR_W - 90); r.item:SetPoint("LEFT", 88, 0)
         r.Tip = function(s, e)
             if not e.link then return end
             GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
@@ -876,9 +878,9 @@ local function BuildLegacy(p)
     p.list = List(p, PAD, -50, RIGHT_W, 46, 11, function(r)
         r.icon = r:CreateTexture(nil, "ARTWORK")
         r.icon:SetSize(30, 30); r.icon:SetPoint("LEFT", 8, 0); r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        r.name = Text(r, 15, WHITE, "LEFT", 420); r.name:SetPoint("TOPLEFT", 48, -6)
-        r.sub = Text(r, 13, GREY, "LEFT", 420); r.sub:SetPoint("TOPLEFT", 48, -25)
-        r.bar = Bar(r, 140, 10); r.bar:SetPoint("LEFT", 486, 0)
+        r.name = Text(r, 15, WHITE, "LEFT", 402); r.name:SetPoint("TOPLEFT", 48, -6)
+        r.sub = Text(r, 13, GREY, "LEFT", 402); r.sub:SetPoint("TOPLEFT", 48, -25)
+        r.bar = Bar(r, 130, 10); r.bar:SetPoint("LEFT", 462, 0)
         r.num = Text(r, 14, WHITE, "RIGHT"); r.num:SetPoint("RIGHT", r, "LEFT", 720, 0)
         r.Tip = TipLegacy
         r.Click = function(_, e) if IsShiftKeyDown() and GetAchievementLink then Home.Link(GetAchievementLink(e.id)) end end
@@ -949,8 +951,8 @@ local function BuildLeft(f)
     if not ok then ok, m = pcall(CreateFrame, "PlayerModel", nil, p) end
     if ok and m then
         model = m
-        m:SetPoint("TOPLEFT", 0, -52)
-        m:SetPoint("BOTTOMRIGHT", 0, STRIP_H + 14)
+        m:SetPoint("TOPLEFT", 0, -96) -- feet on the ring
+        m:SetPoint("BOTTOMRIGHT", 0, STRIP_H - 30)
         m:EnableMouse(true)
         m:EnableMouseWheel(true)
         local from

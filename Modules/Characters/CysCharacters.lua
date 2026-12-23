@@ -138,6 +138,14 @@ function Chars.Save()
     }
 end
 
+-- at logout the game already answers 0 gold and no rested XP: keep what the events saved, only note the time
+local function SaveLogout()
+    local key, now = MyKey(), Now()
+    local a, b = DB().data[key], RestDB().chars[key]
+    if a then a.time = now end
+    if b then b.time = now end
+end
+
 function Chars.Forget(key)
     RestDB().chars[key] = nil
     DB().data[key] = nil
@@ -619,7 +627,7 @@ function Chars.Enable()
     -- money and currency events can come in bursts (looting, vendoring): save once per burst
     local pending = false
     saver:SetScript("OnEvent", function(_, ev)
-        if ev == "PLAYER_LOGOUT" then Chars.Save(); return end
+        if ev == "PLAYER_LOGOUT" then SaveLogout(); return end
         if pending then return end
         pending = true
         C_Timer.After(0.5, function()
