@@ -17,6 +17,14 @@ local T = W.T
 local SPOTLIGHT = {
     version = "0.58.64",
     items = { -- class = "DRUID": only listed on that class
+        { title = "Answer recruits in one place", page = "Guild Recruiter", module = "recruit",
+          icon = "Interface\\Icons\\INV_Letter_15",
+          text = "Click a player who answered to read the whole conversation and answer beside the window. Ready answers holds your own texts, and the invite line to copy is right there.",
+          where = "The recruiter window (/cuirecruit). Your texts: Guild Recruiter page, under Your answers."},
+        { title = "Follow up", page = "Guild Recruiter", module = "recruit",
+          icon = "Interface\\Icons\\INV_Misc_PocketWatch_01",
+          text = "Players who said yes but aren't in the guild yet get their own list, with a Remind button that types your reminder for you to send.",
+          where = "The recruiter window (/cuirecruit), under the replies."},
         { title = "Disenchant values", page = "Bags", module = "bags",
           icon = "Interface\\Icons\\INV_Enchant_DustIllusion",
           text = "For Enchanters: see what each piece turns into and what that is worth. A gold coin marks gear that brings more when you sell it, and the window keeps a tally of your session.",

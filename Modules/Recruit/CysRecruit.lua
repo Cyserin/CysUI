@@ -4,6 +4,8 @@
 -- Searches /who for players without a guild in your level range and whispers them your message, one step per
 -- key press or click (the game only allows /who from a real key press or click). Nobody is whispered twice
 -- within the days you pick. Players who answer show in a small box: interested ones in gold, questions in white.
+-- Click a player to read and answer in a chat panel beside the window (ready-made answers, /ginvite line to copy).
+-- Follow up: players who said yes but aren't in the guild yet, with a reminder you send yourself.
 -- Invites are never sent by themselves: Invite shows /ginvite Name to copy into chat (the game allows no other way).
 -- Optional: welcome new members in guild chat (one welcome per new member when several guildies run Cys's UI).
 -- Left the guild: players who left or were removed show in the window until the days you pick have passed
@@ -28,6 +30,20 @@ CysUIDB.recruit = CysUIDB.recruit or {}
 local db = CysUIDB.recruit
 local DEFAULT_MSG = "Hi {first}! {guild} is a friendly guild looking for new members. Want to join us? Just reply and I'll send you an invite. :)"
 local DEFAULT_WELCOME = "Welcome to {guild}, {first}! Glad to have you with us."
+R.DEFAULT_REMIND = "Hi {first}, do you still want to join {guild}? Just reply and I'll send you an invite."
+function R.DefaultAnswers()
+    return {
+        "Great! I'll send you an invite now.",
+        "Is there anything you'd like to know about {guild}?",
+        "No rush. Whisper me any time if you'd like to join.",
+        "The invite didn't work. Are you still in another guild?",
+        "",
+    }
+end
+if type(db.answers) ~= "table" then db.answers = R.DefaultAnswers() end
+if db.remind == nil then db.remind = R.DEFAULT_REMIND end
+if db.followShow == nil then db.followShow = true end
+db.followDays = db.followDays or 14
 if db.msg == nil then db.msg = DEFAULT_MSG end
 if db.welcomeMsg == nil then db.welcomeMsg = DEFAULT_WELCOME end
 db.lo = db.lo or 5
@@ -39,7 +55,7 @@ if db.hideSent == nil then db.hideSent = true end
 if db.chatNote == nil then db.chatNote = true end
 if db.welcome == nil then db.welcome = false end -- talks in guild chat: off by default
 db.contacted = db.contacted or {} -- [realm-faction] = { [lower name] = time() }
-db.box = db.box or {}             -- [realm-faction] = { { name, lvl, class, text, t, kind } }
+db.box = db.box or {}             -- [realm-faction] = { { name, lvl, class, g = guild key, text, t, kind, invited, declinedAt, reminded, unread, log = { { m, t, o = mine } } } }
 db.left = db.left or {}           -- [realm-faction|guild] = { { name, key, lvl, class, rank, t, by, offline } }
 db.removed = db.removed or {}     -- [realm-faction|guild] = { { k = first name, f = full name or nil, n, by, t } }: every removal, kept
 db.roster = db.roster or {}       -- [realm-faction|guild] = { guild, n, m = { [key] = { n, l, c, r } } }
@@ -168,6 +184,7 @@ local manual             -- true once the game refused an addon whisper this ses
 local manualRetryAt = 0  -- when to try an addon whisper again
 local awaiting           -- { name, key, t }: chat box opened for this player, waiting for your Enter
 local manualShown        -- hand-send is explained in chat once per session
+R.known = {}            -- [name] = { text, t, lvl, class }: whispered this session, starts the conversation when they answer
 local sentText = {}     -- [lower name] = { text, t } for hiding our own whispers
 local pendingWelcome    -- { name, t }: the game refused it by itself, waiting for the next key press
 local welcomeTimers = {} -- [lower name] = cancelled flag table
@@ -216,8 +233,8 @@ local function Recent(name)
 end
 
 local function InBox(name)
-    local k = Key(name)
-    for _, e in ipairs(Box()) do if Key(e.name) == k then return e end end
+    local k = Norm(name)
+    for _, e in ipairs(Box()) do if Norm(e.name) == k then return e end end
 end
 
 local function Eligible(name)
@@ -309,7 +326,23 @@ end
 local function PruneBox()
     local box, now = Box(), time()
     for i = #box, 1, -1 do
-        if now - (box[i].t or 0) > BOX_DAYS * 86400 then table.remove(box, i) end
+        local e = box[i]
+        local last = max(e.t or 0, e.invited or 0, e.reminded or 0)
+        local days = (db.followShow and e.kind == "yes") and db.followDays or BOX_DAYS
+        if now - last > days * 86400 then table.remove(box, i) end
+    end
+end
+-- 60 at most: the oldest goes, players who said yes last
+local function TrimBox()
+    local box = Box()
+    while #box > 60 do
+        local at
+        for i, e in ipairs(box) do
+            local o = at and box[at]
+            local yes, oyes = e.kind == "yes", o and o.kind == "yes"
+            if not o or (oyes and not yes) or (yes == oyes and (e.t or 0) < (o.t or 0)) then at = i end
+        end
+        table.remove(box, at)
     end
 end
 
@@ -352,6 +385,11 @@ local function Blocked()
     return nil
 end
 
+-- "55-59", "55 Warrior", "55 Warrior (a)"
+function R.Where(s)
+    local a, b = s.range:match("^(%d+)%-(%d+)$")
+    return (a == b and a or s.range) .. (s.classLabel and (" " .. s.classLabel) or "") .. (s.letter and (" (" .. s.letter .. ")") or "")
+end
 local function DoWho()
     if #searches == 0 then BuildSearches() end
     searchIdx = searchIdx + 1
@@ -374,7 +412,7 @@ local function DoWho()
     if C_FriendList.SetWhoToUi then pcall(C_FriendList.SetWhoToUi, true) end
     local ok = pcall(C_FriendList.SendWho, filter)
     if not ok then inFlight = nil; Reattach(); lastNote = "The game refused the search, trying again" ; return end
-    lastNote = "Searching levels " .. s.range .. (s.classLabel and (" (" .. s.classLabel .. (s.letter and ", names with " .. s.letter or "") .. ")") or "")
+    lastNote = "Searching " .. R.Where(s)
     C_Timer.After(WHO_TIMEOUT, function()
         if inFlight and GetTime() - inFlight.sent >= WHO_TIMEOUT - 0.1 then inFlight = nil; Reattach() end
     end)
@@ -387,10 +425,11 @@ local function OnWho()
     local n, total = C_FriendList.GetNumWhoResults()
     n, total = n or 0, total or 0
     local lo, hi = min(db.lo, db.hi), max(db.lo, db.hi)
-    local added = 0
+    local added, free = 0, 0 -- free = players without a guild on this list
     for i = 1, n do
         local info = C_FriendList.GetWhoInfo(i)
         local name = info and info.fullName
+        if info and not Secret(info.fullGuildName) and (info.fullGuildName or "") == "" then free = free + 1 end
         local _, removed
         if name and not Secret(name) then _, removed = R.RemovedBefore(name) end -- never whisper someone the guild removed
         if name and not removed and (info.fullGuildName or "") == "" and info.level and info.level >= lo and info.level <= hi
@@ -404,8 +443,9 @@ local function OnWho()
     foundThisSweep = foundThisSweep + added
     -- A full answer (the game lists 50 at most, and Forever never says how many more there are) hides people, and the
     -- same search keeps bringing the same 50. Search it again in smaller parts: one class at a time, then that class
-    -- one level at a time, and when that is still full, by the vowels in the name.
-    if n >= MAX_WHO or total > MAX_WHO then
+    -- one level at a time, and when that is still full, by the vowels in the name. A class whose whole list of 50 is
+    -- in a guild is left at that: the parts would take minutes and bring almost nobody.
+    if (n >= MAX_WHO or total > MAX_WHO) and (free > 0 or not s.class) then
         local at = searchIdx
         local function Part(range, letter)
             at = at + 1
@@ -426,7 +466,11 @@ local function OnWho()
             for v in ("aeiou"):gmatch(".") do Part(s.range, v) end
         end
     end
-    lastNote = added > 0 and ("Found " .. added .. " to whisper in levels " .. s.range) or ("Nobody new in levels " .. s.range)
+    local where = R.Where(s)
+    if added > 0 then lastNote = "Found " .. added .. " to whisper: " .. where
+    elseif n == 0 then lastNote = where .. ": nobody online"
+    elseif free == 0 then lastNote = where .. ": all " .. n .. " have a guild"
+    else lastNote = where .. ": " .. free .. " of " .. n .. " guildless, none new" end
     if R.Refresh then R.Refresh() end
 end
 
@@ -510,6 +554,7 @@ function R.Step()
         if ok then
             Contacted()[Key(p.name)] = time()
             sentText[Key(p.name)] = { text = text, t = now }
+            R.known[Norm(p.name)] = { text = text, t = time(), lvl = p.lvl, class = p.class }
             session.whispered = session.whispered + 1
             lastNote = "Whispered " .. p.name
             nextWhisper = now + db.gap
@@ -552,6 +597,7 @@ function R.SendByHand()
     local text = R.Fit(db.msg, p.name)
     if text == "" then R.Stop("Your message is empty"); return end
     awaiting = { name = p.name, key = Key(p.name), t = now }
+    R.known[Norm(p.name)] = { text = text, t = time(), lvl = p.lvl, class = p.class }
     local open = ChatFrame_OpenChat or (ChatFrameUtil and ChatFrameUtil.OpenChat)
     if open then open("/w " .. p.name .. " " .. text) end
     if R.Refresh then R.Refresh() end
@@ -664,26 +710,134 @@ local function NameLink(name)
     return "|Hplayer:" .. name .. "|h|cFFFFD100[" .. name .. "]|r|h"
 end
 
+--------------------------------------------------------------------------------
+-- Conversations: every player who answered keeps the messages both ways (yours too, also typed in the normal chat)
+--------------------------------------------------------------------------------
+R.sends = {}  -- answers on their way: { e, text, remind }, until the game confirms them
+function R.History(e)
+    if not e.log then e.log = e.text and { { m = e.text, t = e.t or time() } } or {} end -- lists from older versions
+    return e.log
+end
+function R.Log(e, text, mine, extra)
+    local log = R.History(e)
+    log[#log + 1] = { m = text, t = time(), o = mine or nil, s = extra == "sys" or nil, u = extra == "unsure" or nil }
+    while #log > 60 do table.remove(log, 1) end
+end
+function R.Answers()
+    local out = {}
+    for i = 1, 5 do
+        local a = db.answers[i]
+        if type(a) == "string" and Trim(a) ~= "" then out[#out + 1] = a end
+    end
+    return out
+end
+
+-- Send an answer (from your Enter or click). Returns true, or false and what to tell you.
+function R.Say(e, text, remind)
+    text = Trim(text or "")
+    if text == "" then return false end
+    if #text > MAX_CHAT then return false, "Too long: " .. #text .. " of " .. MAX_CHAT end
+    if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then
+        return false, "No chat right now, try after the fight"
+    end
+    local p = { e = e, text = text, remind = remind }
+    table.insert(R.sends, p)
+    local ok = Whisper(text, e.name)
+    if not ok then R.Settle(p); return false, "The game refused it, try again" end
+    -- the confirmation can be hidden from addons: write it down anyway, marked as such
+    C_Timer.After(6, function()
+        if R.Settle(p) then
+            R.Log(e, text, true, "unsure")
+            if remind then e.reminded = time() end
+            if R.Refresh then R.Refresh() end
+        end
+    end)
+    return true
+end
+function R.Settle(p)
+    for i, q in ipairs(R.sends) do if q == p then table.remove(R.sends, i); return true end end
+end
+local function Pending(name)
+    for _, p in ipairs(R.sends) do if Norm(p.e.name) == Norm(name) then return p end end
+end
+-- the game confirmed a whisper of yours
+function R.Sent(text, target)
+    if Secret(text) or Secret(target) or type(text) ~= "string" then return end
+    local p = Pending(Short(target))
+    local e = p and p.e or InBox(Short(target))
+    if p then R.Settle(p); if p.remind then e.reminded = time() end end
+    if not e then return end
+    R.Log(e, text, true)
+    if R.Refresh then R.Refresh() end
+end
+-- "No player named ..." for an answer of ours
+function R.NotOnline(name)
+    local p = Pending(name)
+    if not p then return end
+    R.Settle(p)
+    R.Log(p.e, "Not online, so this didn't arrive: " .. p.text, false, "sys")
+    if R.Refresh then R.Refresh() end
+end
+
+-- Follow up: said yes, and either invited (or turned the invite down) since, or an hour went by. A new whisper from
+-- them puts them back among the replies.
+R.FOLLOW_AFTER = 3600
+function R.Ours(e) return e.g == nil or e.g == GuildKey() end -- said yes to this guild, not to an alt's
+function R.Following(e)
+    if not db.followShow or e.kind ~= "yes" then return false end
+    local spoke = e.t or 0
+    if (e.invited or 0) >= spoke or (e.declinedAt or 0) >= spoke then return true end
+    return time() - spoke > R.FOLLOW_AFTER
+end
+-- the last thing that happened with them, and when
+function R.StateOf(e)
+    local text, t = e.kind == "yes" and "|cFFFFD100wants to join|r" or "|cFFFFFFFFreplied|r", e.t or 0
+    if e.invited and e.invited >= t then text, t = "|cFF33FF66invited|r", e.invited end
+    if e.declinedAt and e.declinedAt >= t then text, t = "|cFFFF7373declined the invite|r", e.declinedAt end
+    if e.reminded and e.reminded >= t then text, t = "|cFF999999reminded|r", e.reminded end
+    return text, t
+end
+-- full = { ["first last"] = true }, first = { [first] = class } from the roster: joined while nobody was looking
+function R.CheckJoined(full, first)
+    local box = Box()
+    for i = #box, 1, -1 do
+        local e = box[i]
+        if R.Ours(e) then
+            local f, b = FullName(e.name), BaseKey(e.name)
+            local cls = b and first[b]
+            if f and full[f] then table.remove(box, i)
+            else e.maybeIn = cls and (not e.class or cls == true or cls == e.class) or nil end
+        end
+    end
+end
+
 local function OnWhisper(text, sender)
     if Secret(text) or Secret(sender) then return end
     local name = Short(sender)
     if not name or name == "" then return end
     local ours = Contacted()[Key(name)] and (time() - Contacted()[Key(name)]) < 3 * 86400
     local kind = Classify(text or "")
-    -- someone we never whispered still counts when they ask for a guild invite outright
-    if not ours and not (kind == "yes" and (text or ""):lower():find("guild")) then return end
-    if kind == "no" then return end
     local e = InBox(name)
     if not e then
-        e = { name = name }
-        local box = Box()
-        table.insert(box, 1, e)
-        while #box > 30 do table.remove(box) end
+        -- someone we never whispered still counts when they ask for a guild invite outright
+        if not ours and not (kind == "yes" and (text or ""):lower():find("guild")) then return end
+        if kind == "no" then return end
+        local k = R.known[Norm(name)]
+        e = { name = name, g = GuildKey(), lvl = k and k.lvl, class = k and k.class, log = {} }
+        if k then e.log[1] = { m = k.text, t = k.t, o = true } end
+        table.insert(Box(), 1, e)
+        session.replies = session.replies + 1
     end
+    R.History(e)
+    R.Log(e, text)
+    local wanted = e.kind == "yes"
     e.text, e.t = text, time()
-    if kind == "yes" or e.kind ~= "yes" then e.kind = kind end
-    session.replies = session.replies + 1
-    if db.chatNote and kind == "yes" then
+    e.declined, e.declinedAt = nil, nil
+    if kind == "yes" then e.kind = "yes"
+    elseif not wanted then e.kind = "ask" end -- a "no" later in the talk stays there to read; x takes them off
+    TrimBox()
+    if not (R.ChatOn and R.ChatOn(e)) then e.unread = true end
+    if db.chatNote and kind == "yes" and not wanted then
         Print(NameLink(name) .. " wants to join. Click Invite in the Guild Recruiter.")
     end
     PlaySound(SOUNDKIT and SOUNDKIT.TELL_MESSAGE or 3081)
@@ -721,13 +875,15 @@ function R.Invite(name)
     if not (CanGuildInvite and CanGuildInvite()) then Print("Your guild rank can't invite."); return end
     local was, sure = R.RemovedBefore(name)
     if was then Print("|cFFFF7373" .. name .. ": " .. R.RemovedText(was, sure) .. ".|r") end
-    if CUI.GuildInviteChat then CUI.GuildInviteChat(name)
+    local e = InBox(name)
+    if e and frame then R.OpenChat(e); R.FocusInvite()
+    elseif CUI.GuildInviteChat then CUI.GuildInviteChat(name)
     else Print("Type /ginvite " .. name .. " to invite them.") end
 end
 
 function R.Remove(name)
     local box = Box()
-    for i = #box, 1, -1 do if Key(box[i].name) == Key(name) then table.remove(box, i) end end
+    for i = #box, 1, -1 do if Norm(box[i].name) == Norm(name) then table.remove(box, i) end end
     if R.Refresh then R.Refresh() end
 end
 
@@ -805,6 +961,7 @@ local function ReadRoster()
     local total = GetNumGuildMembers and GetNumGuildMembers() or 0
     if Secret(total) or type(total) ~= "number" or total <= 0 then return end
     local m, count = {}, 0
+    local full, first = {}, {}
     for i = 1, total do
         local ok, name, rank, _, level, _, _, _, _, online, _, class = pcall(GetGuildRosterInfo, i)
         if not ok or Secret(name) then return end
@@ -817,11 +974,14 @@ local function ReadRoster()
                 local okL, yr, mo, dy = pcall(GetGuildRosterLastOnline, i)
                 if okL and type(yr) == "number" and not Secret(yr) then days = yr * 365 + (mo or 0) * 30 + (dy or 0) end
             end
+            if FullName(name) then full[FullName(name)] = true end
+            first[key] = class or true
             m[key] = { n = name:match("^[^%s%-]+"), l = level, c = class, r = rank, o = days }
             count = count + 1
         end
     end
     if count == 0 then return end
+    R.CheckJoined(full, first)
     local rk = GuildKey()
     if not rk then return end
     local snap = db.roster[rk]
@@ -889,6 +1049,8 @@ end
 
 local function OnSystem(msg)
     if Secret(msg) then return end
+    local off = NOTFOUND and msg:match(NOTFOUND)
+    if off then R.NotOnline(off); return end
     local gone, by = nil, nil
     if KICKED then gone, by = msg:match(KICKED) end
     if not gone and LEFT then gone = msg:match(LEFT) end
@@ -911,7 +1073,7 @@ local function OnSystem(msg)
         return
     end
     who = DECLINED and msg:match(DECLINED)
-    if who then local e = InBox(who); if e then e.declined = true; if R.Refresh then R.Refresh() end end end
+    if who then local e = InBox(who); if e then e.declined, e.declinedAt = true, time(); if R.Refresh then R.Refresh() end end end
 end
 
 --------------------------------------------------------------------------------
@@ -945,6 +1107,8 @@ local function MakeRow(i)
     r.hl = W.Texture(r, "BACKGROUND", T.hover); r.hl:SetAllPoints(); r.hl:Hide()
     r.line = W.Texture(r, "BORDER", T.line)
     r.line:SetPoint("BOTTOMLEFT", 8, 0); r.line:SetPoint("BOTTOMRIGHT", -8, 0); r.line:SetHeight(1)
+    r.new = W.Texture(r, "ARTWORK", T.accent) -- not read yet
+    r.new:SetPoint("TOPLEFT", 2, -5); r.new:SetPoint("BOTTOMLEFT", 2, 5); r.new:SetWidth(2)
     r.name = W.Text(r, 12, { 1, 1, 1 })
     r.name:SetPoint("TOPLEFT", 10, -4)
     r.age = W.Text(r, 10, T.dim, "RIGHT")
@@ -973,10 +1137,11 @@ local function MakeRow(i)
         local was, sure = R.RemovedBefore(s.entry.name)
         if was then GameTooltip:AddLine(R.RemovedText(was, sure), 1, 0.45, 0.45, true) end
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("Invite shows /ginvite and their name to copy: Ctrl+C, Enter, Ctrl+V, Enter. x takes them off the list.", 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine("Click to read and answer. Invite opens the /ginvite line to copy: Ctrl+C, Enter, Ctrl+V, Enter. x takes them off the list.", 0.6, 0.6, 0.6, true)
         GameTooltip:Show()
     end)
     r:SetScript("OnLeave", function(s) s.hl:Hide(); GameTooltip:Hide() end)
+    r:SetScript("OnMouseUp", function(s, b) if b == "LeftButton" and s.entry then R.ToggleChat(s.entry) end end)
     r:SetPoint("TOPLEFT", 1, -(HEADER_H + STRIP_H + (i - 1) * ROW_H))
     r:SetPoint("TOPRIGHT", -1, -(HEADER_H + STRIP_H + (i - 1) * ROW_H))
     rows[i] = r
@@ -1100,6 +1265,7 @@ local function BuildWindow()
         f:StopMovingOrSizing()
         local p, _, rp, x, y = f:GetPoint(1)
         if p then db.pos = { p, rp, x, y } end
+        R.PlaceChat()
     end)
     local icon = header:CreateTexture(nil, "ARTWORK")
     icon:SetSize(16, 16)
@@ -1162,6 +1328,21 @@ local function BuildWindow()
     f.others:SetPoint("RIGHT", f, "RIGHT", -10, 0)
     f.others:SetWordWrap(true)
 
+    -- Follow up: header line (click folds it) + small rows
+    local fh = CreateFrame("Button", nil, f)
+    f.followHead = fh
+    fh:SetHeight(LEFT_HEAD)
+    fh.line = W.Texture(fh, "BORDER", T.line)
+    fh.line:SetPoint("TOPLEFT", 7, 0); fh.line:SetPoint("TOPRIGHT", -7, 0); fh.line:SetHeight(1)
+    fh.text = W.Text(fh, 11, T.accent)
+    fh.text:SetPoint("LEFT", 10, -1)
+    fh.fold = W.Text(fh, 10, T.dim, "RIGHT")
+    fh.fold:SetPoint("RIGHT", -10, -1)
+    fh:SetScript("OnEnter", function(s) s.fold:SetTextColor(T.accent[1], T.accent[2], T.accent[3]) end)
+    fh:SetScript("OnLeave", function(s) s.fold:SetTextColor(T.dim[1], T.dim[2], T.dim[3]) end)
+    fh:SetScript("OnClick", function() db.followFolded = not db.followFolded; R.Refresh() end)
+    f.followMore = W.Text(f, 10, T.dim, "CENTER")
+
     -- Left the guild: header line (click folds it) + small rows
     local lh = CreateFrame("Button", nil, f)
     f.leftHead = lh
@@ -1192,14 +1373,426 @@ local function BuildWindow()
     vh:SetScript("OnClick", function() db.levelsFolded = not db.levelsFolded; R.Refresh() end)
     vh:Hide()
 
-    local acc = 0
+    local acc, slow = 0, 0
     f:SetScript("OnUpdate", function(_, el)
-        acc = acc + el
+        acc, slow = acc + el, slow + el
+        if slow > 30 then slow = 0; R.Refresh() end -- ages, and yes answers moving to Follow up
         if acc < 0.5 then return end
         acc = 0
         f.status:SetText(StatusText())
         f.next:SetText(NextText())
     end)
+end
+
+--------------------------------------------------------------------------------
+-- The chat: a panel beside the window with the whole conversation with one player. You read and answer in it,
+-- pick a ready-made answer (it goes into the box, nothing is sent until you press Enter or Send), and the
+-- /ginvite line to copy sits at the bottom.
+--------------------------------------------------------------------------------
+local CHAT_W, CHAT_H = 320, 350
+local chat, menu
+local drafts = setmetatable({}, { __mode = "k" }) -- typed but not sent, per player
+
+local function Field(parent, height)
+    local holder = CreateFrame("Frame", nil, parent)
+    holder:SetHeight(height)
+    W.Texture(holder, "BACKGROUND", T.field):SetAllPoints()
+    holder.edges = W.Border(holder, 1, T.line, "BORDER")
+    local eb = CreateFrame("EditBox", nil, holder)
+    eb:SetPoint("TOPLEFT", 6, 0); eb:SetPoint("BOTTOMRIGHT", -6, 0)
+    eb:SetFontObject(ChatFontNormal)
+    eb:SetAutoFocus(false)
+    eb:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
+    eb:SetScript("OnEditFocusGained", function() W.SetBorder(holder.edges, T.border) end)
+    eb:SetScript("OnEditFocusLost", function(s) W.SetBorder(holder.edges, T.line); s:HighlightText(0, 0) end)
+    holder.eb = eb
+    return holder
+end
+
+-- the list of ready-made answers, opening upward from its button
+local function ShowAnswers(btn)
+    if menu and menu:IsShown() then menu:Hide(); return end
+    if not menu then
+        menu = CreateFrame("Frame", nil, chat)
+        menu:SetFrameStrata("DIALOG")
+        menu:EnableMouse(true)
+        W.Texture(menu, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 1 }):SetAllPoints()
+        W.Border(menu, 1, T.border, "BORDER")
+        menu.rows = {}
+        -- a click anywhere else closes it
+        menu.catch = CreateFrame("Button", nil, chat)
+        menu.catch:SetFrameStrata("HIGH")
+        menu.catch:SetAllPoints(UIParent)
+        menu.catch:RegisterForClicks("AnyUp")
+        menu.catch:SetScript("OnClick", function() menu:Hide() end)
+        menu.catch:Hide()
+        menu:SetScript("OnShow", function() menu.catch:Show() end)
+        menu:SetScript("OnHide", function() menu.catch:Hide() end)
+        menu:Hide()
+    end
+    local list = {}
+    for _, a in ipairs(R.Answers()) do list[#list + 1] = { text = R.Fit(a, chat.entry.name) } end
+    if Trim(db.remind) ~= "" then list[#list + 1] = { text = R.Fit(db.remind, chat.entry.name), remind = true } end
+    list[#list + 1] = { text = "|cFFFFD100Change these in Settings|r", settings = true }
+    for i = 1, max(#list, #menu.rows) do
+        local r = menu.rows[i]
+        if not r then
+            r = CreateFrame("Button", nil, menu)
+            r:SetHeight(22)
+            r:SetPoint("TOPLEFT", 1, -(3 + (i - 1) * 22)); r:SetPoint("TOPRIGHT", -1, -(3 + (i - 1) * 22))
+            r.hl = W.Texture(r, "BACKGROUND", T.selected); r.hl:SetAllPoints(); r.hl:Hide()
+            r.label = W.Text(r, 11, T.desc)
+            r.label:SetPoint("LEFT", 8, 0); r.label:SetPoint("RIGHT", -8, 0)
+            r.label:SetWordWrap(false)
+            r:SetScript("OnEnter", function(s)
+                s.hl:Show()
+                if s.item.settings then return end
+                GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+                GameTooltip:AddLine(s.item.text, 1, 1, 1, true)
+                GameTooltip:Show()
+            end)
+            r:SetScript("OnLeave", function(s) s.hl:Hide(); GameTooltip:Hide() end)
+            r:SetScript("OnClick", function(s)
+                menu:Hide()
+                if s.item.settings then CUI:OpenConfig("Guild Recruiter") else R.Draft(s.item.text, s.item.remind) end
+            end)
+            menu.rows[i] = r
+        end
+        r.item = list[i]
+        r:SetShown(list[i] ~= nil)
+        if list[i] then r.label:SetText(list[i].text) end
+    end
+    menu:SetSize(CHAT_W - 16, #list * 22 + 6)
+    menu:ClearAllPoints()
+    menu:SetPoint("BOTTOMLEFT", btn, "TOPLEFT", 0, 2)
+    menu:Show()
+end
+
+local function BuildChat()
+    local c = CreateFrame("Frame", nil, frame)
+    chat = c
+    c:SetSize(CHAT_W, CHAT_H)
+    c:EnableMouse(true)
+    c:Hide()
+    W.Texture(c, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.94 }):SetAllPoints()
+    W.Border(c, 1, T.border, "BORDER")
+    local header = CreateFrame("Frame", nil, c)
+    header:SetPoint("TOPLEFT", 1, -1); header:SetPoint("TOPRIGHT", -1, -1)
+    header:SetHeight(HEADER_H)
+    W.Texture(header, "BACKGROUND", T.header):SetAllPoints()
+    local hline = W.Texture(header, "BORDER", T.border)
+    hline:SetPoint("BOTTOMLEFT"); hline:SetPoint("BOTTOMRIGHT"); hline:SetHeight(1)
+    c.title = W.Text(header, 12, { 1, 1, 1 })
+    c.title:SetPoint("LEFT", 10, 0); c.title:SetPoint("RIGHT", -30, 0)
+    c.title:SetWordWrap(false)
+    local close = CreateFrame("Button", nil, header)
+    close:SetSize(22, 22)
+    close:SetPoint("RIGHT", -4, 0)
+    close.text = W.CloseGlyph(close, { 1, 1, 1 })
+    close:SetScript("OnEnter", function(s) s.text:SetTextColor(1, 0.3, 0.3) end)
+    close:SetScript("OnLeave", function(s) s.text:SetTextColor(1, 1, 1) end)
+    close:SetScript("OnClick", function() R.CloseChat() end)
+    c.state = W.Text(c, 11, T.desc)
+    c.state:SetPoint("TOPLEFT", 10, -(HEADER_H + 7)); c.state:SetPoint("RIGHT", c, "RIGHT", -10, 0)
+    c.state:SetWordWrap(false)
+
+    -- the conversation, newest at the bottom; the mouse wheel scrolls it
+    local scroll = CreateFrame("ScrollFrame", nil, c)
+    c.scroll = scroll
+    scroll:SetPoint("TOPLEFT", 10, -(HEADER_H + 26))
+    scroll:SetPoint("BOTTOMRIGHT", -10, 112)
+    c.page = CreateFrame("Frame", nil, scroll)
+    c.page:SetSize(CHAT_W - 20, 10)
+    scroll:SetScrollChild(c.page)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(s, delta)
+        s:SetVerticalScroll(max(0, min(c.range or 0, (s:GetVerticalScroll() or 0) - delta * 30)))
+    end)
+    c.lines = {}
+
+    local line = W.Texture(c, "BORDER", T.line)
+    line:SetPoint("BOTTOMLEFT", 8, 107); line:SetPoint("BOTTOMRIGHT", -8, 107); line:SetHeight(1)
+
+    -- your answer
+    c.send = W.Button(c, 50, 24, "Send", true)
+    c.send:SetPoint("BOTTOMRIGHT", -8, 78)
+    c.input = Field(c, 24)
+    c.input:SetPoint("BOTTOMLEFT", 8, 78)
+    c.input:SetPoint("RIGHT", c.send, "LEFT", -6, 0)
+    local eb = c.input.eb
+    eb:SetMaxLetters(MAX_CHAT)
+    local function SendIt()
+        local e = c.entry
+        if not e then return end
+        local ok, why = R.Say(e, eb:GetText() or "", c.remind)
+        if ok then
+            eb:SetText(""); drafts[e] = nil; c.remind = nil; c.problem = nil
+            eb:ClearFocus()
+        elseif why then
+            c.problem = why
+        end
+        R.PaintChat()
+    end
+    c.send:SetScript("OnClick", SendIt)
+    eb:SetScript("OnEnterPressed", SendIt)
+    eb:SetScript("OnTextChanged", function(s, user)
+        local text = s:GetText() or ""
+        if c.entry then drafts[c.entry] = text ~= "" and text or nil end
+        if text == "" then c.remind = nil end
+        if user then c.problem = nil end
+        R.PaintNote()
+    end)
+    local ready = W.Button(c, 124, 20, "Ready answers")
+    c.ready = ready
+    ready:SetPoint("BOTTOMLEFT", 8, 53)
+    ready.label:ClearAllPoints()
+    ready.label:SetPoint("LEFT", 10, 0)
+    ready:SetScript("OnMouseDown", nil); ready:SetScript("OnMouseUp", nil) -- the label stays left here
+    W.Glyph(ready, "up", 9, T.accent, 1.5):SetPoint("RIGHT", -9, 0)
+    ready:SetScript("OnClick", ShowAnswers)
+    c.note = W.Text(c, 10, T.dim, "RIGHT")
+    c.note:SetPoint("BOTTOMRIGHT", -10, 58)
+    c.note:SetPoint("LEFT", ready, "RIGHT", 8, 0)
+    c.note:SetWordWrap(false)
+
+    -- the invite: only a line you paste into chat yourself works
+    local line2 = W.Texture(c, "BORDER", T.line)
+    line2:SetPoint("BOTTOMLEFT", 8, 47); line2:SetPoint("BOTTOMRIGHT", -8, 47); line2:SetHeight(1)
+    c.tip = W.Text(c, 10, T.desc)
+    c.tip:SetPoint("BOTTOMLEFT", 10, 32); c.tip:SetPoint("RIGHT", c, "RIGHT", -10, 0)
+    c.tip:SetWordWrap(false)
+    c.copy = Field(c, 22)
+    c.copy:SetPoint("BOTTOMLEFT", 8, 7); c.copy:SetPoint("BOTTOMRIGHT", -8, 7)
+    local cb = c.copy.eb
+    cb:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
+    cb:SetScript("OnTextChanged", function(s, user) if user then s:SetText(c.copyText or ""); s:HighlightText() end end)
+    cb:HookScript("OnEditFocusGained", function(s) s:HighlightText() end)
+    cb:SetScript("OnMouseUp", function(s) s:HighlightText() end)
+    -- copied: let go of the box, so the next Enter opens the chat
+    cb:SetScript("OnKeyUp", function(s, key)
+        if key == "C" and IsControlKeyDown() then s:ClearFocus(); c.copied = c.entry; R.PaintChat() end
+    end)
+end
+
+function R.FocusInvite()
+    if not (chat and chat.copy:IsShown()) then return end
+    chat.copied = nil
+    R.PaintChat()
+    chat.copy.eb:SetFocus()
+    chat.copy.eb:HighlightText()
+end
+-- beside the window: on the right, or on the left when there is no room
+function R.PlaceChat()
+    if not chat then return end
+    local right, top = frame:GetRight() or 0, frame:GetTop() or CHAT_H
+    local side = right + 6 + CHAT_W <= UIParent:GetWidth()
+    local v = top >= CHAT_H and "TOP" or "BOTTOM"
+    chat:ClearAllPoints()
+    if side then chat:SetPoint(v .. "LEFT", frame, v .. "RIGHT", 6, 0)
+    else chat:SetPoint(v .. "RIGHT", frame, v .. "LEFT", -6, 0) end
+end
+
+function R.OpenChat(e)
+    if not frame then R.closed = false; R.Refresh(true) end
+    if not frame then return end
+    if not chat then BuildChat() end
+    if chat.entry ~= e then
+        if menu then menu:Hide() end
+        chat.entry, chat.problem, chat.remind, chat.copied, chat.count = nil, nil, nil, nil, nil
+        chat.input.eb:SetText(drafts[e] or "")
+        chat.entry = e
+    end
+    e.unread = nil
+    R.PlaceChat()
+    chat:Show()
+    R.Refresh()
+end
+function R.CloseChat()
+    if not chat then return end
+    if menu then menu:Hide() end
+    chat:Hide()
+    chat.entry = nil
+    R.Refresh()
+end
+function R.ChatOn(e) return chat ~= nil and chat.entry == e and chat:IsVisible() end
+
+-- put a text in the answer box, ready to change or send
+function R.Draft(text, remind)
+    chat.input.eb:SetText(text)
+    chat.remind, chat.problem = remind, nil
+    chat.input.eb:SetFocus()
+    chat.input.eb:SetCursorPosition(#text)
+    R.PaintNote()
+end
+function R.Remind(e)
+    R.OpenChat(e)
+    R.Draft(R.Fit(db.remind, e.name), true)
+end
+
+function R.PaintNote()
+    if not chat then return end
+    if chat.problem then chat.note:SetText("|cFFFF7373" .. chat.problem .. "|r"); return end
+    local n = #(chat.input.eb:GetText() or "")
+    chat.note:SetText(n == 0 and "" or ((n > MAX_CHAT and "|cFFFF7373" or "|cFF999999") .. n .. " of " .. MAX_CHAT .. "|r"))
+end
+
+function R.PaintChat()
+    local e = chat and chat.entry
+    if not e then return end
+    if InBox(e.name) ~= e then R.CloseChat(); return end -- joined, or taken off the list
+    chat.title:SetText(ClassColored(e.name, e.class) .. (e.lvl and ("  |cFF999999" .. e.lvl .. "|r") or ""))
+    local was, sure = R.RemovedBefore(e.name)
+    if was then chat.state:SetText("|cFFFF7373" .. R.RemovedText(was, sure) .. "|r")
+    else
+        local text, t = R.StateOf(e)
+        chat.state:SetText(text .. "  |cFF999999" .. AgoText(t) .. "|r")
+    end
+    -- the messages
+    local log, y, day = R.History(e), 0, nil
+    local n = 0
+    local function Line(text)
+        n = n + 1
+        local fs = chat.lines[n]
+        if not fs then
+            fs = W.Text(chat.page, 12, T.desc)
+            fs:SetWidth(CHAT_W - 20)
+            fs:SetJustifyH("LEFT")
+            fs:SetWordWrap(true)
+            fs:SetSpacing(2)
+            chat.lines[n] = fs
+        end
+        fs:ClearAllPoints()
+        fs:SetPoint("TOPLEFT", 0, -y)
+        fs:SetText(text)
+        fs:Show()
+        y = y + (fs:GetStringHeight() or 14) + 5
+    end
+    for _, m in ipairs(log) do
+        local d = date("%d %b", m.t or 0):gsub("^0", "")
+        if d ~= day then day = d; Line("|cFF777777" .. d .. "|r") end
+        local at = "|cFF777777" .. date("%H:%M", m.t or 0) .. "|r  "
+        if m.s then Line(at .. "|cFFFF7373" .. (m.m or "") .. "|r")
+        elseif m.o then Line(at .. "|cFF999999You:|r " .. (m.m or "") .. (m.u and "  |cFF777777(not confirmed)|r" or ""))
+        else Line(at .. "|cFFFFD100" .. ((e.name or ""):match("^(%S+)") or "?") .. ":|r " .. (m.m or "")) end
+    end
+    for i = n + 1, #chat.lines do chat.lines[i]:Hide() end
+    chat.page:SetHeight(max(y, 10))
+    chat.range = max(0, y - (chat.scroll:GetHeight() or 0))
+    local newest = log[#log]
+    if chat.count ~= newest then -- something new: go to the bottom
+        chat.count = newest
+        if chat.scroll.UpdateScrollChildRect then chat.scroll:UpdateScrollChildRect() end
+        chat.scroll:SetVerticalScroll(chat.range)
+    end
+    -- the invite line
+    local can = CanGuildInvite and CanGuildInvite()
+    chat.copyText = can and ("/ginvite " .. e.name) or ""
+    if chat.copy.eb:GetText() ~= chat.copyText then chat.copy.eb:SetText(chat.copyText) end
+    chat.copy:SetShown(can and true or false)
+    if not can then chat.tip:SetText("|cFF999999Your guild rank can't invite.|r")
+    elseif chat.copied == e then chat.tip:SetText("|cFF33FF66Copied.|r  Now press Enter, Ctrl+V, Enter")
+    else chat.tip:SetText("|cFFFFD100Invite:|r  click the line, Ctrl+C, then Enter, Ctrl+V, Enter") end
+    R.PaintNote()
+end
+
+--------------------------------------------------------------------------------
+-- Follow up: said yes, not in the guild yet
+--------------------------------------------------------------------------------
+local FOLLOW_ROW, MAX_FOLLOW = 22, 8
+local followRows = {}
+local function MakeFollowRow(i)
+    local r = CreateFrame("Button", nil, frame)
+    r:SetHeight(FOLLOW_ROW)
+    r.hl = W.Texture(r, "BACKGROUND", T.hover); r.hl:SetAllPoints(); r.hl:Hide()
+    r.x = CreateFrame("Button", nil, r)
+    r.x:SetSize(18, 18)
+    r.x:SetPoint("RIGHT", -6, 0)
+    r.x.text = W.CloseGlyph(r.x, T.dim, true)
+    r.x:SetScript("OnEnter", function(s) s.text:SetTextColor(1, 0.3, 0.3) end)
+    r.x:SetScript("OnLeave", function(s) s.text:SetTextColor(T.dim[1], T.dim[2], T.dim[3]) end)
+    r.x:SetScript("OnClick", function() if r.entry then R.Remove(r.entry.name) end end)
+    r.ask = W.Button(r, 58, 18, "Remind")
+    r.ask:SetPoint("RIGHT", r.x, "LEFT", -4, 0)
+    r.ask:SetScript("OnClick", function() if r.entry then R.Remind(r.entry) end end)
+    r.age = W.Text(r, 10, T.dim, "RIGHT")
+    r.age:SetPoint("RIGHT", r.ask, "LEFT", -8, 0)
+    r.name = W.Text(r, 11, { 1, 1, 1 })
+    r.name:SetPoint("LEFT", 10, 0)
+    r.name:SetPoint("RIGHT", r.age, "LEFT", -8, 0)
+    r.name:SetWordWrap(false)
+    r:SetScript("OnEnter", function(s)
+        s.hl:Show()
+        local e = s.entry
+        if not e then return end
+        GameTooltip:SetOwner(s, "ANCHOR_LEFT")
+        GameTooltip:AddLine(e.name, 1, 0.82, 0)
+        GameTooltip:AddLine('"' .. (e.text or "") .. '"  ' .. AgoText(e.t), 1, 1, 1, true)
+        if e.invited then GameTooltip:AddLine("Invited " .. AgoText(e.invited), T.desc[1], T.desc[2], T.desc[3]) end
+        if e.reminded then GameTooltip:AddLine("Reminded " .. AgoText(e.reminded), T.desc[1], T.desc[2], T.desc[3]) end
+        if e.maybeIn then GameTooltip:AddLine("Someone with this first name is in the guild. It may be them.", 1, 0.82, 0, true) end
+        local was, sure = R.RemovedBefore(e.name)
+        if was then GameTooltip:AddLine(R.RemovedText(was, sure), 1, 0.45, 0.45, true) end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Click to open the chat. Remind types your reminder there; you send it. x takes them off the list.", 0.6, 0.6, 0.6, true)
+        GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", function(s) s.hl:Hide(); GameTooltip:Hide() end)
+    r:SetScript("OnClick", function(s) if s.entry then R.ToggleChat(s.entry) end end)
+    followRows[i] = r
+    return r
+end
+function R.ToggleChat(e) if R.ChatOn(e) then R.CloseChat() else R.OpenChat(e) end end
+
+-- the Follow up section under the replies; returns the new window height
+function R.PaintFollow(y)
+    local list = {}
+    for _, e in ipairs(Box()) do if R.Ours(e) and R.Following(e) then list[#list + 1] = e end end
+    -- the ones who heard nothing for longest first
+    table.sort(list, function(a, b)
+        local _, ta = R.StateOf(a)
+        local _, tb = R.StateOf(b)
+        if ta ~= tb then return ta < tb end
+        return a.name < b.name
+    end)
+    local fh = frame.followHead
+    fh:SetShown(#list > 0)
+    local shown = 0
+    if #list > 0 then
+        fh:ClearAllPoints()
+        fh:SetPoint("TOPLEFT", 1, -y); fh:SetPoint("TOPRIGHT", -1, -y)
+        fh.text:SetText("Follow up  |cFF999999(" .. #list .. " said yes, not in the guild yet)|r")
+        fh.fold:SetText(db.followFolded and "Show" or "Hide")
+        y = y + LEFT_HEAD
+        if not db.followFolded then shown = min(#list, MAX_FOLLOW) end
+    end
+    for i = 1, max(shown, #followRows) do
+        local e = i <= shown and list[i] or nil
+        local r = followRows[i] or (e and MakeFollowRow(i))
+        if r then
+            r.entry = e
+            r:SetShown(e ~= nil)
+            if e then
+                r:ClearAllPoints()
+                r:SetPoint("TOPLEFT", 1, -(y + (i - 1) * FOLLOW_ROW))
+                r:SetPoint("TOPRIGHT", -1, -(y + (i - 1) * FOLLOW_ROW))
+                local text, t = R.StateOf(e)
+                r.name:SetText(ClassColored(e.name, e.class) .. "  " .. (e.maybeIn and "|cFFFFD100in the guild?|r" or text))
+                r.age:SetText(Ago(t))
+            end
+        end
+    end
+    y = y + shown * FOLLOW_ROW
+    if shown > 0 and #list > shown then
+        frame.followMore:ClearAllPoints()
+        frame.followMore:SetPoint("TOP", 0, -(y + 2))
+        frame.followMore:SetText("+" .. (#list - shown) .. " more")
+        frame.followMore:Show()
+        y = y + 16
+    else
+        frame.followMore:Hide()
+    end
+    if #list > 0 then y = y + 4 end
+    return y
 end
 
 function R.Refresh(show)
@@ -1216,8 +1809,12 @@ function R.Refresh(show)
     frame.next:SetText(NextText())
     -- interested first, then questions; newest first inside each
     local list = {}
-    for _, e in ipairs(box) do if e.kind == "yes" then list[#list + 1] = e end end
-    for _, e in ipairs(box) do if e.kind ~= "yes" then list[#list + 1] = e end end
+    for _, e in ipairs(box) do if R.Ours(e) and not R.Following(e) then list[#list + 1] = e end end
+    table.sort(list, function(a, b)
+        if (a.kind == "yes") ~= (b.kind == "yes") then return a.kind == "yes" end
+        if (a.t or 0) ~= (b.t or 0) then return (a.t or 0) > (b.t or 0) end
+        return a.name < b.name
+    end)
     local canInvite = CanGuildInvite and CanGuildInvite()
     local shown = min(#list, MAX_ROWS)
     for i = 1, max(shown, #rows) do
@@ -1233,6 +1830,7 @@ function R.Refresh(show)
                 if was and tag == "" then tag = sure and "  |cFFFF7373removed before|r" or "  |cFFFF7373removed before?|r" end
                 r.name:SetText(ClassColored(e.name, e.class) .. (e.kind == "yes" and "  " .. color .. "wants to join|r" or "  " .. color .. "replied|r") .. tag)
                 r.say:SetText('"' .. (e.text or "") .. '"')
+                r.new:SetShown(e.unread and true or false)
                 r.age:SetText(Ago(e.t))
                 r.inv:SetActive(canInvite and true or false)
             end
@@ -1249,10 +1847,12 @@ function R.Refresh(show)
     else
         frame.more:Hide()
     end
+    h = R.PaintFollow(h)
     h = R.PaintOthers(h)
     h = R.PaintLeft(h)
     h = R.PaintLevels(h)
     frame:SetHeight(h)
+    R.PaintChat()
 end
 
 -- "Also recruiting: Name 10-19, ..." under the replies (guildies running Cys's UI's recruiter right now)
@@ -1445,6 +2045,7 @@ ev:SetScript("OnEvent", function(_, e, a1, a2, a3, a4)
         OnWho()
     elseif e == "CHAT_MSG_WHISPER_INFORM" then
         R.OnWhisperSent(a2)
+        pcall(R.Sent, a1, a2)
     elseif e == "CHAT_MSG_WHISPER" then
         pcall(OnWhisper, a1, a2)
     elseif e == "CHAT_MSG_SYSTEM" then
@@ -1499,6 +2100,17 @@ SlashCmdList.CYSRECRUIT = function(msg)
         local list = Left()
         if #list == 0 then Print("Guild Recruiter: nobody left the guild in the last " .. db.leftDays .. " days.") end
         for _, e in ipairs(list) do Print(LeftLine(e) .. "  |cFF999999" .. AgoText(e.t) .. "|r") end
+    elseif msg == "follow" then
+        PruneBox()
+        local n = 0
+        for _, e in ipairs(Box()) do
+            if R.Ours(e) and R.Following(e) then
+                local text, t = R.StateOf(e)
+                n = n + 1
+                Print(NameLink(e.name) .. "  " .. text .. "  |cFF999999" .. AgoText(t) .. "|r")
+            end
+        end
+        if n == 0 then Print("Guild Recruiter: nobody to follow up.") end
     elseif msg == "levels" then
         local list, total = R.Levels()
         if total == 0 then Print("Guild Recruiter: no guild roster read yet (open the guild window once).") return end
@@ -1590,6 +2202,37 @@ CUI:RegisterPage("Guild Recruiter", function(page)
     MessageBox(page, width - 8, 40, function() return db.welcomeMsg end, function(v) db.welcomeMsg = v end):SetPoint("TOPLEFT", 4, y - 52)
 
     y = y - 104
+    W.Header(page, "Your answers", width):SetPoint("TOPLEFT", 0, y)
+    local boxes = {}
+    local defA = W.Button(page, 110, 20, "Default text")
+    defA:SetPoint("TOPRIGHT", page, "TOPLEFT", width - 4, y - 2)
+    local ah = W.Text(page, 11, T.desc)
+    ah:SetPoint("TOPLEFT", 4, y - 28)
+    ah:SetWidth(width); ah:SetJustifyH("LEFT")
+    ah:SetText("Under Ready answers in the chat beside the window. {first}, {name} and {guild} work here too; leave one empty to hide it.")
+    for i = 1, 5 do
+        boxes[i] = MessageBox(page, width - 8, 38, function() return db.answers[i] end, function(v) db.answers[i] = v end)
+        boxes[i]:SetPoint("TOPLEFT", 4, y - 60 - (i - 1) * 44)
+    end
+    local rh = W.Text(page, 11, T.desc)
+    rh:SetPoint("TOPLEFT", 4, y - 284)
+    rh:SetText("Reminder for players who said yes (the Remind button):")
+    local remBox = MessageBox(page, width - 8, 38, function() return db.remind end, function(v) db.remind = v end)
+    remBox:SetPoint("TOPLEFT", 4, y - 302)
+    defA:SetScript("OnClick", function()
+        db.answers, db.remind = R.DefaultAnswers(), R.DEFAULT_REMIND
+        for i = 1, 5 do boxes[i].eb:SetText(db.answers[i]) end
+        remBox.eb:SetText(db.remind)
+    end)
+
+    y = y - 354
+    W.Header(page, "Follow up", width):SetPoint("TOPLEFT", 0, y)
+    W.Checkbox(page, "List players who said yes but aren't in the guild yet", function() return db.followShow end,
+        function(v) db.followShow = v; if R.Refresh then R.Refresh() end end):SetPoint("TOPLEFT", 4, y - 26)
+    W.Stepper(page, "Keep them on the list for", function() return db.followDays end,
+        function(v) db.followDays = v; if R.Refresh then R.Refresh() end end, 1, 60, 1, " days"):SetPoint("TOPLEFT", 4, y - 52)
+
+    y = y - 88
     W.Header(page, "Left the guild", width):SetPoint("TOPLEFT", 0, y)
     W.Checkbox(page, "Show players who left the guild in the window", function() return db.leftShow end,
         function(v) db.leftShow = v; if R.Refresh then R.Refresh() end end):SetPoint("TOPLEFT", 4, y - 26)
@@ -1608,15 +2251,17 @@ CUI:RegisterPage("Guild Recruiter", function(page)
 
     W.Notes(page, 4, y - 86, width, "", {
         { "How it runs", "Press Start, then play as usual. The game only allows /who from a real key press or click, so each key press or click on the game world takes one step: a /who search or one whisper. Your keys still work as normal. It pauses in combat, battlegrounds and arenas." },
-        { "Who is whispered", "Players without a guild in your level range, never the same player twice within the days above. The game lists 50 players per search: a full range is searched again by class, then by level, then by letters in the name." },
+        { "Who is whispered", "Players without a guild in your level range, never the same player twice within the days above. The game lists 50 players per search: a full range is searched again by class, then by level, then by letters in the name, as long as players without a guild turn up. The line in the window says how many it saw and how many of them have a guild." },
         { "Length", "The game takes 255 characters per whisper, with the names filled in. If yours gets longer, the player's last name is left out, then the first name; only after that is the end cut off." },
-        { "Invites", "The game only lets you invite yourself, never an addon. Players who answer show in the window; Invite shows /ginvite and their name in a small box: Ctrl+C, then Enter, Ctrl+V, Enter (your guild rank must be allowed to invite)." },
+        { "Invites", "The game only lets you invite yourself, never an addon. Click Invite, or the /ginvite line in the chat beside the window: Ctrl+C, then Enter, Ctrl+V, Enter (your guild rank must be allowed to invite)." },
+        { "Chat", "Click a player in the window to read and answer beside it. Ready answers puts one of your texts in the box, so you can change it first; Enter or Send sends it. A gold line on the left means you haven't read their last message." },
+        { "Follow up", "Players who said yes move here once they're invited, turned the invite down, or an hour went by. They leave the list when they join, after the days above, or with x. Remind only types your reminder; you send it. In the guild? means someone with the same first name is in it." },
         { "Left the guild", "Players who leave or are removed show under the replies in the window, with who removed them. Players who left while you were offline show after your next login. Each name clears by itself after the days above; x takes it off sooner." },
         { "Removed before", "Removals this account saw are remembered after the name clears. Those players get no whisper, and a red note shows when they answer, leave again or join. A ? means only the first name matches. Shift-click x on the Left the guild list forgets one." },
         { "Welcome", "Sent by itself a few seconds after someone joins, also while you are away. When several guildies run Cys's UI, only one of them welcomes each new member." },
         { "Guild levels", "Members per level bracket, from the guild roster (alts count too; members not seen within the days above are left out). Each bracket shows its share of the guild in %. Thin brackets are gold and marked few. Click a bracket to recruit those levels; hover it to see who is in it." },
         { "Also recruiting", "Guildies running Cys's UI's recruiter right now show under the replies with their levels (and next to a bracket when they recruit exactly those levels), so you can pick other levels." },
-        "/cuirecruit opens the window; /cuirecruit start, stop, next, left or levels. A key press with the chat box open doesn't count.",
+        "/cuirecruit opens the window; /cuirecruit start, stop, next, follow, left or levels. A key press with the chat box open doesn't count.",
     })
 end, function() end)
 

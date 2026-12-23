@@ -601,6 +601,11 @@ if CysChangelog then
         entries = {
             { version = "0.58.64", date = "2026-12-22",
               added = {
+                  "Guild Recruiter: chat beside the window: click a player who answered to read the whole conversation and answer there. Messages you type in the normal chat show in it too, and a gold line marks players whose last message you haven't read.",
+                  "Guild Recruiter: ready answers: pick one of your own texts from the list, change it if you like, and press Enter. Five answers and a reminder, under Your answers in the settings.",
+                  "Guild Recruiter: the /ginvite line to copy now sits at the bottom of that chat. Invite takes you to it.",
+                  "Guild Recruiter, Follow up: players who said yes but aren't in the guild yet get their own list, once they're invited, turned the invite down, or an hour went by. Remind types your reminder for you to send. They leave the list when they join, or after 14 days (you pick).",
+                  "Guild Recruiter: the line under Recruiting now says what a search found, for example 55 Warrior: all 50 have a guild. Before, it only said Nobody new.",
                   "Bags, for Enchanters: point at glowing gear in Disenchant mode to see what it turns into, how likely each material is and what that is worth. The Disenchant window shows the value of every piece and of the whole list, and a gold coin marks gear that brings more when you sell it. Prices come from Auctionator, TSM or Cys's Auction House; the amounts are averages.",
                   "Disenchant window: a line for this session, with how many pieces you disenchanted and what the materials are worth. Point at it for the list.",
                   "Bags: with two free slots or fewer, partial stacks of the same item go together by themselves when that frees a slot. Not in combat, not with a bank, mailbox, trade or shop window open, and not right after you split a stack.",
@@ -657,6 +662,7 @@ if CysChangelog then
                   "XP / Reputation bar: at level 60 a click now opens the Character window, where Reputation is a tab. Opening the Reputation tab directly could cause blocked-action errors on the world map.",
               },
               fixed = {
+                  "Guild Recruiter: searches in crowded level ranges no longer spend minutes on level by level and letter by letter when everyone listed already has a guild.",
                   "Nameplates: your target's plate could get far too big. The game enlarges it by itself and shrinks all the others with distance, on top of Cys's own target size. Now all plates are the same size and only the Target size setting counts.",
                   "Settings: value boxes are wide enough for their text. Count members seen in the last (Guild Recruiter) showed only days, without the number.",
                   "Guild Recruiter: whispers failing with \"The game is refusing whispers sent by addons\". The message was over the game's 255 characters once the player's name and your guild were filled in. It now shortens the name to fit, and the settings page shows the length.",
