@@ -168,8 +168,6 @@ local COMMANDS = {
           text = "Gold per hour and what your farming session brought in.", sub = "Gold per hour" },
         { id = "attune", label = "Attune guide", icon = "key", cmd = "CYSATTUNE", frame = "CysAttuneGuideFrame", reopen = true, type = "/cysattune",
           text = "Attunements, dungeon quests and Tier 0.5, step by step.", sub = "Step by step" },
-        { id = "rotation", label = "Rotation", icon = "turn", cmd = "CYSROTATION", frame = "CysRotationSettings", type = "/cysrot", class = "WARRIOR",
-          text = "Settings of the next-ability helper.", sub = "Next-ability helper" },
         { id = "family", label = "Family chat", icon = "chat", cmd = "CYSFAMILY", frame = "CysFamilySettings", type = "/cysfam",
           text = "Chat windows of their own for the friends you pick.", sub = "Pop-out chats" },
         { id = "paladin", label = "Paladin guide", icon = "shield", cmd = "CYSPAL", frame = "CysPalFrame", reopen = true, type = "/cyspal", class = "PALADIN",
