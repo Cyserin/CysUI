@@ -45,6 +45,7 @@ Every item below has its own switch in `/cui settings`. Anything marked *(layout
 - **Druid Buffs** *(layout)* (Druid, WoW Forever): a strip for Mark / Gift of the Wild and Thorns that only shows when someone needs the buff or it is about to run out, never in combat, in towns or on a mount. Gift when enough people need it, else Mark on the next person. Thorns for people marked as tank, and for you in the open world. `/cuidruid tank` marks your target.
 - **Bleed timers** (Druid): a slim bar per bleed of yours on the target, on the Resource Bar. A Buffs bar of your own sitting there moves up and down with them.
 - **Curses & Shards** *(layout)* (Warlock, WoW Forever): a Curse button and a Bane button. Hold Alt and point at one to pick another, in combat too; a macro for each puts them on your action bars. A Soul Shard limit you set: over it, a strip at the open bags destroys one shard per click.
+- **Soulstone** *(layout)* (Warlock, WoW Forever): one button beside the Curse and Bane buttons. It makes your Soulstone, then puts it on the name under it: you when you are alone, the healer in a group. After that it shows who has it and the time to the next one. Right-click picks somebody else until you leave the group; a macro puts it on your action bars.
 - **Kill Tracker**: learns your average XP per kill and shows how many more kills it takes to level.
 - **Dungeon Runs** (WoW Forever): times each dungeon run and counts its XP (kills and quests). When you leave, a summary prints in your own chat: run time, XP per hour, runs to your next level, gold picked up. A death and run back stays one run. Recent runs on its settings page; `/cuiruns`. With Cys's Level Pace it also shows runs to your Level Pace goal, and Level Pace shows the run you are in.
 - **Heal Advisor** (Druid, Paladin, Priest, Shaman): `/cuirank` opens a window that reads your stats, healing talents and heal ranks and says which rank to use for small hits, general healing, heavy damage, emergencies and group healing (only spells you know). Scan saves your stats; a popup says when learning something changes the advice. Preview shows a sample healer and Copy report makes text to paste into a bug report.
@@ -148,6 +149,7 @@ What each class-dependent module covers today. Guides and class modules are adde
 | Totems | Shaman | |
 | Druid Buffs | Druid | |
 | Curses & Shards | Warlock | |
+| Soulstone | Warlock | |
 | Heal Advisor | Shaman, Priest, Druid, Paladin (healing spells) | Paladin Judgement/Holy Shock extras |
 | Battle Shout missing | Warrior; "ask your Warrior" for Rogue, Hunter, Paladin, Shaman, Druid | |
 | Interrupts, Waypoints, Best Dungeons, Damage Meter, Warnings, Missing list, Consumables, Automation, Durability | all classes | |

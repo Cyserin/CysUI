@@ -89,6 +89,7 @@ Modules\ReadyCheck\CysReadyCheck.lua
 Modules\Buffs\CysBuffHelper.lua
 Modules\Buffs\CysDruidBuffs.lua
 Modules\Warlock\CysWarlock.lua
+Modules\Warlock\CysSoulstone.lua
 Modules\CombatText\CysFrameText.lua
 Modules\CombatText\CysGameText.lua
 Modules\CombatText\CysScrollText.lua

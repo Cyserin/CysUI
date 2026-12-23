@@ -20,6 +20,11 @@ local SPOTLIGHT = {
     version = "0.58.67", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Soulstone button", since = "0.58.67", page = "Soulstone", module = "soulstone", class = "WARLOCK",
+          icon = "Interface\\Icons\\INV_Misc_Orb_04",
+          text = "One button makes your Soulstone and puts it on the right person: you when you are alone, the healer in a group. It shows who has it and when the next one is ready.",
+          where = "Beside the Curse and Bane buttons, from level 18. Right-click it to pick somebody else. Settings: Class, Warlock.",
+          lines = { "Keep it beside the Curse and Bane buttons", "Show the name under the button", "Size on its own spot" }},
         { title = "Macro templates", since = "0.58.67", page = "Class Macros", module = "macrotemplates",
           icon = "Interface\\Icons\\INV_Misc_Note_05",
           text = "Ready-made macros: heal at your mouse, two spells on one button, send your pet and more, plus a few for your class. Pick one, pick your spell, and it is made for you.",
