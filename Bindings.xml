@@ -2,4 +2,7 @@
 	<Binding name="CYSUI_HOME" category="ADDONS">
 		CysUI.Home.Toggle()
 	</Binding>
+	<Binding name="CYSUI_FISHING" category="ADDONS">
+		if CysUI.Fishing then CysUI.Fishing.Press() end
+	</Binding>
 </Bindings>

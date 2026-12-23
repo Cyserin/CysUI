@@ -21,6 +21,12 @@ local SPOTLIGHT = {
     -- new lines on a page that has no item of its own
     also = { ["Cys's UI Users"] = { "Share my role with my group (tank and healer icons)" } },
     items = { -- class = "DRUID": only listed on that class
+        { title = "Fishing", page = "Fishing", module = "fishing",
+          icon = "Interface\\Icons\\Trade_Fishing",
+          text = "Press Fishing at the water: your pole goes on, Space casts and reels in, and your weapons come back when you walk away.",
+          where = "/cysfish, or CysUI Home. Settings: Handy Extras, Fishing tab.",
+          lines = { "Cast and reel in with", "Weapons back after walking", "Lures", "Start when I press Fishing or put a pole on",
+              "Take the whole catch by itself", "Show the fishing card while I fish" }},
         { title = "Carrot on a Stick", page = "Trinkets", module = "trinkets",
           icon = "Interface\\Icons\\INV_Misc_Food_54",
           text = "The carrot goes on when you mount up, and your own trinket comes back when you get off.",

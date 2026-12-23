@@ -115,4 +115,5 @@ Modules\Runs\CysRuns.lua
 Modules\PvP\CysPvPTimers.lua
 Modules\PvP\CysKillStreak.lua
 Modules\PvP\CysAVRep.lua
+Modules\Fishing\CysFishing.lua
 Modules\Macros\CysClassMacros.lua

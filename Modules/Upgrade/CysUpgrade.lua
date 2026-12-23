@@ -10,6 +10,8 @@ local CysUpgrade = CreateFrame("Frame", "CysUpgradeFrame", UIParent)
 local function WornLink(slot)
     local TR = (slot == 13 or slot == 14) and CysUI and CysUI.Trinkets
     if TR and TR.WornLink then return TR.WornLink(slot) end
+    local fish = (slot == 16 or slot == 17) and CysUI and CysUI.Fishing -- the weapons that come back after fishing
+    if fish and fish.WornLink then return fish.WornLink(slot) end
     return GetInventoryItemLink("player", slot)
 end
 _G["CysUpgrade"] = CysUpgrade

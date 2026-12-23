@@ -126,6 +126,10 @@ local COMMANDS = {
           text = "A set of macros for each class, saved and loaded for you.", sub = "Saved per class" },
         { id = "click", label = "Click-casting", icon = "mouse", module = "clickcast", page = "Click-Casting", type = "/cuiclick",
           text = "Cast on unit frames with a click.", sub = "Cast on frames" },
+        { id = "fishing", label = "Fishing", icon = "hook", module = "fishing", type = "/cysfish",
+          text = "Pole on, one key to cast and reel in. Your weapons come back when you walk away. Press it again to stop.", sub = "Start fishing mode",
+          run = function() return CUI.Fishing.Toggle() end,
+          live = function() return CUI.Fishing and CUI.Fishing.Live() end },
     },
     { group = "Group",
         { id = "ready", label = "Ready window", icon = "check", module = "readycheck", cmd = "CYSREADY", type = "/cysready",
@@ -239,7 +243,7 @@ end
 --------------------------------------------------------------------------------
 local ICON_AT = {}
 for i, n in ipairs({ "dungeon", "up", "star", "hall", "list", "eye", "tree", "book", "ranks", "flask", "check", "horn", "dice", "bars",
-                     "friends", "flag", "coin", "key", "turn", "search", "macro", "mouse", "crate", "chat", "clock", "shield", "bag", "plus" }) do
+                     "friends", "flag", "coin", "key", "turn", "search", "macro", "mouse", "crate", "chat", "clock", "shield", "bag", "plus", "hook" }) do
     ICON_AT[n] = i - 1
 end
 local tinted = {} -- icons and lights in the theme color: they follow the Border color setting

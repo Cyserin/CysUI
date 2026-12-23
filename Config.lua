@@ -29,7 +29,7 @@ local GROUPS = {
     { "Frames & Combat",  { "Unit Frames", "Raid Frames", "Boss & Co-tank", "Cast Bar", "PlayerAuras", "Nameplates", "Raid Debuffs", "Action Bars", "Click-Casting",
                             "Damage Meter",
                             "Warnings", "Swing Timer", "Threat", "Buff Helper", "Mana Tick",
-                            "Marker Wheel", "Weapon Swap", "Trinkets", "Flight Timer", "Quest Starter",
+                            "Marker Wheel", "Weapon Swap", "Trinkets", "Fishing", "Flight Timer", "Quest Starter",
                             "Combat Text", "Cooldown Manager", "Resource Bar", "Interrupts", "PvP Timers", "Kill Streak", "AV Reputation" } },
     { "Items & Leveling", { "Vendor", "Bags", "Consumables", "Loot", "Roll Tracker", "Crate Tracker", "Tracked Recipes", "Upgrade",
                             "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Characters", "Waypoints" } },
@@ -44,7 +44,7 @@ local MERGED = {
     { "Unit Frames",    { "Unit Frames", "Raid Frames", "Boss & Co-tank", "Cast Bar", "PlayerAuras" } },
     { "Nameplates",     { "Nameplates", "Raid Debuffs" } },
     { "Combat Helpers", { "Swing Timer", "Threat", "Buff Helper", "Mana Tick" } },
-    { "Handy Extras",   { "Marker Wheel", "Weapon Swap", "Trinkets", "Flight Timer", "Quest Starter" } },
+    { "Handy Extras",   { "Marker Wheel", "Weapon Swap", "Trinkets", "Fishing", "Flight Timer", "Quest Starter" } },
     { "PvP",            { "PvP Timers", "Kill Streak", "AV Reputation" } },
     { "Vendor & Bags",  { "Vendor", "Bags", "Consumables" } },
     { "Loot",           { "Loot", "Roll Tracker", "Crate Tracker" } },
@@ -430,7 +430,7 @@ end
 -- Modules page groups, most-used first. Modules not listed land in "Other".
 local MODULE_GROUPS = {
     { "Frames & Combat",  { "unitframes", "raidframes", "bossframes", "actionbars", "castbar", "nameplates", "raiddebuffs", "playerAuras", "meter", "swing", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "alerts", "missingbuffs", "buffhelper", "druidbuffs", "manatick", "combattext", "cooldowns", "resource", "interrupt", "pvptimers", "killstreak", "avrep" } },
-    { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "xpbar", "characters", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight", "waypoints" } },
+    { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "xpbar", "characters", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight", "fishing", "waypoints" } },
     { "Bags & Loot",      { "bags", "vendor", "consumables", "grouploot", "rolls", "upgrade", "crates", "recipes" } },
     { "Character & Class", { "skills", "totems", "healadvisor", "warrior", "warlock", "classmacros" } },
     { "Leveling tools",   { "killtracker", "runs", "levelup", "ranks", "talentplan", "queststart" } },
@@ -503,6 +503,7 @@ local SHORT = {
     runs = "Times dungeon runs and counts their XP",
     pvptimers = "Countdown bars and the final score in battlegrounds",
     killstreak = "A pop-up and a multiplier for your killing blows",
+    fishing = "Pole on, one key to cast and reel in, weapons back after",
     avrep = "Reputation per Alterac Valley, and battles left to Exalted",
     classmacros = "Shares macros between characters of one class",
 }
