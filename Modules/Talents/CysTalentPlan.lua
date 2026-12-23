@@ -1493,6 +1493,7 @@ function Sync()
         opener:SetLabel("Planner")
         opener:SetPrimary(false)
     end
+    if CUI.TalentSize then CUI.TalentSize() end -- the window is a little bigger with the planner in it
 end
 TP.Sync = Sync
 

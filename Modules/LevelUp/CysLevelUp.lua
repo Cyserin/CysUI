@@ -139,6 +139,37 @@ local function TrainerLevels()
     return saved and saved.rows or {}
 end
 
+-- What your guide says about one rank, for Spell Ranks beside the spellbook. Returns a tag ("optional" / "skip" /
+-- "wait" / nil), the reason, and the level to wait for. nil, nil = the guide says nothing about it.
+function CUI.SpellAdvice(name, rank)
+    local guide = CurrentGuide()
+    if not guide or guide.generated then return end
+    rank = rank or 1
+    local mine, first, higher
+    for _, e in ipairs(guide.spells) do
+        if e.spell == name then
+            local r = e.rank or 1
+            first = first or e
+            if r == rank then mine = e elseif r > rank then higher = true end
+        end
+    end
+    if mine then
+        if mine.optional then return "optional", mine.note or first.note end
+        local lv = UnitLevel("player")
+        if mine.buyAt and mine.buyAt > lv then return "wait", mine.note or first.note, mine.buyAt end
+        return nil, mine.note or first.note
+    end
+    if higher then return nil, "The trainer wants this rank before the next one." end
+    for _, sk in ipairs(guide.skips or {}) do
+        if sk.spell == name and rank >= (sk.rank or 1) then return "skip", sk.why end
+    end
+end
+-- the guide's name, when your class has one
+function CUI.SpellGuideName()
+    local guide = CurrentGuide()
+    return guide and not guide.generated and guide.name or nil
+end
+
 -- buy = worth buying at `level` and not yet learned; later = still ahead of you
 local function Evaluate(guide, level)
     local known = KnownSpells()

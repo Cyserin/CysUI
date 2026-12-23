@@ -4891,6 +4891,319 @@ function SHEET.LFG(f)
     f:HookScript("OnShow", function() C_Timer.After(0, Late) end) -- after Mastercraft has shown or hidden its tab
 end
 
+--------------------------------------------------------------------------------
+-- Talent window (WoW Forever): the look of the character sheet, and a size of its own.
+--
+-- Talents and spellbook share one window (PlayerSpellsFrame): its stone frame is faded for both, only the talents get
+-- a size of their own. Nothing of Blizzard's is written to or replaced,
+-- so learning talents and opening the window in a fight stay as they are.
+--------------------------------------------------------------------------------
+SHEET.tal = { base = 1 }
+
+-- how big the window should be right now; `base` = the scale the game itself wants (it shrinks it on small screens)
+function SHEET.TalentScale()
+    local host = Get("PlayerSpellsFrame")
+    local tal = host and host.TalentsFrame
+    if not tal then return end
+    if host:IsProtected() and InCombatLockdown() then return end
+    local S = SHEET.tal
+    local want = 1
+    if tal:IsShown() then
+        want = (tonumber(CysUIDB.talentScale) or 75) / 100
+        local planner = Get("CysTalentPlanFrame")
+        if planner and planner:IsShown() then want = max(want, 0.9) end -- a lot of small text in there
+    end
+    want = min(S.base, want)
+    local now = host:GetScale()
+    if math.abs(now - want) < 0.001 then return end
+    S.busy = true
+    host:SetScale(want)
+    -- its place is counted in its own scale: keep it where it was
+    local p, rel, rp, x, y = host:GetPoint(1)
+    if p and host:GetNumPoints() == 1 then host:SetPoint(p, rel, rp, (x or 0) * now / want, (y or 0) * now / want) end
+    S.busy = false
+end
+
+-- Primary / Secondary, over the trees
+function SHEET.TopTab(t)
+    if not t or t.cysTop then return end
+    for _, k in ipairs({ "Left", "Middle", "Right", "LeftActive", "MiddleActive", "RightActive",
+        "LeftHighlight", "MiddleHighlight", "RightHighlight" }) do
+        if t[k] then t[k]:SetAlpha(0) end
+    end
+    local box = Own(CreateFrame("Frame", nil, t))
+    t.cysTop = box
+    box:SetPoint("TOPLEFT", 0, -5)
+    box:SetPoint("BOTTOMRIGHT", 0, 1)
+    box:SetFrameLevel(max(t:GetFrameLevel() - 1, 0))
+    local fill = W.Texture(box, "BACKGROUND", SHEET.tab)
+    fill:SetAllPoints()
+    W.Border(box, 1, SHEET.line, "BORDER")
+    local line = W.Texture(box, "OVERLAY", T.glow)
+    line:SetHeight(2)
+    line:SetPoint("BOTTOMLEFT", 1, 1)
+    line:SetPoint("BOTTOMRIGHT", -1, 1)
+    local function Paint()
+        local c = t.isSelected and SHEET.tabOn or SHEET.tab
+        fill:SetColorTexture(c[1], c[2], c[3], c[4])
+        line:SetShown(t.isSelected and true or false)
+    end
+    if t.SetTabSelected then hooksecurefunc(t, "SetTabSelected", Paint) end
+    Paint()
+end
+
+-- the name, picture and point count over each tree
+function SHEET.TreeHeaders(tal)
+    for _, h in ipairs(tal.treeHeaders or {}) do
+        if not h.cysHead then
+            h.cysHead = true
+            for _, k in ipairs({ "MainRing", "TextBackground", "Divider" }) do if h[k] then h[k]:SetAlpha(0) end end
+            local plate = Own(h:CreateTexture(nil, "ARTWORK"))
+            plate:SetColorTexture(SHEET.ink[1], SHEET.ink[2], SHEET.ink[3], 0.92)
+            plate:SetSize(24, 16)
+            plate:SetPoint("CENTER", h.Text, "CENTER", 0, 0)
+            local line = Own(h:CreateTexture(nil, "ARTWORK"))
+            line:SetColorTexture(T.brand[1], T.brand[2], T.brand[3], 0.55)
+            line:SetSize(320, 1)
+            line:SetPoint("BOTTOM", h, "BOTTOM", 60, -18)
+        end
+    end
+end
+
+--------------------------------------------------------------------------------
+-- Spellbook (WoW Forever): the other half of the talent window. The parchment goes, spells sit on the dark sheet as
+-- square icons with a thin edge. A spell your trainer has ready for you gets a gold edge.
+--------------------------------------------------------------------------------
+local function PaintSpell(it)
+    local b, box = it.Button, it.cysBox
+    if not (b and box) then return end
+    -- the game puts its own art back on these two every time a spell changes
+    if b.IconHighlight then b.IconHighlight:SetColorTexture(1, 1, 1, 1) end
+    W.SetBorder(box.edges, it.isTrainable and T.brand or SHEET.line)
+    local need = it.RequiredLevel
+    local c = it.isTrainable and T.accent or SHEET.grey
+    if need then need:SetTextColor(c[1], c[2], c[3]) end
+end
+
+function SHEET.SpellItem(it)
+    if not it or it.cysBook then return end
+    it.cysBook = true
+    if it.Text and it.Border and not it.Button then -- a heading
+        it.Text:SetTextColor(T.accent[1], T.accent[2], T.accent[3])
+        it.Border:SetAlpha(0)
+        if it.Backplate then it.Backplate:SetAlpha(0) end
+        local line = Own(it:CreateTexture(nil, "ARTWORK"))
+        line:SetColorTexture(SHEET.line[1], SHEET.line[2], SHEET.line[3], 1)
+        line:SetHeight(1)
+        line:SetPoint("BOTTOMLEFT", -8, 6)
+        line:SetPoint("BOTTOMRIGHT", -60, 6)
+        return
+    end
+    local b = it.Button
+    if not (b and b.Icon) then return end
+    for _, k in ipairs({ "Border", "BorderShadow", "BorderSheen", "TrainableShadow", "TrainableBackplate", "FxModelScene" }) do
+        if b[k] and b[k].SetAlpha then b[k]:SetAlpha(0) end
+    end
+    if b.IconMask and b.Icon.RemoveMaskTexture then b.Icon:RemoveMaskTexture(b.IconMask) end
+    b.Icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    if b.IconHighlight then
+        b.IconHighlight:ClearAllPoints()
+        b.IconHighlight:SetAllPoints(b.Icon)
+    end
+    local box = Own(CreateFrame("Frame", nil, b))
+    box:SetPoint("TOPLEFT", b.Icon, "TOPLEFT", -1, 1)
+    box:SetPoint("BOTTOMRIGHT", b.Icon, "BOTTOMRIGHT", 1, -1)
+    box:SetFrameLevel(b:GetFrameLevel())
+    box.edges = W.Border(box, 1, SHEET.line, "BORDER")
+    it.cysBox = box
+    if it.Backplate then -- the game brightens this one under the mouse
+        it.Backplate:ClearAllPoints()
+        it.Backplate:SetPoint("TOPLEFT", -6, -5)
+        it.Backplate:SetPoint("BOTTOMRIGHT", -8, 5)
+        it.Backplate:SetColorTexture(T.glow[1], T.glow[2], T.glow[3], 0.12)
+    end
+    if it.Name then it.Name:SetTextColor(SHEET.white[1], SHEET.white[2], SHEET.white[3]) end
+    if it.SubName then it.SubName:SetTextColor(SHEET.grey[1], SHEET.grey[2], SHEET.grey[3]) end
+    if it.UpdateVisuals then hooksecurefunc(it, "UpdateVisuals", function(s) Safe(PaintSpell, s) end) end
+    PaintSpell(it)
+end
+
+-- the row of pictures on top: one per spell school, the pet and so on
+function SHEET.BookTab(t)
+    if not t or t.cysTop or not t.Icon then return end
+    for _, k in ipairs({ "Left", "Middle", "Right", "LeftActive", "MiddleActive", "RightActive", "LeftHighlight",
+        "MiddleHighlight", "RightHighlight", "SquareBackground", "SquareBackgroundActive", "SquareBackgroundActiveGlow" }) do
+        if t[k] then t[k]:SetAlpha(0) end
+    end
+    if t.IconMask and t.Icon.RemoveMaskTexture then t.Icon:RemoveMaskTexture(t.IconMask) end
+    t.Icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local box = Own(CreateFrame("Frame", nil, t))
+    t.cysTop = box
+    box:SetPoint("TOPLEFT", t.Icon, "TOPLEFT", -1, 1)
+    box:SetPoint("BOTTOMRIGHT", t.Icon, "BOTTOMRIGHT", 1, -1)
+    box.edges = W.Border(box, 1, SHEET.line, "BORDER")
+    local line = W.Texture(box, "OVERLAY", T.glow)
+    line:SetHeight(2)
+    line:SetPoint("BOTTOMLEFT", 1, 1)
+    line:SetPoint("BOTTOMRIGHT", -1, 1)
+    local function Paint(over)
+        local on = t.isSelected and true or false
+        t.Icon:SetAlpha((on or over) and 1 or 0.55)
+        line:SetShown(on)
+        W.SetBorder(box.edges, on and T.glow or SHEET.line)
+    end
+    if t.SetTabSelected then hooksecurefunc(t, "SetTabSelected", function() Paint() end) end
+    t:HookScript("OnEnter", function() Paint(true) end)
+    t:HookScript("OnLeave", function() Paint() end)
+    Paint()
+end
+
+function SHEET.PageButton(b, kind)
+    if not b or b.cysSkinned then return end
+    SHEET.IconButton(b)
+    local g = W.Glyph(b, kind, 9, T.text, 2)
+    g:SetPoint("CENTER")
+    local function Paint() g:SetAlpha(b:IsEnabled() and 1 or 0.3) end
+    b:HookScript("OnEnable", Paint)
+    b:HookScript("OnDisable", Paint)
+    Paint()
+end
+
+-- the search field and the small arrow beside it, the same on both pages
+function SHEET.SearchRow(eb, opts)
+    if eb then
+        for _, k in ipairs({ "Left", "Middle", "Right" }) do if eb[k] then eb[k]:SetAlpha(0) end end
+        local ok, box = pcall(SHEET.QuietBox, eb, 0)
+        if ok and box then box:SetPoint("TOPLEFT", -5, 0) end
+    end
+    if opts and opts.GetRegions then
+        for _, r in ipairs({ opts:GetRegions() }) do if r.SetDesaturated then r:SetDesaturated(true) end end
+    end
+end
+
+function SHEET.Spellbook(host)
+    local book = host.SpellBookFrame
+    if not book or book.cysForeverSkin then return end
+    book.cysForeverSkin = true
+    for _, k in ipairs({ "TopBar", "BookBGHalved", "BookBGLeft", "BookBGRight", "BookCornerFlipbook", "Bookmark" }) do
+        if book[k] then book[k]:SetAlpha(0) end
+    end
+    local edge = Own(CreateFrame("Frame", nil, book))
+    edge:SetPoint("TOPLEFT", 8, -64)
+    edge:SetPoint("BOTTOMRIGHT", -8, 8)
+    edge:SetFrameLevel(book:GetFrameLevel())
+    W.Border(edge, 1, SHEET.line, "BORDER")
+    local fold = W.Texture(edge, "BORDER", SHEET.line) -- between the two pages of the wide book
+    fold:SetWidth(1)
+    fold:SetPoint("TOP", 0, -1)
+    fold:SetPoint("BOTTOM", 0, 1)
+    local function Fold() fold:SetShown(not book.isMinimized) end
+    if book.SetMinimized then hooksecurefunc(book, "SetMinimized", Fold) end
+    Fold()
+
+    local tabs = book.CategoryTabSystem
+    local function Tabs() for _, t in ipairs(tabs and tabs.tabs or {}) do Safe(SHEET.BookTab, t) end end
+    if tabs and tabs.AddTab then hooksecurefunc(tabs, "AddTab", Tabs) end
+    Tabs()
+    Safe(SHEET.SearchRow, book.SearchBox, book.SettingsDropdown)
+
+    local pages = book.PagedSpellsFrame
+    if not pages then return end
+    local function Items()
+        if not pages.EnumerateFrames then return end
+        for a, b in pages:EnumerateFrames() do Safe(SHEET.SpellItem, type(b) == "table" and b or a) end
+    end
+    if pages.DisplayViewsForCurrentPage then hooksecurefunc(pages, "DisplayViewsForCurrentPage", function() Safe(Items) end) end
+    Safe(Items)
+    local pc = pages.PagingControls
+    if pc then
+        if pc.PageText then pc.PageText:SetTextColor(SHEET.grey[1], SHEET.grey[2], SHEET.grey[3]) end
+        Safe(SHEET.PageButton, pc.PrevPageButton, "left")
+        Safe(SHEET.PageButton, pc.NextPageButton, "right")
+    end
+end
+
+function SHEET.Talents()
+    local host = Get("PlayerSpellsFrame")
+    local tal = host and host.TalentsFrame
+    if not tal or tal.cysForeverSkin then return end
+    tal.cysForeverSkin = true
+
+    -- the shared window
+    SHEET.Panel(host)
+    local close = host.CloseButton
+    local x = close and W.CloseGlyph(close, T.text, nil, true)
+    if x then
+        x.cysOwn = true
+        close:HookScript("OnEnter", function() x:SetTextColor(1, 0.3, 0.3) end)
+        close:HookScript("OnLeave", function() x:SetTextColor(T.text[1], T.text[2], T.text[3]) end)
+    end
+    for _, k in ipairs({ "NineSlice", "PortraitContainer", "Bg", "TopTileStreaks" }) do
+        if host[k] and host[k].SetAlpha then host[k]:SetAlpha(0) end
+    end
+    if x then
+        for _, g in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetHighlightTexture", "GetDisabledTexture" }) do
+            local t = close[g] and close[g](close)
+            if t then t:SetAlpha(0) end
+        end
+    end
+    local mm = host.MaximizeMinimizeButton
+    if mm then
+        Safe(SkinArrow, mm.MaximizeButton, "+")
+        Safe(SkinArrow, mm.MinimizeButton, "-")
+    end
+    Safe(SHEET.Spellbook, host)
+
+    -- the talents page
+    for _, k in ipairs({ "Background", "BackgroundBorder", "DividerHorizontalLeft", "DividerHorizontalRight",
+        "DividerVerticalLeft", "DividerVerticalRight" }) do
+        if tal[k] then tal[k]:SetAlpha(0) end
+    end
+    local art = tal.ClassBackground
+    if art then
+        art:SetAlpha(0.5) -- the painting stays, quieter, so the talents stand out
+        local edge = Own(CreateFrame("Frame", nil, tal))
+        edge:SetPoint("TOPLEFT", art, "TOPLEFT", 6, 0)
+        edge:SetPoint("BOTTOMRIGHT", art, "BOTTOMRIGHT", -6, 0)
+        edge:SetFrameLevel(tal:GetFrameLevel())
+        W.Border(edge, 1, SHEET.line, "BORDER")
+        for i = 1, 2 do -- between the trees
+            local line = W.Texture(edge, "BORDER", SHEET.line)
+            line:SetWidth(1)
+            line:SetPoint("TOP", edge, "TOPLEFT", 403 * i - 9, -46)
+            line:SetPoint("BOTTOM", edge, "BOTTOMLEFT", 403 * i - 9, 1)
+        end
+    end
+    for _, t in ipairs(tal.TabSystem and tal.TabSystem.tabs or {}) do Safe(SHEET.TopTab, t) end
+    local money = tal.ClassCurrencyDisplay
+    if money then
+        if money.Border then money.Border:SetAlpha(0) end
+        if money.CurrentAmountContainer then Safe(Box, money.CurrentAmountContainer, SHEET.line, 0, 0) end
+    end
+    Safe(SHEET.SearchRow, tal.SearchBox, tal.SearchOptionsDropdown)
+    Safe(FlatButton, tal.ApplyButton, SHEET.line)
+    Safe(FlatButton, tal.InspectCopyButton, SHEET.line)
+    Safe(FlatButton, tal.ActiveSpec and tal.ActiveSpec.ActivateButton, SHEET.line)
+    if tal.RefreshTreeHeaders then hooksecurefunc(tal, "RefreshTreeHeaders", function() Safe(SHEET.TreeHeaders, tal) end) end
+    Safe(SHEET.TreeHeaders, tal)
+
+    -- the game sets the window's scale each time it opens or places it: ours goes on right after
+    hooksecurefunc(host, "SetScale", function(_, s)
+        if SHEET.tal.busy then return end
+        SHEET.tal.base = tonumber(s) or 1
+        Safe(SHEET.TalentScale)
+    end)
+    CUI.TalentSize = function() Safe(SHEET.TalentScale) end -- the Talent Planner calls it when it opens and closes
+    local function Size() Safe(SHEET.TalentScale) end
+    tal:HookScript("OnShow", Size)
+    tal:HookScript("OnHide", Size)
+    host:HookScript("OnShow", Size) -- opened straight on the spellbook: the talents were put away while the window was closed
+    local ev = CreateFrame("Frame")
+    ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+    ev:SetScript("OnEvent", function() if host:IsShown() then Safe(SHEET.TalentScale) end end)
+    Size()
+end
+
 local LFG_EXTRA_WIDTH = 60 -- extra width on the Group Browser tab
 local function SkinLFG()
     local f = Get("LFGParentFrame")
@@ -5628,6 +5941,7 @@ Skins.list = {
     { key = "damagemeterForever", label = "Damage meter (Blizzard's built-in one)", apply = SkinDamageMeter, addon = "Blizzard_DamageMeter" },
     { key = "characterForever", label = "Character window (Reputation, Skills, PvP, Currency)", apply = SkinCharacterForever },
     { key = "talents",   label = "Talents",   apply = SkinTalents, addon = "Blizzard_TalentUI" },
+    { key = "talentsForever", label = "Talent window and spellbook", apply = SHEET.Talents, addon = "Blizzard_PlayerSpells" },
     { key = "macros",    label = "Macros",    apply = SkinMacros,  addon = "Blizzard_MacroUI" },
     { key = "loot",      label = "Loot window", apply = SkinLoot },
     { key = "questnpc",  label = "Quest dialogs (accept / turn in)", apply = SkinQuestDialog },
@@ -5757,7 +6071,11 @@ CUI:RegisterPage("Skins", function(page)
         CysUIDB.font = v
         CUI:Print("Font changed. Type /reload to apply it.")
     end)
-    extra = extra + 84
+    W.Stepper(page, "Talent window size", function() return tonumber(CysUIDB.talentScale) or 75 end, function(v)
+        CysUIDB.talentScale = v
+        if CUI.TalentSize then CUI.TalentSize() end
+    end, 60, 100, 5, "%"):SetPoint("TOPLEFT", 4, -182 - extra)
+    extra = extra + 112
 
     W.Header(page, "Skins", width):SetPoint("TOPLEFT", 0, -100 - extra)
     local y = -130 - extra

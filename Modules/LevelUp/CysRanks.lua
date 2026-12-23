@@ -33,9 +33,10 @@ db.trainer = db.trainer or {}
 local _, CLASS = UnitClass("player")
 CLASS = CLASS or "?"
 
-local WIDTH, HEIGHT, ROW_H, ROWS = 330, 560, 24, 18
+local WIDTH, HEIGHT, ROW_H, ROWS = 370, 560, 24, 18
 local LIST_TOP = -104
 local QUESTION = 134400
+local TAG_ORDER = { [""] = 0, optional = 1, wait = 2, skip = 3 }
 
 --------------------------------------------------------------------------------
 -- Small helpers
@@ -391,12 +392,15 @@ local function Rebuild()
 
     -- To Train: everything not known; "ready" = your level is high enough (and the trainer agrees, when open)
     local train = {}
-    data.ready, data.readyCost, data.readyUnpriced = 0, 0, 0
+    data.ready, data.readyCost, data.readyUnpriced, data.worthCost, data.spare = 0, 0, 0, 0, 0
     for _, e in pairs(uni) do
         if not e.known then
             e.ready = (e.level or 0) <= level and e.state ~= "unavailable"
+            e.tag, e.why, e.wait = nil, nil, nil
+            if CUI.SpellAdvice then e.tag, e.why, e.wait = CUI.SpellAdvice(e.name, e.rank) end
             if e.ready then
                 data.ready = data.ready + 1
+                if e.tag then data.spare = data.spare + 1 else data.worthCost = data.worthCost + (e.cost or 0) end
                 if e.cost and e.cost > 0 then data.readyCost = data.readyCost + e.cost
                 else data.readyUnpriced = data.readyUnpriced + 1 end
             end
@@ -405,6 +409,10 @@ local function Rebuild()
     end
     table.sort(train, function(a, b)
         if a.ready ~= b.ready then return a.ready end
+        if a.ready then -- what your guide wants first, then what can wait
+            local ta, tb = TAG_ORDER[a.tag or ""] or 0, TAG_ORDER[b.tag or ""] or 0
+            if ta ~= tb then return ta < tb end
+        end
         local la, lb = a.level or 0, b.level or 0
         if la ~= lb then return la < lb end
         if a.name ~= b.name then return a.name < b.name end
@@ -470,6 +478,7 @@ local function Hex(c)
     return string.format("|cFF%02X%02X%02X", math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5))
 end
 local GREY = { 0.50, 0.50, 0.50 }
+local TAG_COLOR = { optional = { 0.56, 0.78, 1 }, wait = { 1, 0.65, 0.35 }, skip = { 0.62, 0.62, 0.62 } }
 local TICK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:14:14|t"
 local CROSS = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:14:14|t"
 
@@ -500,7 +509,7 @@ local function BuildView()
                 view[#view + 1] = { kind = "head", text = "Later levels" }
             end
             view[#view + 1] = {
-                kind = "spell", e = e, dim = not e.ready, mark = e.ready,
+                kind = "spell", e = e, dim = not e.ready, mark = e.ready and not e.tag, tag = e.tag,
                 lv = (e.level or 0) > 0 and tostring(e.level) or "",
                 right = (e.cost and e.cost > 0) and Coins(e.cost) or "",
             }
@@ -630,6 +639,12 @@ local function Summary()
             cost = data.readyCost > 0 and (cost .. " + " .. data.readyUnpriced .. " not priced yet") or "price not known yet"
         end
         local short = data.readyCost > money
+        if data.spare > 0 and data.readyUnpriced == 0 then
+            short = data.worthCost > money
+            local worth = data.worthCost > 0 and Coins(data.worthCost) or "nothing"
+            return "Worth it now:  " .. Hex(T.text) .. worth .. "|r" .. Hex(GREY) .. "    everything: |r" .. Hex(GREY) .. cost .. "|r",
+                "You have:  " .. (short and Hex(T.danger) or Hex(T.text)) .. Coins(money) .. "|r"
+        end
         return "Train now:  " .. Hex(T.text) .. cost .. "|r",
             "You have:  " .. (short and Hex(T.danger) or Hex(T.text)) .. Coins(money) .. "|r"
     elseif tab == "max" then
@@ -658,6 +673,9 @@ local function PaintRows()
             row:Show()
             local head, note = v.kind == "head", v.kind == "note" or v.kind == "line"
             row.rule:SetShown(head)
+            local tc = v.tag and TAG_COLOR[v.tag]
+            row.tag:SetText(tc and (v.tag == "wait" and ("wait for " .. v.e.wait) or v.tag) or "")
+            if tc then row.tag:SetTextColor(tc[1], tc[2], tc[3], v.dim and 0.6 or 1) end
             row.mark:SetShown(v.mark and true or false)
             row.icon:SetShown(not head and not note)
             row.lv:SetShown(not head and not note)
@@ -678,7 +696,7 @@ local function PaintRows()
                 row.right:SetTextColor(GREY[1], GREY[2], GREY[3])
             else
                 row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-                row.name:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
+                row.name:SetPoint("RIGHT", tc and row.tag or row.right, "LEFT", -6, 0)
                 local c = v.dim and GREY or (v.gold and T.accent or T.text)
                 local e, label = v.e, nil
                 if v.kind == "weapon" then
@@ -727,7 +745,23 @@ local function RowTip(self)
         if not f then return end
         local level = MyLevel()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(v.e.name, T.accent[1], T.accent[2], T.accent[3])
+        -- the spell's own tooltip, then what your guide says, then every rank
+        local own = v.e.id and GameTooltip.SetSpellByID and pcall(GameTooltip.SetSpellByID, GameTooltip, v.e.id)
+        if own then
+            GameTooltip:AddLine(" ")
+        else
+            GameTooltip:SetText(v.e.name, T.accent[1], T.accent[2], T.accent[3])
+        end
+        if not v.e.known and (v.e.tag or v.e.why) then
+            local c = TAG_COLOR[v.e.tag or ""]
+            local head = v.e.tag == "optional" and "Optional: buy it if you have gold to spare."
+                or v.e.tag == "skip" and "Skip it for now."
+                or v.e.tag == "wait" and ("Wait until level " .. v.e.wait .. ".")
+            if head then GameTooltip:AddLine(head, c[1], c[2], c[3], true) end
+            local why = v.e.why and v.e.why:gsub("^Optional:%s*", ""):gsub("^%l", string.upper)
+            if why then GameTooltip:AddLine(why, 1, 1, 1, true) end
+            GameTooltip:AddLine(" ")
+        end
         for _, e in ipairs(f) do
             local left = (e.rank and ("Rank " .. e.rank) or "Spell")
                 .. ((e.level or 0) > 0 and ("   level " .. e.level) or "")
@@ -771,7 +805,8 @@ function Refresh()
     if live then
         win.foot:SetText("Reading your trainer now.")
     elseif rec and rec.level then
-        win.foot:SetText("Trainer list last read at level " .. rec.level .. ".")
+        local g = db.tab == "train" and CUI.SpellGuideName and CUI.SpellGuideName()
+        win.foot:SetText("Trainer list last read at level " .. rec.level .. "." .. (g and ("  Tags: " .. g .. " guide.") or ""))
     else
         win.foot:SetText("Open your class trainer once to fill in levels and prices.")
     end
@@ -849,6 +884,8 @@ local function BuildWindow()
         row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         row.right = W.Text(row, 11, T.text, "RIGHT")
         row.right:SetPoint("RIGHT", -6, 0)
+        row.tag = W.Text(row, 10, T.dim, "RIGHT")
+        row.tag:SetPoint("RIGHT", row.right, "LEFT", -8, 0)
         row.name = W.Text(row, 12, T.text)
         row.name:SetWordWrap(false)
         row:SetScript("OnEnter", function(self)
