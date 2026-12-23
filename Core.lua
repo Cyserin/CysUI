@@ -600,6 +600,9 @@ if CysChangelog then
         entries = {
             { version = "0.58.64", date = "2026-12-22",
               added = {
+                  "Nameplates: when a boss fixates or channels on someone in your group, the player's name shows under its cast bar in class color. If it's you, the plate gets a red edge and says ON YOU. A dropdown shows it for every cast, or turns it off (Nameplates page, Casts).",
+                  "Warnings: Fixated on you. A big orange box above the other warnings while a boss's fixate is on you, with the time running down. Its sound stays off while BigWigs is on, which plays its own.",
+                  "Nameplates, target and boss frames: pick which raid debuffs show big from anyone. Each group (armor, Faerie Fire, curses, Judgements and more) can be big, small or off (Nameplates page, Debuffs).",
                   "Roll Tracker: +1 switch on the roll window, for raids. Main spec winners go behind people who haven't won tonight. Right-click a row to correct someone's count.",
                   "Roll Tracker: raid attendance. Every boss pull in a raid saves who was there. Open it with the people button in the window header or /crt att, and copy it as CSV.",
                   "Friends window: manage your raid on the new Raids tab. The leader and assistants drag players to another group, or onto someone to swap them, out of combat. Right-click a player for whisper, leader, assistant, main tank, main assist, master looter, focus and remove. Loot rules, Ready check and Convert to raid are there too.",
@@ -613,6 +616,7 @@ if CysChangelog then
                   "Talent Planner: knows the Talented legacy perk. Levels in the plan start one level earlier per rank (5/5 = first point at level 5). A Talented perk dropdown lets you plan for a character with a different rank.",
               },
               improved = {
+                  "Warriors: Sunder Armor and Expose Armor now sit big at the front of the debuffs on nameplates, the target frame and boss frames, whoever put them on. If your Sunder won't go on, you can see the Rogue's Expose Armor right there.",
                   "Settings: the New page and the gold dots in the sidebar show this version's new things again, and a dot comes back when a page gets something new. New things for one class only show on that class.",
                   "Quest Tracker: with This zone only on, the XP line at the bottom counts just this zone's quests and says Zone instead of Tracked.",
                   "Talent Planner: a plan stops at 51 points, the most you can have at 60.",

@@ -368,9 +368,12 @@ local function OtherMode()
     if db.otherDebuffs == nil then db.otherDebuffs = db.warDebuffs == false and "off" or "raid" end
     return db.otherDebuffs
 end
-local function RaidIDs()
+-- the raid debuffs that show big from anyone (Sunder and Expose Armor first), and the ids of the small row
+local function RaidSets()
     local R = CUI.RaidDebuffs
-    return R and R.AllIDs and R.AllIDs() or nil
+    if not (R and R.Sets) then return {}, nil end
+    local big, small = R.Sets()
+    return big, small
 end
 
 --------------------------------------------------------------------------------
@@ -445,6 +448,63 @@ local function UpdateCast(p)
     end
 end
 UpdateCast = Guard("Nameplate cast bar", UpdateCast)
+
+--------------------------------------------------------------------------------
+-- Who a cast or channel is aimed at, under the cast bar: the fixated player of a boss that fixates. In raids the game
+-- locks the name and even "is it me", so both only go where locked values may go: the name into the text, "is it me"
+-- into the transparency of two layers (the name, or ON YOU with a red edge around the plate).
+--------------------------------------------------------------------------------
+local function MakeAim(p)
+    local a = CreateFrame("Frame", nil, p)
+    a:SetSize(10, 14)
+    a:SetFrameLevel(p:GetFrameLevel() + 4)
+    a.who = CreateFrame("Frame", nil, a)
+    a.who:SetAllPoints(a)
+    a.whoText = a.who:CreateFontString(nil, "OVERLAY")
+    a.whoText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "OUTLINE")
+    a.whoText:SetPoint("TOP", a, "TOP", 0, 0)
+    a.whoText:SetWordWrap(false)
+    a.you = CreateFrame("Frame", nil, a)
+    a.you:SetPoint("TOPLEFT", p, "TOPLEFT", -3, 3)
+    a.you:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 3, -3)
+    W.Border(a.you, 2, { 1, 0.2, 0.15, 1 }, "BORDER")
+    a.youText = a.you:CreateFontString(nil, "OVERLAY")
+    a.youText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(14), "OUTLINE")
+    a.youText:SetPoint("TOP", a, "TOP", 0, 0)
+    a.youText:SetTextColor(1, 0.3, 0.22)
+    a.youText:SetText("ON YOU")
+    a:Hide()
+    return a
+end
+
+local function UpdateAim(p, weakOnly)
+    local a, F, unit = p.aim, CUI.Fixate, p.unit
+    if weakOnly and not (a:IsShown() and a.weak) then return end
+    a:Hide()
+    local mode = DB().aimAt or "channel"
+    -- alone, everything is aimed at you anyway
+    if not F or not unit or mode == "off" or p.nameOnly or not IsInGroup() then return end
+    if Ask(UnitCanAttack, "player", unit) == false then return end
+    local kind, id = F.Now(unit)
+    if not kind or (kind == "cast" and mode ~= "all" and F.Listed(id) ~= true) then return end
+    local got, name, class, me, weak = F.Target(unit)
+    if not got then return end
+    a.weak = weak
+    a.whoText:SetTextColor(1, 1, 1)
+    if Secret(class) or class ~= nil then
+        pcall(function()
+            local c = C_ClassColor and C_ClassColor.GetClassColor and C_ClassColor.GetClassColor(class) or RAID_CLASS_COLORS[class]
+            a.whoText:SetTextColor(c.r, c.g, c.b)
+        end)
+    end
+    a.whoText:SetFormattedText("> %s", name)
+    F.Alpha(a.who, me, 0, 1)
+    F.Alpha(a.you, me, 1, 0)
+    a:ClearAllPoints()
+    a:SetPoint("TOP", DB().castBar and p.cast or p, "BOTTOM", 0, -5)
+    a:Show()
+end
+UpdateAim = Guard("Nameplate cast target", UpdateAim)
 
 --------------------------------------------------------------------------------
 -- A plate
@@ -627,11 +687,13 @@ local function CreatePlate(base)
     p.cast.spark:SetPoint("TOP", p.cast:GetStatusBarTexture(), "TOPRIGHT", 0, 0)
     p.cast.spark:SetPoint("BOTTOM", p.cast:GetStatusBarTexture(), "BOTTOMRIGHT", 0, 0)
     p.cast:Hide()
+    p.aim = MakeAim(p)
 
     NP:ApplySize(p)
 
     p:SetScript("OnEvent", function(self, event)
-        if event:find("^UNIT_SPELLCAST") then UpdateCast(self) return end
+        if event:find("^UNIT_SPELLCAST") then UpdateCast(self); UpdateAim(self) return end
+        if event == "UNIT_TARGET" then UpdateAim(self, true) end
         -- health and threat ticks come often in combat; the debuff icons only need a redraw on aura changes
         self.cysSkipAuras = event ~= "UNIT_AURA" and event ~= "UNIT_FACTION" and event ~= "UNIT_NAME_UPDATE"
         NP:Update(self)
@@ -738,6 +800,7 @@ local function SetNameOnly(p, on)
         p.exec:Hide()
         for _, m in ipairs(p.marks) do m:Hide() end
         p.targetEdge:Hide()
+        p.aim:Hide()
         p.cast:Hide()
         p.cast:SetScript("OnUpdate", nil)
     end
@@ -991,11 +1054,21 @@ local function SilenceBlizzard(base)
     end
 end
 
--- your own debuffs, all of them, in the main row; the raid row holds only what other players put on
+-- the main row: Sunder and Expose Armor (and whatever else is set to big) from anyone, each in its own spot, then all
+-- your own debuffs. The small row holds the rest of what other players put on.
 function NP.AuraGroups()
     local mode = OtherMode()
-    if mode == "all" then return { { key = "mine", filter = "HARMFUL", max = MAX_ALL } } end
-    return { { key = "mine", filter = "HARMFUL|PLAYER", max = MAX_AURAS } } -- everything you put on it, big
+    local groups, listed = {}, {}
+    if mode ~= "off" then
+        for i, b in ipairs((RaidSets())) do
+            local ids = {}
+            for _, id in ipairs(b.ids) do ids[id] = true; listed[id] = true end
+            groups[i] = { key = "big" .. i, filter = "HARMFUL", max = b.max, cand = { includeSpellIDs = ids }, sameLine = true }
+        end
+    end
+    groups[#groups + 1] = { key = "mine", filter = mode == "all" and "HARMFUL" or "HARMFUL|PLAYER",
+        max = mode == "all" and MAX_ALL or MAX_AURAS, cand = next(listed) and { excludeSpellIDs = listed } or nil, sameLine = true }
+    return groups
 end
 
 function NP.MakeAuraBox(p, unit)
@@ -1007,8 +1080,8 @@ function NP.MakeAuraBox(p, unit)
     }) or false
     p.cysAuraCap = nil
     -- raid debuffs from everyone else ("!PLAYER" = not yours): a smaller row above yours (it keeps its spot, so the icons never jump around)
-    local ids = OtherMode() == "raid" and RaidIDs()
-    if ids then
+    local ids = OtherMode() == "raid" and select(2, RaidSets())
+    if ids and next(ids) then
         local rs = max(10, floor(size * 0.7 + 0.5))
         p.cysRaidBox = CysUICompat.AuraContainer(p, unit, {
             point = { "BOTTOMLEFT", p, "TOPLEFT", 0, 18 + size + 3 },
@@ -1184,6 +1257,7 @@ function NP:Add(unit)
     p:Show()
     self:Update(p)
     UpdateCast(p)
+    UpdateAim(p)
     UpdateQuestMark(p)
 end
 
@@ -1207,7 +1281,7 @@ function NP:ApplyAll()
     NP.ApplyFriendlyClicks()
     for _, p in pairs(self.plates) do
         self:ApplySize(p)
-        if p.unit then self:Update(p) end
+        if p.unit then self:Update(p); UpdateAim(p) end
     end
 end
 
@@ -1234,6 +1308,7 @@ function NP.Enable()
     if not DB().plateLook then DB().plateLook = 1; DB().targetMarks = false end
     pcall(NP.RefreshRole)
     pcall(NP.RefreshExecute)
+    if CUI.Fixate then CUI.Fixate.Start() end
     -- learning Execute / Hammer of Wrath (or a respec) turns the execute mark on without a reload
     local sb = CreateFrame("Frame")
     for _, ev in ipairs({ "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB", "PLAYER_LEVEL_UP" }) do pcall(sb.RegisterEvent, sb, ev) end
@@ -1424,6 +1499,29 @@ CUI:RegisterPage("Nameplates", function(page)
     Drop("Other players' debuffs", {
         { "raid", "Raid debuffs (Sunder, curses, Judgements...)" }, { "all", "Every debuff from everyone" }, { "off", "Off: only mine" },
     }, "otherDebuffs", "raid", function() NP.RebuildAuras() end)
+    local R = CUI.RaidDebuffs
+    if R and R.Sets then
+        local head = W.Text(page, 12, T.accent)
+        head:SetPoint("TOPLEFT", 24, y)
+        head:SetText("Raid debuffs from anyone (nameplates, target and boss frames)")
+        y = y - 20
+        for _, g in ipairs(R.BIG) do
+            local lab = W.Text(page, 12, T.text)
+            lab:SetPoint("TOPLEFT", 24, y - 5)
+            lab:SetText(g.label)
+            local dd = W.Dropdown(page, 170, { { "big", "Big, with mine" }, { "small", "Small row" }, { "off", "Off: only mine" } },
+                function() return R.Share(g.key) end, function(v)
+                    R.SetShare(g.key, v)
+                    NP.RebuildAuras()
+                    if CUI.UnitFrames and CUI.UnitFrames.RebuildAuras then CUI.UnitFrames.RebuildAuras() end
+                    if CUI.BossFrames and CUI.BossFrames.RebuildAuras then CUI.BossFrames.RebuildAuras() end
+                end)
+            dd:SetPoint("TOPLEFT", 262, y)
+            dd:Refresh()
+            y = y - 28
+        end
+        y = y - 8
+    end
     Step("Debuff icon size", function() return db.debuffSize or 20 end,
         function(v) db.debuffSize = v; NP.RebuildAuras() end, 12, 36, 2, " px")
 
@@ -1431,6 +1529,9 @@ CUI:RegisterPage("Nameplates", function(page)
     Check("Show a small cast bar", "castBar")
     Check("Show the time left on casts", "castTime")
     Check("Color casts by my interrupt (green when ready)", "kickCast")
+    Drop("Who it is aimed at, under the cast bar (in a group)", {
+        { "channel", "Fixates and channels" }, { "all", "Every cast" }, { "off", "Off" },
+    }, "aimAt", "channel")
 
     Section("Target and mouse")
     Check("Gold frame and extra size for your target", "targetHighlight")

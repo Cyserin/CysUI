@@ -40,6 +40,7 @@ local SIZES = { { "big", "Big" }, { "small", "Small" }, { "off", "Off" } }
 local BIG_ONLY = { { "big", "On" }, { "off", "Off" } }
 local SMALL_ONLY = { { "small", "On" }, { "off", "Off" } }
 local KINDS = {
+    { key = "fixate",  label = "Fixated on you",          show = "big",   sound = true, opts = BIG_ONLY },
     { key = "combat",  label = "In and out of combat",    show = "small", sound = false },
     { key = "loose",   label = "Loose mob (tank)",        show = "big",   sound = true },
     { key = "taunt",   label = "Taunt failed",            show = "big",   sound = true },
@@ -386,6 +387,240 @@ end
 CUI.WarnWho = Who
 
 --------------------------------------------------------------------------------
+-- Fixates: a mob that picks one player and chases them. In a raid WoW Forever locks which spell it is, who it is on and
+-- even whether that is you. A locked yes / no can still drive a frame's transparency, so the "on you" banner is drawn
+-- for every such channel and the game itself makes it visible only for the player it is on. No code here can tell
+-- which of the two happened, so the banner has its own spot above the warnings instead of a line in their list.
+--   Fix.IDS       fixate spells (add new raids' here)
+--   Fix.Now(unit)     "cast" / "channel", spell id, name, icon (the last three may be locked)
+--   Fix.Listed(id)    true / false, nil when the id is locked
+--   Fix.Target(unit)  got, name, class, me, weak (weak = only who the mob is looking at, me not known)
+--------------------------------------------------------------------------------
+local Fix = { IDS = {
+    [1308207] = true, -- Khalith (The Barrow Deeps): Fixate
+    [1308908] = true, -- Sonya Darkhallow (The Barrow Deeps): Mark of the Raven
+    [1327369] = true, -- The Wild King (Hyjal Summit): Fixate
+} }
+CUI.Fixate = Fix
+
+function Fix.Now(unit)
+    local name, _, tex, id
+    name, _, tex, _, _, _, _, _, id = UnitCastingInfo(unit)
+    if Secret(name) or name ~= nil then return "cast", id, name, tex end
+    if not UnitChannelInfo then return end
+    name, _, tex, _, _, _, _, id = UnitChannelInfo(unit)
+    if Secret(name) or name ~= nil then return "channel", id, name, tex end
+end
+
+function Fix.Listed(id)
+    if Secret(id) or id == nil then return nil end
+    return Fix.IDS[id] == true
+end
+
+local aimed = {} -- unit -> the target of the cast it just started: a channel right after it goes to the same player
+function Fix.Target(unit)
+    local ok, name
+    if UnitSpellTargetName then ok, name = pcall(UnitSpellTargetName, unit) end
+    if ok and (Secret(name) or name ~= nil) then
+        local okC, class = pcall(UnitSpellTargetClass, unit)
+        local okM, me = pcall(PlayerIsSpellTarget, unit)
+        if not okC then class = nil end
+        if not okM then me = nil end
+        aimed[unit] = { t = GetTime(), name = name, class = class, me = me }
+        return true, name, class, me, false
+    end
+    local a = aimed[unit]
+    if a and GetTime() - a.t <= 2 then return true, a.name, a.class, a.me, false end
+    ok, name = pcall(UnitName, unit .. "target")
+    if ok and (Secret(name) or name ~= nil) then
+        local okC, _, class = pcall(UnitClass, unit .. "target")
+        if not okC then class = nil end
+        return true, name, class, nil, true
+    end
+    return false
+end
+
+-- transparency from a yes / no the game may have locked; not known = no
+function Fix.Alpha(frame, v, yes, no)
+    if Secret(v) then
+        if not (frame.SetAlphaFromBoolean and pcall(frame.SetAlphaFromBoolean, frame, v, yes, no)) then frame:SetAlpha(no) end
+    else
+        frame:SetAlpha(v and yes or no)
+    end
+end
+
+-- the look of a big warning
+local function DressBanner(f, solid)
+    f:SetSize(WIDTH, BIG_H)
+    local c = COLORS.orange
+    local out = W.Texture(f, "BACKGROUND", c, -3)
+    out:SetPoint("TOPLEFT", -1, 1); out:SetPoint("BOTTOMRIGHT", 1, -1)
+    W.Texture(f, "BACKGROUND", { 0, 0, 0, 1 }, -2):SetAllPoints()
+    local ink = W.Texture(f, "BACKGROUND", { INK[1], INK[2], INK[3], solid and 1 or INK[4] }, -1)
+    ink:SetPoint("TOPLEFT", 1, -1); ink:SetPoint("BOTTOMRIGHT", -1, 1)
+    f.icon = f:CreateTexture(nil, "ARTWORK")
+    f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    f.icon:SetSize(38, 38)
+    f.icon:SetPoint("LEFT", 5, 1)
+    f.title = W.Text(f, 20, c, "LEFT")
+    f.title:SetPoint("LEFT", 54, 10)
+    f.title:SetWidth(WIDTH - 66)
+    f.title:SetWordWrap(false)
+    f.sub = W.Text(f, 15, WHITE, "LEFT")
+    f.sub:SetPoint("LEFT", 54, -10)
+    f.sub:SetWidth(WIDTH - 66)
+    f.sub:SetWordWrap(false)
+    for _, fs in ipairs({ f.title, f.sub }) do fs:SetShadowColor(0, 0, 0, 0.9); fs:SetShadowOffset(1, -1) end
+end
+
+local banners, starts = {}, 0
+local function HideBanner(unit) if banners[unit] then banners[unit]:Hide() end end
+local function HideBanners() for _, b in pairs(banners) do b:Hide() end end
+local function Banner(unit)
+    local b = banners[unit]
+    if not b then
+        b = CreateFrame("Frame", nil, Spot())
+        DressBanner(b)
+        b:SetPoint("BOTTOM", holder, "TOP", 0, GAP + 2)
+        b:SetClampedToScreen(true)
+        b.bar = CreateFrame("StatusBar", nil, b)
+        b.bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+        b.bar:SetStatusBarColor(COLORS.orange[1], COLORS.orange[2], COLORS.orange[3])
+        b.bar:SetPoint("BOTTOMLEFT", 1, 1); b.bar:SetPoint("BOTTOMRIGHT", -1, 1)
+        b.bar:SetHeight(2)
+        b:Hide()
+        banners[unit] = b
+    end
+    return b
+end
+
+local function OnChannel(unit)
+    HideBanner(unit)
+    if Show("fixate") == "off" or not IsInGroup() then return end
+    local okA, attack = pcall(UnitCanAttack, "player", unit)
+    if not okA or (not Secret(attack) and not attack) then return end
+    local kind, id, name, tex = Fix.Now(unit)
+    if kind ~= "channel" then return end
+    local listed = Fix.Listed(id)
+    if listed == false then return end
+    -- a locked spell could be anything: only a boss's channel counts then
+    if listed == nil and not unit:find("^boss") and Plain(UnitLevel(unit)) ~= -1 then return end
+    local got, _, _, me, weak = Fix.Target(unit)
+    if not got or weak then return end
+    if not Secret(me) and not me then return end
+    local b = Banner(unit)
+    b.icon:SetTexture(tex)
+    b.title:SetFormattedText("%s on you", name)
+    b.sub:SetFormattedText("%s is after you", UnitName(unit))
+    local okD, dur
+    if UnitChannelDuration then okD, dur = pcall(UnitChannelDuration, unit) end
+    CysUICompat.RunLockedCastBar(b.bar, "channel", okD and dur or nil)
+    Fix.Alpha(b, me, 1, 0)
+    b:Show()
+    starts = starts + 1
+    local n = starts
+    b.n = n
+    C_Timer.After(30, function() if b.n == n then b:Hide() end end) -- in case the end never reaches us
+end
+OnChannel = CysUICompat.Guard("Fixate warning", OnChannel)
+
+-- called by the nameplates and by the warnings, whichever is on
+function Fix.Start()
+    if Fix.started then return end
+    Fix.started = true
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_CHANNEL_START",
+        "UNIT_SPELLCAST_CHANNEL_STOP", "NAME_PLATE_UNIT_REMOVED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do pcall(ev.RegisterEvent, ev, e) end
+    ev:SetScript("OnEvent", function(_, event, unit)
+        if event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_ENTERING_WORLD" then
+            wipe(aimed)
+            HideBanners()
+            if Fix.warn then Fix.Sounds() end
+            return
+        end
+        if type(unit) ~= "string" or not (unit:find("^nameplate%d") or unit:find("^boss%d")) then return end
+        if event == "UNIT_SPELLCAST_START" then
+            aimed[unit] = nil
+            if IsInGroup() then Fix.Target(unit) end
+        elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
+            if Fix.warn then OnChannel(unit) end
+        elseif event == "UNIT_SPELLCAST_CHANNEL_STOP" then
+            aimed[unit] = nil
+            HideBanner(unit)
+        else -- cast stopped early, or the plate is gone
+            aimed[unit] = nil
+            if event == "NAME_PLATE_UNIT_REMOVED" then HideBanner(unit) end
+        end
+    end)
+end
+
+-- The sound comes from the game itself, when one of the listed debuffs lands on you. BigWigs sets up the same thing for
+-- its bosses, so ours stays quiet when BigWigs is on. The game takes no new ones during a boss fight: tried again after.
+local sounds
+function Fix.Sounds()
+    local want = Fix.warn and Show("fixate") ~= "off" and Sound("fixate")
+        and not (C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("BigWigs"))
+    if not (C_UnitAuras and C_UnitAuras.AddAuraSound and C_UnitAuras.RemoveAuraSound) then return end
+    if want and not sounds then
+        for id in pairs(Fix.IDS) do
+            local ok, handle = pcall(C_UnitAuras.AddAuraSound, 0, -- 0 = when it lands
+                { spellID = id, unitToken = "player", outputChannel = "master", throttleSeconds = 2, soundFileName = "Interface\\AddOns\\CysUI\\Media\\Fixate.ogg" })
+            if ok and handle ~= nil then sounds = sounds or {}; sounds[#sounds + 1] = handle end
+        end
+    elseif not want and sounds then
+        for _, handle in ipairs(sounds) do pcall(C_UnitAuras.RemoveAuraSound, handle) end
+        sounds = nil
+    end
+end
+
+-- Second way in, for fixates that are only a debuff: the game shows this banner while a listed debuff is on you. It only
+-- does so for debuffs it doesn't lock; for the others it draws nothing.
+local debuffBox
+function Fix.Debuff()
+    local on = Fix.warn and Show("fixate") ~= "off"
+    if debuffBox == nil and on and not InCombatLockdown() then
+        debuffBox = CysUICompat.AuraContainer(Spot(), "player", { point = { "BOTTOM", holder, "TOP", 0, GAP + 2 }, groups = {} }) or false
+        if debuffBox then
+            local ok, f = pcall(debuffBox.AddAuraSlot, debuffBox, "fixate", "HARMFUL", { candidateFilters = { includeSpellIDs = Fix.IDS },
+                initializeFrame = function(button)
+                    pcall(button.SetMouseClickEnabled, button, false)
+                    pcall(button.SetMouseMotionEnabled, button, false)
+                    pcall(button.SetFrameLevel, button, holder:GetFrameLevel() + 20)
+                    DressBanner(button, true)
+                    button.title:SetText("Fixated on you")
+                    button.sub:SetText("Move away from it")
+                    pcall(button.SetIcon, button, button.icon)
+                end })
+            if ok and f then
+                pcall(f.ClearAllPoints, f)
+                pcall(f.SetPoint, f, "BOTTOM", holder, "TOP", 0, GAP + 2)
+                pcall(debuffBox.UpdateAllAuras, debuffBox)
+            end
+        end
+    end
+    if debuffBox then pcall(debuffBox.SetEnabled, debuffBox, on and true or false); debuffBox:SetShown(on and true or false) end
+end
+
+function Fix.Refresh()
+    if not Fix.warn then return end
+    if Show("fixate") == "off" then HideBanners() end
+    Fix.Sounds()
+    Fix.Debuff()
+end
+
+function Fix.Test()
+    if Show("fixate") == "off" then return end
+    local b = Banner("test")
+    b.icon:SetTexture("Interface\\Icons\\Ability_Hunter_SniperShot")
+    b.title:SetText("Fixate on you")
+    b.sub:SetText("Khalith is after you")
+    b.bar:SetMinMaxValues(0, 1); b.bar:SetValue(0.7)
+    b:SetAlpha(1)
+    b:Show()
+    C_Timer.After(7, function() b:Hide() end)
+end
+
+--------------------------------------------------------------------------------
 -- What to watch
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
@@ -395,6 +630,9 @@ CysUI:RegisterModule({
     body = function()
 local db = DB()
 Spot()
+Fix.warn = true
+Fix.Start()
+C_Timer.After(1, Fix.Refresh)
 
 local function Ask(fn, ...)
     if not fn then return nil end
@@ -1113,6 +1351,7 @@ function CUI.WarnTest()
         One("4", { size = "big", kind = "raid", color = "gold", icon = "Interface\\Icons\\INV_Misc_Note_01", raw = true, hold = 5,
             text = "Emberlyn is the bomb, ranged spread out now", sub = "%s, raid leader", sa = "Bulwark" })
     end)
+    Fix.Test()
     if CUI.MissingTest then C_Timer.After(14, CUI.MissingTest) end
 end
 
@@ -1140,6 +1379,7 @@ CUI:RegisterPage("Warnings", function(page)
         if CUI.Durability then CUI.Durability.Update() end
         if CUI.MissingRefresh then CUI.MissingRefresh() end
         if CUI.WarnRaidSwitch then CUI.WarnRaidSwitch() end
+        Fix.Refresh()
     end
     local function Head(text)
         W.Header(page, text, width):SetPoint("TOPLEFT", 0, y)
@@ -1157,7 +1397,7 @@ CUI:RegisterPage("Warnings", function(page)
                 W.Dropdown(page, 150, k.opts or SIZES, function() return Show(k.key) end,
                     function(v) db.show[k.key] = v; Changed() end):SetPoint("TOPLEFT", X1, y)
                 W.Dropdown(page, 100, { { true, "On" }, { false, "Off" } }, function() return Sound(k.key) end,
-                    function(v) db.snd[k.key] = v end):SetPoint("TOPLEFT", X2, y)
+                    function(v) db.snd[k.key] = v; Fix.Refresh() end):SetPoint("TOPLEFT", X2, y)
                 y = y - 28
             end
         end
@@ -1235,6 +1475,7 @@ CUI:RegisterPage("Warnings", function(page)
         { "One spot", "everything shows in the same place, at most three lines, the most urgent on top. The box in Layout mode is called Warnings." },
         { "Colors", "orange = act now, yellow = fix it when you can, blue = your co-tank has it, green = good news, gold = your raid leader." },
         { "The thin line", "runs down with the time left. A full line stays until the problem is gone." },
+        { "Fixated on you", "sits just above the other warnings while a boss is after you. Its sound stays off when BigWigs is on, which plays its own." },
         { "Tank or not", "goes by your group role, else by your talents or form, the same as the nameplates. You can set it under Nameplates > Threat coloring." },
         { "Loose mobs", "are mobs you had that went to someone who is not a tank. Your co-tank needs the Tank role (or main tank) in the group." },
         { "Missing list", "shows only what is missing. Flask: when you carry one and it isn't on. Potions and reagents: once you have carried a few, when they run low." },

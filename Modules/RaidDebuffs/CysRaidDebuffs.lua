@@ -25,7 +25,7 @@ R.LIST = {
     { name = "Shadow Weaving",        ids = { 15258 } },
     { name = "Winter's Chill",        ids = { 12579 } },
     { name = "Fire Vulnerability",    ids = { 22959 } },
-    { name = "Judgements",            ids = { 20185, 20344, 20345, 20346, 20186, 20354, 20355,
+    { name = "Judgements", max = 3,   ids = { 20185, 20344, 20345, 20346, 20186, 20354, 20355,
                                               21183, 20188, 20300, 20301, 20302, 20303 } },
     { name = "Demoralizing Shout",    ids = { 1160, 6190, 11554, 11555, 11556 } },
     { name = "Demoralizing Roar",     ids = { 99, 1735, 9490, 9747, 9898 } },
@@ -36,6 +36,44 @@ R.LIST = {
     { name = "Insect Swarm",          ids = { 5570, 24974, 24975, 24976, 24977 } },
     { name = "Spell Vulnerability",   ids = { 23605 } }, -- Nightfall
 }
+
+-- Which of these show big, whoever cast them, on nameplates, the target frame and boss frames (Nameplates page).
+-- "big" = with your own debuffs, "small" = in the small row, "off" = only when it is yours.
+R.BIG = {
+    { key = "armor",  label = "Sunder Armor, Expose Armor", names = { "Sunder Armor", "Expose Armor" } },
+    { key = "faerie", label = "Faerie Fire", names = { "Faerie Fire" } },
+    { key = "attack", label = "Demo Shout / Roar, Thunder Clap", names = { "Demoralizing Shout", "Demoralizing Roar", "Thunder Clap" } },
+    { key = "curse",  label = "Warlock curses", names = { "Curse of Recklessness", "Curse of the Elements", "Curse of Shadow" } },
+    { key = "judge",  label = "Judgements", names = { "Judgements" } },
+    { key = "spell",  label = "Spell damage debuffs", names = { "Shadow Vulnerability", "Shadow Weaving", "Winter's Chill",
+        "Fire Vulnerability", "Stormstrike", "Spell Vulnerability" } },
+    { key = "other",  label = "Hunter's Mark, stings, Insect Swarm", names = { "Hunter's Mark", "Scorpid Sting", "Insect Swarm" } },
+}
+function R.Share(key)
+    local big = CysUIDB and CysUIDB.raiddebuffs and CysUIDB.raiddebuffs.big
+    if big and big[key] then return big[key] end
+    local _, class = UnitClass("player")
+    return key == "armor" and class == "WARRIOR" and "big" or "small"
+end
+function R.SetShare(key, v)
+    CysUIDB.raiddebuffs = CysUIDB.raiddebuffs or {}
+    CysUIDB.raiddebuffs.big = CysUIDB.raiddebuffs.big or {}
+    CysUIDB.raiddebuffs.big[key] = v
+end
+-- the big ones in a fixed order ({ key, ids, max }), then two id sets: the small row's and the switched off ones
+function R.Sets()
+    local byName, big, small, off = {}, {}, {}, {}
+    for _, c in ipairs(R.LIST) do byName[c.name] = c end
+    for _, g in ipairs(R.BIG) do
+        local mode = R.Share(g.key)
+        for _, name in ipairs(g.names) do
+            local c = byName[name]
+            if mode == "big" then big[#big + 1] = { key = g.key, ids = c.ids, max = c.max or 1 }
+            else for _, id in ipairs(c.ids) do (mode == "off" and off or small)[id] = true end end
+        end
+    end
+    return big, small, off
+end
 
 local allIDs
 function R.AllIDs()

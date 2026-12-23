@@ -69,7 +69,7 @@ local function BossDebuffs(f)
     for i, d in ipairs(CUI.UnitFrames.MyDebuffs()) do
         local ids = {}
         for _, id in ipairs(d.ids) do ids[id] = true; listed[id] = true end
-        groups[#groups + 1] = { key = "set" .. i, filter = d.any and "HARMFUL" or "HARMFUL|PLAYER", max = 1, cand = { includeSpellIDs = ids }, sameLine = true }
+        groups[#groups + 1] = { key = "set" .. i, filter = d.any and "HARMFUL" or "HARMFUL|PLAYER", max = d.max or 1, cand = { includeSpellIDs = ids }, sameLine = true }
     end
     groups[#groups + 1] = { key = "mine", filter = "HARMFUL|PLAYER", max = #groups > 0 and 2 or 4, cand = { excludeSpellIDs = listed }, sameLine = true }
     f.cysBossAuras = Compat.AuraContainer(f, f.unit, {
@@ -77,6 +77,8 @@ local function BossDebuffs(f)
         size = db.debuffSize, gap = 3, lineWidth = 400, timerText = "bottom", lowTime = true, countInside = true, noMouse = true, groups = groups,
     })
 end
+
+function BF.RebuildAuras() for _, f in ipairs(BF.bosses) do BossDebuffs(f) end end
 
 local function BuildBosses()
     local UF, BL = CUI.UnitFrames, CUI.BigLook

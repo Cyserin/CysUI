@@ -148,9 +148,31 @@ local MY_DEBUFFS = {
     },
 }
 
-function UF.MyDebuffs() -- the list of your class (boss frames show the same ones)
+-- The big debuffs in order: Sunder and Expose Armor, the list of your class, then whatever else is set to show big from
+-- anyone (Nameplates page). Also returns the ids that are switched off for other players. Boss frames use the same list.
+function UF.MyDebuffs()
     local _, class = UnitClass("player")
-    return MY_DEBUFFS[class] or {}
+    local R = CUI.RaidDebuffs
+    if not (R and R.Sets) then return MY_DEBUFFS[class] or {}, {} end
+    local big, _, off = R.Sets()
+    local out, done = {}, {}
+    local function Add(first)
+        for _, b in ipairs(big) do
+            if (b.key == "armor") == first and not done[b.ids[1]] then
+                out[#out + 1] = { any = true, ids = b.ids, max = b.max }
+                for _, id in ipairs(b.ids) do done[id] = true end
+            end
+        end
+    end
+    Add(true)
+    for _, d in ipairs(MY_DEBUFFS[class] or {}) do
+        if not done[d.ids[1]] then
+            out[#out + 1] = { any = d.any and not off[d.ids[1]], ids = d.ids }
+            for _, id in ipairs(d.ids) do done[id] = true end
+        end
+    end
+    Add(false)
+    return out, off
 end
 
 function UF.DebuffsUnder()
@@ -161,19 +183,21 @@ local function BuildDebuffBox(f)
     local size = DB().debuffSize or 36
     local small = floor(size * 2 / 3 + 0.5)
     local groups, listed, shared = {}, {}, {}
-    local _, class = UnitClass("player")
-    for i, d in ipairs(MY_DEBUFFS[class] or {}) do
+    local list, off = UF.MyDebuffs()
+    f.cysSetMax = {}
+    for i, d in ipairs(list) do
         local ids = {}
         for _, id in ipairs(d.ids) do ids[id] = true; listed[id] = true; if d.any then shared[id] = true end end
-        groups[#groups + 1] = { key = "set" .. i, filter = d.any and "HARMFUL" or "HARMFUL|PLAYER", max = 1,
+        groups[#groups + 1] = { key = "set" .. i, filter = d.any and "HARMFUL" or "HARMFUL|PLAYER", max = d.max or 1,
                                 cand = { includeSpellIDs = ids }, sameLine = true }
+        f.cysSetMax[i] = d.max or 1
     end
     f.cysSetCount = #groups
     groups[#groups + 1] = { key = "mine", filter = "HARMFUL|PLAYER", max = 10, cand = { excludeSpellIDs = listed }, sameLine = true }
     local raid, known = {}, {}
     for id in pairs(CUI.RaidDebuffs and CUI.RaidDebuffs.AllIDs() or {}) do
         known[id] = true
-        if not shared[id] then raid[id] = true end
+        if not shared[id] and not off[id] then raid[id] = true end
     end
     for id in pairs(shared) do known[id] = true end
     groups[#groups + 1] = { key = "raid", filter = "HARMFUL|!PLAYER", max = 10, size = small, cand = { includeSpellIDs = raid } }
@@ -201,7 +225,7 @@ local function DebuffRows(f)
     if f.cysDebuffState == state then return end
     f.cysDebuffState = state
     local Cap = CysUICompat.AuraContainerCap
-    for i = 1, f.cysSetCount or 0 do Cap(box, "set" .. i, friend and 0 or 1) end
+    for i = 1, f.cysSetCount or 0 do Cap(box, "set" .. i, friend and 0 or f.cysSetMax[i] or 1) end
     Cap(box, "mine", friend and 0 or 10)
     Cap(box, "raid", (friend or others == "none") and 0 or 10)
     Cap(box, "others", (not friend and others == "all") and 8 or 0)

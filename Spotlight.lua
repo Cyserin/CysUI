@@ -17,6 +17,18 @@ local T = W.T
 local SPOTLIGHT = {
     version = "0.58.64",
     items = { -- class = "DRUID": only listed on that class
+        { title = "Who a boss is after", page = "Nameplates", module = "nameplates",
+          icon = "Interface\\Icons\\Ability_Hunter_SniperShot",
+          text = "A boss that fixates or channels on someone shows the player's name under its cast bar. On you: a red edge and ON YOU.",
+          where = "Frames & Combat: Nameplates, under Casts."},
+        { title = "Fixated on you", page = "Warnings", module = "alerts",
+          icon = "Interface\\Icons\\Ability_Hunter_Pet_Spider",
+          text = "A big box above the other warnings while a boss is after you. Press Show examples on the page to see it.",
+          where = "Warnings page, first row."},
+        { title = "Raid debuffs, big from anyone", page = "Nameplates", module = "nameplates",
+          icon = "Interface\\Icons\\Ability_Warrior_Sunder",
+          text = "Choose which debuffs from other players show as big as yours on nameplates, target and boss frames. Warriors start with Sunder and Expose Armor.",
+          where = "Frames & Combat: Nameplates, under Debuffs."},
         { title = "Curse and Bane buttons", page = "Curses & Shards", module = "warlock", class = "WARLOCK",
           icon = "Interface\\Icons\\Spell_Shadow_CurseOfSargeras",
           text = "A button for your Curse and one for your Bane. Hold Alt and point at one to pick another, in combat too. The page makes a macro for each, for your action bars.",
