@@ -598,9 +598,17 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.69",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.70",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.70", date = "2026-12-23",
+              improved = {
+                  "Level-up pop-up: it leaves by itself after 5 seconds, also when it asks about your next planned talent. No answer counts as Not now, so nothing is learned and it asks again at your next level or login. Pick 3 to 20 seconds on the Level-Up Spells page.",
+              },
+              fixed = {
+                  "Warnings: the unspent talent points bar no longer sits behind the level-up pop-up, which already shows your new point.",
+              },
+            },
             { version = "0.58.69", date = "2026-12-23",
               improved = {
                   "Consumables: the HP Potion macro goes on to your Healthstone once you have drunk a potion, so the next press uses the stone while the potion is on cooldown. One press never uses both, and it starts with the potion again after the fight. Without a potion it uses the Healthstone. Switch it off on the Consumables page.",

@@ -906,7 +906,8 @@ local function UnspentTalents()
     end
     return 0
 end
-local function CheckTalents()
+local function CheckTalents(leveled)
+    if CUI.LevelPop and CUI.LevelPop.Tells and CUI.LevelPop.Tells(leveled) then return end -- the level-up pop-up says it
     if Show("talents") == "off" or (UnitLevel("player") or 0) < 10 then return end
     local n = UnspentTalents()
     if n > 0 then
@@ -1311,14 +1312,14 @@ ev:SetScript("OnEvent", function(_, event, unit, ...)
         C_Timer.After(2, CheckZeroXP)
         if not loggedIn then
             loggedIn = true
-            C_Timer.After(6, CheckTalents)
+            C_Timer.After(6, function() CheckTalents(false) end)
             C_Timer.After(8, CheckLegacy)
         end
         C_Timer.After(5, function() CheckPet(false) end)
         ScanPotions()
         CountSoon()
     elseif event == "PLAYER_LEVEL_UP" then
-        C_Timer.After(3, CheckTalents)
+        C_Timer.After(3, function() CheckTalents(true) end)
         C_Timer.After(1, CheckZeroXP)
     elseif event == "BAG_UPDATE_COOLDOWN" then
         ScanPotions()

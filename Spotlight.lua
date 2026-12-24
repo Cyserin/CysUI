@@ -17,9 +17,14 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.69", -- shown on the page and the pop-up
+    version = "0.58.70", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Level-up pop-up leaves by itself", since = "0.58.70", page = "Level-Up Spells", module = "levelup",
+          icon = "Interface\\Icons\\Spell_Holy_InnerFire",
+          text = "After 5 seconds it is gone, also when it asks about your next planned talent. No answer counts as Not now.",
+          where = "Pick 3 to 20 seconds on the Level-Up Spells page.",
+          lines = { "Pop-up stays on screen" }},
         { title = "Potion, then Healthstone", since = "0.58.69", page = "Consumables", module = "consumables",
           icon = "Interface\\Icons\\INV_Stone_04",
           text = "The HP Potion macro uses your Healthstone on the next press while the potion is on cooldown. One press never uses both.",
@@ -30,10 +35,6 @@ local SPOTLIGHT = {
           text = "The quest XP on the experience bar and under the Quest Tracker counts the tracked quests that are ready to turn in, so you see what your next trip to the quest givers is worth.",
           where = "Track a finished quest and it counts, untrack it and it doesn't.",
           lines = { "Include turn-in XP in the tooltip", "Show XP from tracked quests ready to turn in on the bar" }},
-        { title = "Disenchant: add all gear, ignore items", since = "0.58.68", page = "Bags", module = "bags",
-          icon = "Interface\\Icons\\INV_Enchant_Disenchant",
-          text = "One button puts every green, blue and epic in your bags on the disenchant list. Gear in a saved equipment set, pinned items and ignored items stay out of it. Right-click an item to ignore it, and Ignored items shows them all.",
-          where = "Enchanters: the Disenchant button in the bags, then Add all gear at the bottom."},
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do

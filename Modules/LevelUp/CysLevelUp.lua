@@ -15,7 +15,7 @@ local CUI = CysUI
 local W = CUI.W
 local T = W.T
 
-local DEFAULTS = { onLevel = true, onTrainer = false, hold = 8, popSize = "medium", showNotes = false, char = {}, asked = {}, askedDual = {} } -- char / asked / askedDual: per character
+local DEFAULTS = { onLevel = true, onTrainer = false, hold = 5, popSize = "medium", showNotes = false, char = {}, asked = {}, askedDual = {} } -- char / asked / askedDual: per character
 
 local function DB()
     CysUIDB = CysUIDB or {}
@@ -23,6 +23,8 @@ local function DB()
     local db = CysUIDB.levelup
     -- 0.58.67: the box no longer opens by itself (once; the switch for the trainer is still there)
     if not db.popup then db.popup = 1; db.onTrainer = false end
+    -- 0.58.70: 5 seconds instead of 8 (once; pick another time on the page)
+    if db.popup < 2 then db.popup = 2; if db.hold == 8 then db.hold = 5 end end
     for k, v in pairs(DEFAULTS) do
         if db[k] == nil then
             if type(v) == "table" then db[k] = {} else db[k] = v end
@@ -555,7 +557,8 @@ end
 -- The pop-up when you level: once, in the look of the Kill Streak pop-up, gone by itself. Your new level, talent
 -- points, and the spells that are new at exactly that level (what you skipped before is only in the box).
 -- The Talent Planner puts its question here too (CUI.LevelPop.Ask): one line with Learn / Not now under the rest. The
--- pop-up then stays until you answer. In a fight the question steps aside and comes back after it.
+-- pop-up leaves by itself with the question on it too: no answer counts as Not now. In a fight the question steps
+-- aside and comes back after it.
 --------------------------------------------------------------------------------
 local Pop -- Pop(from, to, points, o): o.all = also spells you know (examples), o.still = stays (Layout mode)
 local popShown
@@ -608,11 +611,23 @@ do
         end
         if s.still then return end
         words:SetAlpha(math.min(1, t / 0.1))
-        if askRow:IsShown() and not (ask and ask.sample) then s.hold = t + 0.3 end -- waits for your answer
+        -- about to click: it doesn't fade under your mouse (5 seconds more at most, for a mouse that just rests there)
+        if not s.gone and askRow:IsShown() and t > s.hold - 0.5 and (askRow.yes:IsMouseOver() or askRow.no:IsMouseOver()) then
+            s.last = s.last or s.hold + 5
+            s.hold = math.min(s.last, t + 0.5)
+        end
         if t > s.hold then
             s.gone = true
             box2:SetAlpha(math.max(0, 1 - (t - s.hold) / 0.6))
-            if t >= s.hold + 0.6 then popShown = nil; if ask and ask.sample then ask = nil end; askRow:Hide(); box2:Hide() end
+            if t >= s.hold + 0.6 then
+                -- the question was up and got no answer: Not now (hidden by a fight it stays open)
+                local a = ask and (ask.sample or askRow:IsShown()) and ask or nil
+                if a then ask = nil end
+                popShown = nil
+                askRow:Hide()
+                box2:Hide()
+                if a and a.no then a.no() end
+            end
         end
     end
 
@@ -781,6 +796,12 @@ do
         askRow:Show()
     end
 
+    -- the question came later than the pop-up it sits in: it gets its full time too
+    local function AskNow()
+        DrawAsk()
+        if askRow:IsShown() then popShown.hold = math.max(popShown.hold, GetTime() - popShown.born + popShown.first) end
+    end
+
     -- the big number, the title and the line under it
     local function Header(number, head, parts)
         local Compat = CysUICompat
@@ -882,8 +903,12 @@ do
         BuildPop()
         ask = a
         if gained or InCombatLockdown() then return true end
-        if popShown and not popShown.still and not popShown.gone then DrawAsk() elseif not popShown or popShown.gone then AskAlone() end
+        if popShown and not popShown.still and not popShown.gone then AskNow() elseif not popShown or popShown.gone then AskAlone() end
         return true
+    end
+    -- the pop-up tells about talent points itself, so Warnings can leave it out (leveled = you just gained a level)
+    function CUI.LevelPop.Tells(leveled)
+        return CUI.LevelPop.on and (leveled and DB().onLevel or CUI.LevelPop.Asking()) and true or false
     end
     function CUI.LevelPop.Asking() return ask ~= nil and not ask.sample end
     function CUI.LevelPop.CloseAsk()
@@ -902,7 +927,7 @@ do
                 elseif popShown and not popShown.still then popShown.hold = math.max(popShown.first, GetTime() - popShown.born) end
             end
         elseif CUI.LevelPop.Asking() and not gained then
-            if popShown and not popShown.gone then DrawAsk() else AskAlone() end
+            if popShown and not popShown.gone then AskNow() else AskAlone() end
         end
     end
     hooksecurefunc(CUI, "SetLayoutMode", function(_, on)
@@ -1217,7 +1242,7 @@ CUI:RegisterPage("Level-Up Spells", function(page)
         W.Dropdown(page, 230, opts, function() return db[key] end, function(v) db[key] = v; CUI.LevelPop.Example() end):SetPoint("TOPLEFT", 206, y)
         y = y - 28
     end
-    Pick("Pop-up stays on screen", "hold", { { 5, "5 seconds" }, { 8, "8 seconds" }, { 12, "12 seconds" }, { 20, "20 seconds" } })
+    Pick("Pop-up stays on screen", "hold", { { 3, "3 seconds" }, { 5, "5 seconds" }, { 8, "8 seconds" }, { 12, "12 seconds" }, { 20, "20 seconds" } })
     Pick("Pop-up size", "popSize", { { "small", "Small" }, { "medium", "Medium" }, { "large", "Large" } })
     y = y - 4
     Check("Open the Spell Scout box at my trainer", "onTrainer")
