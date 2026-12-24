@@ -17,24 +17,18 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.70", -- shown on the page and the pop-up
+    version = "0.58.71", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Character Cam", since = "0.58.71", page = "Character Cam", module = "charcam",
+          icon = "Interface\\Icons\\INV_Misc_Spyglass_03",
+          text = "Streaming without a camera? Your own character stands on your screen in 3D. It cheers for a boss kill, applauds a rare drop, flexes for a killing blow on a player, roars for a new level, falls when you die and does your /emotes.",
+          where = "Switch it on, then pick the look on the Character Cam page: standing on the chat, or a webcam frame. /cyscam shows and hides it."},
         { title = "Level-up pop-up leaves by itself", since = "0.58.70", page = "Level-Up Spells", module = "levelup",
           icon = "Interface\\Icons\\Spell_Holy_InnerFire",
           text = "After 5 seconds it is gone, also when it asks about your next planned talent. No answer counts as Not now. The game's own level-up banner no longer covers it.",
           where = "Pick 3 to 20 seconds on the Level-Up Spells page.",
           lines = { "Pop-up stays on screen" }},
-        { title = "Potion, then Healthstone", since = "0.58.69", page = "Consumables", module = "consumables",
-          icon = "Interface\\Icons\\INV_Stone_04",
-          text = "The HP Potion macro uses your Healthstone on the next press while the potion is on cooldown. One press never uses both.",
-          where = "The Cys HP Potion macro on your bars does it by itself. Switch: Consumables page.",
-          lines = { "HP Potion macro: Healthstone next, while the potion is on cooldown" }},
-        { title = "XP from your turn-ins", since = "0.58.69", page = "XP Bar", module = "xpbar",
-          icon = "Interface\\Icons\\INV_Misc_Note_01",
-          text = "The quest XP on the experience bar and under the Quest Tracker counts the tracked quests that are ready to turn in, so you see what your next trip to the quest givers is worth.",
-          where = "Track a finished quest and it counts, untrack it and it doesn't.",
-          lines = { "Include turn-in XP in the tooltip", "Show XP from tracked quests ready to turn in on the bar" }},
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do
@@ -155,23 +149,33 @@ CUI:RegisterPage("New", function(page)
         where:SetText(it.where or "")
 
         local btn = W.Button(card, 110, 24, "Open settings")
+        local function Missing() return it.module and not CUI.modules[it.module] end -- a new file the game hasn't read yet
+        local function Waiting() -- switched on, but it only starts with the next reload
+            local def = CUI.modules[it.module]
+            return def and def.loadedEnabled == false and CUI:IsModuleEnabled(it.module)
+        end
         local function Paint()
-            if it.module and not CUI:IsModuleEnabled(it.module) then
-                btn:SetLabel(btn.turned and "On after /reload" or "Turn it on")
+            if Missing() then btn:SetLabel("Restart the game")
+            elseif Waiting() then btn:SetLabel("On after /reload")
+            elseif it.module and not CUI:IsModuleEnabled(it.module) then btn:SetLabel("Turn it on")
             else
                 btn:SetLabel("Open settings")
             end
         end
         btn:SetScript("OnClick", function()
-            if it.module and not CUI:IsModuleEnabled(it.module) then
+            if Missing() then
+                CUI:Print(it.title .. " is a new file: close the game completely and start it again. A /reload doesn't find it.")
+            elseif Waiting() then
+                CUI:Print(it.title .. " is on after a /reload.")
+            elseif it.module and not CUI:IsModuleEnabled(it.module) then
                 CUI:SetModuleEnabled(it.module, true)
-                btn.turned = true
                 Paint()
             elseif it.page then
                 CUI:OpenConfig(it.page)
             end
         end)
         Paint()
+        card:SetScript("OnShow", Paint)
 
         btn:SetPoint("TOPRIGHT", 0, -11)
         function card:Reflow() -- (the settings window runs this once the text is on screen)

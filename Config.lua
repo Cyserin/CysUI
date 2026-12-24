@@ -25,7 +25,7 @@ local SIDE_TEXT = { 0.79, 0.81, 0.84 }
 local GROUPS = {
     { nil,                { "General", "Profiles", "New", "Modules", "Conflicts" } },
     { "Interface",        { "Automation", "UI Scale", "Skins", "Tooltip", "Minimap", "Data Panels",
-                            "Chat", "Friends", "Guild Recruiter", "Cys's UI Users" } },
+                            "Chat", "Friends", "Guild Recruiter", "Cys's UI Users", "Character Cam" } },
     { "Frames & Combat",  { "Unit Frames", "Raid Frames", "Boss & Co-tank", "Cast Bar", "PlayerAuras", "Nameplates", "Raid Debuffs", "Action Bars", "Click-Casting",
                             "Damage Meter",
                             "Warnings", "Swing Timer", "Threat", "Buff Helper", "Mana Tick",
@@ -430,7 +430,7 @@ end
 -- Modules page groups, most-used first. Modules not listed land in "Other".
 local MODULE_GROUPS = {
     { "Frames & Combat",  { "unitframes", "raidframes", "bossframes", "actionbars", "castbar", "nameplates", "raiddebuffs", "playerAuras", "meter", "swing", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "alerts", "missingbuffs", "buffhelper", "druidbuffs", "manatick", "combattext", "cooldowns", "resource", "interrupt", "pvptimers", "killstreak", "avrep" } },
-    { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "xpbar", "characters", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight", "fishing", "waypoints" } },
+    { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "xpbar", "characters", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight", "fishing", "waypoints", "charcam" } },
     { "Bags & Loot",      { "bags", "vendor", "consumables", "grouploot", "rolls", "dungeons", "crates", "recipes" } },
     { "Character & Class", { "skills", "totems", "healadvisor", "warrior", "warlock", "soulstone", "classmacros", "macrotemplates" } },
     { "Leveling tools",   { "killtracker", "runs", "levelup", "ranks", "talentplan", "queststart" } },
@@ -505,6 +505,7 @@ local SHORT = {
     pvptimers = "Countdown bars and the final score in battlegrounds",
     killstreak = "A pop-up and a multiplier for your killing blows",
     fishing = "Pole on, one key to cast and reel in, weapons back after",
+    charcam = "Your character in 3D for your stream, reacting to the game",
     avrep = "Reputation per Alterac Valley, and battles left to Exalted",
     classmacros = "Shares macros between characters of one class",
     macrotemplates = "Ready-made macros beside the macro window",

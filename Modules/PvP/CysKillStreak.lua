@@ -190,7 +190,7 @@ local function Announce(streak, chain, fmt, name, best)
     Play(chain > 1)
 end
 
-local function Kill(fmt, name)
+local function Kill(fmt, name, mob)
     local now = GetTime()
     quick = now - lastKill <= db.window and quick + 1 or 1
     lastKill = now
@@ -198,6 +198,7 @@ local function Kill(fmt, name)
     local best = me.streak > me.best
     if best then me.best = me.streak end
     Announce(me.streak, quick, fmt, name, best and me.streak >= 3)
+    if not mob and CUI.CharacterCam and CUI.CharacterCam.Kill then CUI.CharacterCam.Kill(name, me.streak) end
 end
 
 local function Died()
@@ -289,7 +290,7 @@ local function Settle(at, tries)
     if not yes and tries > 0 then C_Timer.After(0.1, function() Settle(at, tries - 1) end) return end
     if not yes and (InAV() or (v and v.player == false)) then return end
     if v and v.player == false and db.what ~= "all" then v = nil end
-    Kill(v and v.fmt, v and v.name)
+    Kill(v and v.fmt, v and v.name, v ~= nil and v.player == false)
 end
 local again = false
 local function Hidden(retry)
@@ -325,7 +326,7 @@ local function OnKill(killer, victim)
         Kill(FromGUID(victim))
     elseif db.what == "all" then
         local v = Victim()
-        Kill(v and v.fmt, v and v.name)
+        Kill(v and v.fmt, v and v.name, true)
     end
 end
 

@@ -598,9 +598,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.70",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.71",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.71", date = "2026-12-23",
+              added = {
+                  "Character Cam, for streaming without a camera: your own character in 3D on the screen, in the gear you wear. It cheers for a boss kill, applauds a rare drop, flexes for a killing blow on a player, roars for a new level, falls when you die, and does your /cheer, /dance, /wave and other emotes. It stands on the chat window without a frame, or in a webcam style frame. Off until you switch it on (Modules > Interface). /cyscam shows and hides it. New file: restart the game once, a /reload isn't enough.",
+              },
+            },
             { version = "0.58.70", date = "2026-12-23",
               improved = {
                   "Level-up pop-up: it leaves by itself after 5 seconds, also when it asks about your next planned talent. No answer counts as Not now, so nothing is learned and it asks again at your next level or login. Pick 3 to 20 seconds on the Level-Up Spells page.",
