@@ -115,8 +115,8 @@ head.zone = SmallButton("Zone", "This zone only: show just the quests for the zo
 head.zone:SetWidth(34)
 head.zone:SetPoint("RIGHT", head.fold, "LEFT", -2, 0)
 
--- footer: XP from every tracked quest, and whether doing them all levels you.
--- With "This zone only" on it counts just the quests listed for this zone (zoneIDs, filled by Collect).
+-- footer: XP from the tracked quests that are ready to turn in, and whether handing them all in levels you.
+-- With "This zone only" on it counts just the ones listed for this zone (zoneIDs, filled by Collect).
 local zoneIDs = {}
 local xpLine = W.Text(content, 10, T.dim)
 xpLine:SetJustifyH("LEFT")
@@ -125,13 +125,13 @@ xpLine:Hide()
 local function UpdateXPLine()
     local XPB = CUI.XPBar
     local total, n
-    if db.xpLine and XPB and XPB.QuestListXP then
-        if db.zoneOnly then total, n = XPB.QuestListXP(zoneIDs) else total, n = XPB.TrackedQuestXP() end
+    if db.xpLine and XPB and XPB.TurnInXP then
+        total, n = XPB.TurnInXP(db.zoneOnly and zoneIDs or nil)
     end
     if not total or not n or n == 0 or total <= 0 then xpLine:SetText(""); return false end
     Font(xpLine, 10)
     local gold = "|cFFFFD100"
-    local text = (db.zoneOnly and "Zone: " or "Tracked: ") .. gold .. XPB.Num(total) .. " XP|r"
+    local text = (db.zoneOnly and "Zone turn-ins: " or "Turn-ins: ") .. gold .. XPB.Num(total) .. " XP|r"
     local lt, ups = XPB.LevelText(total)
     if lt then text = text .. "  " .. (ups and "|cFF4FD66B" or "|cFF9A9A9A") .. lt .. "|r" end
     xpLine:SetText(text)
@@ -1164,7 +1164,7 @@ CUI:RegisterPage("Quest Tracker", function(page)
     Check("Play a softer sound when an objective is done", "soundObj")
     Check("Hide grey quests (too low to give much XP)", "hideGrey")
     Check("Tell my party when an objective or quest is done", "announce")
-    Check("Show quest XP at the bottom: all tracked quests, or this zone's with This zone only on", "xpLine")
+    Check("Show XP at the bottom from tracked quests that are ready to turn in", "xpLine")
     Check("Quest item buttons beside their quest", "items")
     Check("Dark background with the border color", "bg")
     Check("Hide in raids", "hideRaid")

@@ -42,6 +42,7 @@ local CC = C_Container
 local DEFAULTS = {
     macros = { food = true, drink = true, hp = true, mp = true, bandage = true, stone = true },
     conjuredFirst = true,  -- eat / drink conjured items first while they are close to your best
+    hpStone = true,        -- HP Potion macro: potion first, then the Healthstone while the potion is on cooldown
     buffFood = false,      -- allow Well Fed food in the Food macro
     buffFoodUnfed = false, -- use Well Fed food in the Food macro only while you don't have the Well Fed buff
     restock = true,        -- buy the restock list at vendors
@@ -263,8 +264,39 @@ end
 -- Macros
 --------------------------------------------------------------------------------
 local MAX_CHAR = MAX_CHARACTER_MACROS or 18
+local Refresh
+
+-- Seconds until an item can be used again. A value the game locks counts as ready.
+local function CooldownLeft(id)
+    local get = (CC and CC.GetItemCooldown) or (C_Item and C_Item.GetItemCooldown) or GetItemCooldown
+    if not (id and get) then return 0 end
+    local ok, start, duration = pcall(get, id)
+    if not ok or (issecretvalue and (issecretvalue(start) or issecretvalue(duration))) then return 0 end
+    if type(start) ~= "number" or type(duration) ~= "number" or start <= 0 or duration <= 1.5 then return 0 end
+    return max(0, start + duration - GetTime())
+end
+
+-- Potion and Healthstone on one button. A macro can't be rewritten in a fight, so the game steps through the two
+-- itself: it only moves on once an item was really used, so one press never spends both. It starts over after the
+-- fight. The one that is ready first goes in front (a potion drunk just before the pull: Healthstone first), and
+-- the macro is written again when the potion is back.
+local potTimer
+local function HealBody(pot, stone)
+    local potLeft, stoneLeft = CooldownLeft(pot.id), CooldownLeft(stone.id)
+    if potLeft > 0 and not potTimer then
+        potTimer = true
+        C_Timer.After(potLeft + 0.5, function() potTimer = nil; Refresh() end)
+    end
+    local a, b = pot.id, stone.id
+    if potLeft > stoneLeft then a, b = b, a end
+    return "#showtooltip\n/castsequence reset=combat/120 item:" .. a .. ", item:" .. b
+end
 
 local function Body(kind, pick)
+    if kind.key == "hp" and DB().hpStone and best.stone then
+        if pick then return HealBody(pick, best.stone) end
+        pick = best.stone -- no potion you can use: the Healthstone alone
+    end
     if not pick then
         return "#showtooltip item:" .. kind.default .. "\n/run UIErrorsFrame:AddMessage(\"No " .. string.lower(kind.label)
             .. " you can use in your bags.\", 1, 0.3, 0.3)"
@@ -303,7 +335,6 @@ end
 
 local lastScan = 0
 local queued = false
-local Refresh
 function Refresh()
     if queued then return end
     queued = true
@@ -512,7 +543,7 @@ local function Enable()
             C_Timer.After(0.3, Restock) -- give the vendor list a moment to fill
         elseif event == "PLAYER_REGEN_ENABLED" then
             if DB().buffFoodUnfed then fed = IsWellFed(); Refresh() -- Well Fed may have run out mid-fight
-            elseif pendingMacros then WriteMacros() end
+            elseif pendingMacros or DB().hpStone then WriteMacros() end -- the potion may still be on cooldown
         else
             Refresh()
         end
@@ -580,6 +611,9 @@ CUI:RegisterPage("Consumables", function(page)
     local c1 = W.Checkbox(page, "Use conjured food and water first (while close to your best)",
         function() return db.conjuredFirst end, function(on) db.conjuredFirst = on; Refresh() end)
     c1:SetPoint("TOPLEFT", 4, y); y = y - 26
+    local c1b = W.Checkbox(page, "HP Potion macro: Healthstone next, while the potion is on cooldown",
+        function() return db.hpStone end, function(on) db.hpStone = on; Refresh() end)
+    c1b:SetPoint("TOPLEFT", 4, y); y = y - 26
     local c2 = W.Checkbox(page, "Allow Well Fed (buff) food in the Food macro",
         function() return db.buffFood end, function(on) db.buffFood = on; Refresh() end)
     c2:SetPoint("TOPLEFT", 4, y); y = y - 26

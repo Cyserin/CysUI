@@ -268,30 +268,11 @@ local function Refresh()
     text2:SetShown(show)
 end
 
--- XP from completed quests in your log (the selected quest is put back afterwards)
+-- XP waiting at the quest givers: tracked quests that are ready to turn in. Second value: how many (nil on clients
+-- without a watch list, where every finished quest in the log counts and the selected quest is put back afterwards)
 local function QuestLogXP()
-    -- newer clients (Forever): the old quest log calls are gone, but each quest's XP can be read by its ID,
-    -- so nothing has to be selected
-    if not GetNumQuestLogEntries and C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo
-        and GetQuestLogRewardXP then
-        local total = 0
-        for i = 1, (C_QuestLog.GetNumQuestLogEntries() or 0) do
-            local info = C_QuestLog.GetInfo(i)
-            -- only quests whose objectives you have finished. A plain delivery ("take this letter to...") has no
-            -- objectives and the game calls it complete from the moment you accept it; that XP is not earned yet.
-            local goals = 1
-            if info and info.questID and C_QuestLog.GetNumQuestObjectives then
-                local okG, n = pcall(C_QuestLog.GetNumQuestObjectives, info.questID)
-                if okG and type(n) == "number" then goals = n end
-            end
-            if info and not info.isHeader and info.questID and goals > 0 and C_QuestLog.IsComplete
-                and C_QuestLog.IsComplete(info.questID) then
-                local ok, xp = pcall(GetQuestLogRewardXP, info.questID)
-                if ok and xp then total = total + xp end
-            end
-        end
-        return total
-    end
+    local ready, count = XP.TurnInXP()
+    if ready then return ready, count end
     if not (GetNumQuestLogEntries and GetQuestLogRewardXP and SelectQuestLogEntry) then return 0 end
     local total = 0
     local selected = GetQuestLogSelection and GetQuestLogSelection()
@@ -315,6 +296,38 @@ function XP.QuestListXP(ids)
         if ok and type(xp) == "number" then total = total + xp end
     end
     return total, #ids
+end
+
+-- XP from the tracked quests that are ready to turn in. Only quests whose objectives you have finished: a plain
+-- delivery ("take this letter to...") has no objectives and the game calls it complete from the moment you accept it.
+-- only = a list of quest IDs to stay inside (the quest tracker's This zone only), nil = every tracked quest.
+-- Returns total XP and the number of quests (nil when the game has no watch list API).
+function XP.TurnInXP(only)
+    local C = C_QuestLog
+    if not (C and C.GetNumQuestWatches and C.GetQuestIDForQuestWatchIndex and C.IsComplete and GetQuestLogRewardXP) then
+        return nil
+    end
+    local allowed
+    if only then
+        allowed = {}
+        for _, id in ipairs(only) do allowed[id] = true end
+    end
+    local ids, seen = {}, {}
+    local okN, count = pcall(C.GetNumQuestWatches)
+    for i = 1, (okN and type(count) == "number" and count or 0) do
+        local ok, id = pcall(C.GetQuestIDForQuestWatchIndex, i)
+        if ok and id and not seen[id] and (not allowed or allowed[id]) then
+            seen[id] = true
+            local goals = 1
+            if C.GetNumQuestObjectives then
+                local okG, n = pcall(C.GetNumQuestObjectives, id)
+                if okG and type(n) == "number" then goals = n end
+            end
+            local okC, done = pcall(C.IsComplete, id)
+            if goals > 0 and okC and done == true then ids[#ids + 1] = id end
+        end
+    end
+    return XP.QuestListXP(ids)
 end
 
 -- XP from every quest you are tracking (the game's watch list), finished or not.
@@ -387,13 +400,13 @@ local function ShowTooltip(self)
     GameTooltip:AddDoubleLine("Remaining:", format("%.1fK (%.2f%% - %.2f bars)", remaining / 1000, 100 - pct, (100 - pct) / 5),
         0.8, 0.8, 0.8, 1, 1, 1)
     if DB().questXP then
-        local q = QuestLogXP()
-        GameTooltip:AddDoubleLine("Quest log XP:", format("%d (%.2f%%)", q, q / maxXP * 100), 0.8, 0.8, 0.8, 1, 1, 1)
+        local q, qn = QuestLogXP()
+        GameTooltip:AddDoubleLine(qn and ("Ready to turn in (" .. qn .. "):") or "Quest log XP:", format("%d (%.2f%%)", q, q / maxXP * 100), 0.8, 0.8, 0.8, 1, 1, 1)
     end
     local tq, tn = XP.TrackedQuestXP()
     if tq and tn > 0 then
         local lt, ups = XP.LevelText(tq)
-        GameTooltip:AddDoubleLine("Tracked quests (" .. tn .. "):", Num(tq) .. " XP", 0.8, 0.8, 0.8, 1, 1, 1)
+        GameTooltip:AddDoubleLine("All tracked quests (" .. tn .. "):", Num(tq) .. " XP", 0.8, 0.8, 0.8, 1, 1, 1)
         if lt then GameTooltip:AddDoubleLine(" ", lt, 0.8, 0.8, 0.8, ups and 0.3 or 0.8, ups and 1 or 0.8, ups and 0.3 or 0.8) end
     end
     GameTooltip:AddDoubleLine("Rested:", format("+%d (%.2f%%)", rest, rest / maxXP * 100), 0.8, 0.8, 0.8,
@@ -604,7 +617,8 @@ function XP.Enable()
                           "QUEST_LOG_UPDATE", "UNIT_QUEST_LOG_CHANGED", "QUEST_TURNED_IN" }) do
         f:RegisterEvent(ev)
     end
-    for _, ev in ipairs({ "UPDATE_FACTION", "FACTION_STANDING_CHANGED", "MAJOR_FACTION_RENOWN_LEVEL_CHANGED" }) do
+    for _, ev in ipairs({ "UPDATE_FACTION", "FACTION_STANDING_CHANGED", "MAJOR_FACTION_RENOWN_LEVEL_CHANGED",
+                          "QUEST_WATCH_LIST_CHANGED" }) do
         pcall(f.RegisterEvent, f, ev)
     end
     C_Timer.After(2, function() LearnStandings(); Refresh() end) -- the list is there a moment after login
@@ -612,7 +626,7 @@ function XP.Enable()
         if event == "FACTION_STANDING_CHANGED" then OnStandingChanged(arg) return end
         if event == "PLAYER_LEVEL_UP" then C_Timer.After(1, Refresh) end -- UnitLevel is a step behind in this event
         if AtCap() and event:find("QUEST", 1, true) then return end
-        if event == "QUEST_LOG_UPDATE" or event == "UNIT_QUEST_LOG_CHANGED" or event == "QUEST_TURNED_IN"
+        if event == "QUEST_LOG_UPDATE" or event == "UNIT_QUEST_LOG_CHANGED" or event == "QUEST_TURNED_IN" or event == "QUEST_WATCH_LIST_CHANGED"
             or event == "PLAYER_ENTERING_WORLD" then
             UpdateQuestXP()
         end
@@ -686,10 +700,10 @@ CUI:RegisterPage("XP Bar", function(page)
         function() return db.repPick end, function(v) db.repPick = v; Refresh() end, "Reputation: "):SetPoint("TOPLEFT", 4, -222)
 
     W.Header(page, "While leveling", width):SetPoint("TOPLEFT", 0, -258)
-    local q = W.Checkbox(page, "Include quest log XP in the tooltip", function() return db.questXP end,
+    local q = W.Checkbox(page, "Include turn-in XP in the tooltip", function() return db.questXP end,
         function(on) db.questXP = on end)
     q:SetPoint("TOPLEFT", 4, -288)
-    local qb = W.Checkbox(page, "Show XP from completed quests as a segment on the bar", function() return db.questBar end,
+    local qb = W.Checkbox(page, "Show XP from tracked quests ready to turn in on the bar", function() return db.questBar end,
         function(on) db.questBar = on; Refresh() end)
     qb:SetPoint("TOPLEFT", 4, -314)
     local kt = W.Checkbox(page, "Show kills to level on the bar (from the Kill Tracker)", function() return db.killsText end,

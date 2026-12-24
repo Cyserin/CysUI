@@ -598,9 +598,15 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.68",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.69",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.69", date = "2026-12-23",
+              improved = {
+                  "Consumables: the HP Potion macro goes on to your Healthstone once you have drunk a potion, so the next press uses the stone while the potion is on cooldown. One press never uses both, and it starts with the potion again after the fight. Without a potion it uses the Healthstone. Switch it off on the Consumables page.",
+                  "Experience bar and Quest Tracker: the quest XP now counts the quests you track that are ready to turn in, and nothing else. Track the quests you are about to hand in and you see what they give you together. The bar's tooltip still has the total of everything you track.",
+              },
+            },
             { version = "0.58.68", date = "2026-12-23",
               improved = {
                   "Disenchant window: Add all gear puts every green, blue and epic in your bags on the list, except gear in a saved equipment set, pinned items and ignored items. With blues or epics it says how many and asks for a second click. Greens go first and epics last, and each piece still needs its own click. Add greens is still there.",
