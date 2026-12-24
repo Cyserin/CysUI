@@ -606,6 +606,9 @@ if CysChangelog then
                   "Consumables: the HP Potion macro goes on to your Healthstone once you have drunk a potion, so the next press uses the stone while the potion is on cooldown. One press never uses both, and it starts with the potion again after the fight. Without a potion it uses the Healthstone. Switch it off on the Consumables page.",
                   "Experience bar and Quest Tracker: the quest XP now counts the quests you track that are ready to turn in, and nothing else. Track the quests you are about to hand in and you see what they give you together. The bar's tooltip still has the total of everything you track.",
               },
+              fixed = {
+                  "Consumables: Healthstones are found in your bags again. The Cys Healthstone macro said you had none, because the stone's text says life where the addon looked for health.",
+              },
             },
             { version = "0.58.68", date = "2026-12-23",
               improved = {

@@ -128,6 +128,15 @@ local function NotLoaded(itemID)
     return loading, spellID
 end
 
+-- Healthstones by item number (plain, and the two Improved Healthstone ranks): what each one restores.
+local STONES = {
+    [5512] = 100,  [19004] = 110,  [19005] = 120,  -- Minor
+    [5511] = 250,  [19006] = 275,  [19007] = 300,  -- Lesser
+    [5509] = 500,  [19008] = 550,  [19009] = 600,  -- Healthstone
+    [5510] = 800,  [19010] = 880,  [19011] = 960,  -- Greater
+    [9421] = 1200, [19012] = 1320, [19013] = 1440, -- Major
+}
+
 local function Read(bag, slot, itemID)
     local _, _, _, _, _, classID = GetItemInfoInstant(itemID)
     if classID ~= 0 then return nil end -- consumables only
@@ -164,12 +173,14 @@ local function Read(bag, slot, itemID)
             if m1 then info.mp = (tonumber(m1) + tonumber(m2)) / 2 end
             local band = t:match("Heals (%d+) damage over")
             if band then info.bandage = tonumber(band) end
-            local stone = t:match("Instantly restores (%d+) health")
+            -- a Healthstone says "life" where everything else says "health"
+            local stone = t:match("Instantly restores (%d+) health") or t:match("Instantly restores (%d+) life")
             if stone then info.stone = tonumber(stone) end
         end
     end
     -- a healthstone's text matches nothing else; anything else that "instantly restores" health is a potion
-    if info.stone and not ((GetItemInfo(itemID) or ""):find("Healthstone")) then
+    info.stone = info.stone or STONES[itemID]
+    if info.stone and not STONES[itemID] and not ((GetItemInfo(itemID) or ""):find("Healthstone")) then
         info.hp, info.stone = info.hp or info.stone, nil
     end
     if not (info.food or info.drink or info.hp or info.mp or info.bandage or info.stone) then
