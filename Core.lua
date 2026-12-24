@@ -604,6 +604,7 @@ if CysChangelog then
             { version = "0.58.70", date = "2026-12-23",
               improved = {
                   "Level-up pop-up: it leaves by itself after 5 seconds, also when it asks about your next planned talent. No answer counts as Not now, so nothing is learned and it asks again at your next level or login. Pick 3 to 20 seconds on the Level-Up Spells page.",
+                  "Level-up pop-up: the game's own level-up banner no longer covers it. Its other banners still show, and the level-up one comes back if you switch our pop-up off.",
               },
               fixed = {
                   "Warnings: the unspent talent points bar no longer sits behind the level-up pop-up, which already shows your new point.",

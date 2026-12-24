@@ -1093,8 +1093,29 @@ end
 --------------------------------------------------------------------------------
 local frame
 
+-- The game's own level-up banner ("You've Reached Level 20", new spells, dungeons) sits in the same spot. While our
+-- pop-up is on it plays off the screen: the game puts the banner back in place for each one it shows (UpdateAnchor in
+-- DisplayToast), so quest, flight point and other banners are never touched and the ones waiting still come.
+local function HideGameBanner()
+    local banner = EventToastManagerFrame
+    local E = Enum and Enum.EventToastEventType
+    if not (banner and banner.DisplayToast and E and hooksecurefunc) then return end
+    local ours = {}
+    for _, k in ipairs({ "LevelUp", "LevelUpSpell", "LevelUpDungeon", "LevelUpRaid", "LevelUpPvP", "LevelUpOther" }) do
+        if E[k] then ours[E[k]] = true end
+    end
+    hooksecurefunc(banner, "DisplayToast", function(f)
+        local toast = f.currentDisplayingToast
+        local kind = toast and toast.toastInfo and CysUICompat.Plain(toast.toastInfo.eventType)
+        if not (kind and ours[kind] and DB().onLevel) then return end
+        f:ClearAllPoints()
+        f:SetPoint("BOTTOM", UIParent, "TOP", 0, 3000)
+    end)
+end
+
 local function Enable()
     if frame then return end
+    HideGameBanner()
     Build() -- so both show up in layout mode
     CUI.LevelPop.Build()
     CUI.LevelPop.on = true

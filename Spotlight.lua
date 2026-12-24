@@ -22,7 +22,7 @@ local SPOTLIGHT = {
     items = { -- class = "DRUID": only listed on that class
         { title = "Level-up pop-up leaves by itself", since = "0.58.70", page = "Level-Up Spells", module = "levelup",
           icon = "Interface\\Icons\\Spell_Holy_InnerFire",
-          text = "After 5 seconds it is gone, also when it asks about your next planned talent. No answer counts as Not now.",
+          text = "After 5 seconds it is gone, also when it asks about your next planned talent. No answer counts as Not now. The game's own level-up banner no longer covers it.",
           where = "Pick 3 to 20 seconds on the Level-Up Spells page.",
           lines = { "Pop-up stays on screen" }},
         { title = "Potion, then Healthstone", since = "0.58.69", page = "Consumables", module = "consumables",
