@@ -25,7 +25,7 @@ local db = CysUIDB.cooldowns
 local DEFAULTS = { look = true, bars = true, timerBig = 18, timerSmall = 12, stacks = 12, gap = 2, shade = true,
     own = false, grey = true, gcd = false, tips = false, carry = false, pack = true, range = true,
     stance = false, stanceAll = false, stanceSize = 32, auraTime = true, auraSize = 12, auraStyle = "auto",
-    extraAura = true, shoutAny = true, talentCheck = true, buffIdle = "full" }
+    extraAura = true, shoutAny = true, talentCheck = true, buffIdle = "full", follow = false }
 for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
 
 local FLAT = "Interface\\Buttons\\WHITE8X8"
@@ -615,6 +615,17 @@ local function UpdateIcon(f)
 end
 
 local BUFFS = {} -- the row of a Buffs bar (see "A Buffs bar's row" below)
+-- Warlock: a Curse or Bane on a bar shows the one picked on the Curse / Bane button (CysWarlock.lua). Several Curses
+-- on one bar share the spot of the first. Buffs bars don't need it: they only show what is up.
+local FOLLOW = { made = {} }
+function FOLLOW.Pick(e) -- "curse" / "bane" and the entry to show instead, or nil
+    local p = db.follow and CUI.WarlockPicks
+    if not p then return end
+    local ok, name = pcall(C_Spell.GetSpellName, e.spell)
+    local kind = ok and p.Kind(name)
+    local id = kind and p.Now(kind)
+    if id then return kind, FOLLOW.Entry(id) end
+end
 
 local function LayoutBar(bar)
     local set = db.bar[bar.def.key]
@@ -626,16 +637,20 @@ local function LayoutBar(bar)
     local rules = mine.rules.spell
     local lit = buffBar and not off and {} or nil -- a Buffs bar: which of its spells may show right now
     local shown = 0
+    local spot = {} -- Curse / Bane that already has its spot on this bar
     for _, e in ipairs(bar.list) do
         local hide = db.stanceHide[e.base]
-        if not (hide and hide[stance]) and RULES.Talents(rules[e.base]) then
+        local kind, picked
+        if not buffBar then kind, picked = FOLLOW.Pick(e) end
+        if not (hide and hide[stance]) and RULES.Talents(rules[e.base]) and not (kind and spot[kind]) then
+            if kind then spot[kind] = true end
             shown = shown + 1
             if lit then
                 lit[e.base] = true
             elseif not off then
                 local f = bar.icons[shown]
                 if not f then f = MakeIcon(bar); bar.icons[shown] = f end
-                f.entry = e
+                f.entry, f.follow = picked or e, kind
             end
         end
     end
@@ -762,6 +777,14 @@ local function AuraIDs(info, base, spell)
     end
     return { ids = ids, units = units, anyone = anyone }
 end
+function FOLLOW.Entry(id)
+    local e = FOLLOW.made[id]
+    if not e then
+        e = { base = id, spell = id, known = true, key = "follow" .. id, aura = AuraIDs({ selfAura = false }, id, id) }
+        FOLLOW.made[id] = e
+    end
+    return e
+end
 -- One slot. Everything in it is built here, once: after the game adopts the slot an addon may no longer touch it
 -- or anything inside it, so nothing below is ever updated from our side - the game drives it all.
 -- mid = the time takes the middle of the icon: the slot then carries an opaque copy of the ability's picture,
@@ -866,7 +889,7 @@ function AttachAuras(bar, shown, size)
         -- a buff / debuff added by ID is only its effect: always shown, always in the middle (the lit picture)
         local m = mid or (e and e.buff and true)
         if can and e and e.aura and (db.auraTime or e.buff) then
-            local ok, host = pcall(AuraHost, e, e.aura, size, m, font, bar.def.key .. ":" .. e.base)
+            local ok, host = pcall(AuraHost, e, e.aura, size, m, font, bar.def.key .. ":" .. (e.key or e.base))
             if ok and host then h = host end
         end
         if h then
@@ -899,6 +922,22 @@ function AttachAuras(bar, shown, size)
             if h then
                 h.frame:SetFrameLevel(base + 8)
                 h.frame:Show()
+            end
+        end
+    end
+    -- the other Curses / Banes get their slot ready now, so a new pick in a fight only has to show it
+    if can and db.auraTime and not InCombatLockdown() then
+        for i = 1, shown do
+            local f = bar.icons[i]
+            for _, id in ipairs(f.follow and CUI.WarlockPicks.All(f.follow) or {}) do
+                local e = FOLLOW.Entry(id)
+                local ok, h = pcall(AuraHost, e, e.aura, size, mid or nil, font, bar.def.key .. ":" .. e.key) -- (nil, not false: as above)
+                if ok and h and not used[h] then
+                    h.bar = bar
+                    h.frame:SetParent(f)
+                    h.frame:ClearAllPoints()
+                    h.frame:SetAllPoints(f)
+                end
             end
         end
     end
@@ -1414,6 +1453,18 @@ local function QueueUpdate()
                 if f.entry then UpdateIcon(f) end
             end
         end
+    end)
+end
+
+-- another Curse or Bane was picked (in a fight too), or a new one learned
+local picksQueued
+function CUI.CooldownPicksChanged()
+    if picksQueued or not ownActive or not db.follow then return end
+    picksQueued = true
+    C_Timer.After(0, function()
+        picksQueued = nil
+        LayoutOwn()
+        RefreshTargetAuras()
     end)
 end
 
@@ -2351,6 +2402,8 @@ CUI:RegisterPage("Cooldown Manager", function(page)
             end
             local when = SpellText(e)
             if when then GameTooltip:AddLine("Shows: " .. when, 1, 1, 1, true) end
+            local kind = not self.waiting and not IsBuffBar(self.bar.def) and FOLLOW.Pick(e)
+            if kind then GameTooltip:AddLine("Follows your " .. (kind == "bane" and "Bane" or "Curse") .. " button.", 1, 1, 1, true) end
             GameTooltip:Show()
         end)
         b:SetScript("OnLeave", function(self)
@@ -2651,6 +2704,7 @@ CUI:RegisterPage("Cooldown Manager", function(page)
     W.Checkbox(body, "Only show spells you know in your current talent spec", function() return db.talentCheck end,
         function(on) db.talentCheck = on; QueueSync() end):SetPoint("TOPLEFT", 4, y)
     y = y - 26
+    if CLASS == "WARLOCK" then OwnCheck("Curse and Bane icons follow my Curse and Bane buttons", "follow") end
     OwnCheck("Grey out an icon while it is on cooldown", "grey")
     OwnCheck("Red icon when your target is out of range for it", "range")
     OwnCheck("Show the global cooldown sweep", "gcd")

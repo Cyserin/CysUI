@@ -605,6 +605,9 @@ if CysChangelog then
               added = {
                   "Character Cam, for streaming without a camera: your own character in 3D on the screen, in the gear you wear. It cheers for a boss kill, applauds a rare drop, flexes for a killing blow on a player, roars for a new level, falls when you die, and does your /cheer, /dance, /wave and other emotes. It stands on the chat window without a frame, or in a webcam style frame. Off until you switch it on (Modules > Interface). /cyscam shows and hides it. New file: restart the game once, a /reload isn't enough.",
               },
+              improved = {
+                  "Cooldown Manager, Warlock: your Curse and Bane icons can follow the Curse and Bane buttons. Pick another one on the button, in a fight too, and the icon on your bar changes with it, with its time left on your target. Several Curses on one bar share one spot. Off until you switch it on, on the Cooldown Manager page.",
+              },
               fixed = {
                   "Bags: opening them in a fight no longer causes blocked action errors. The window keeps its size until the fight ends, then fits your items again.",
                   "Moving and sizing: pieces the game locks in a fight now wait for the end of it, instead of trying and causing an error.",

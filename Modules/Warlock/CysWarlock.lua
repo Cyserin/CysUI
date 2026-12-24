@@ -194,6 +194,23 @@ local function ReadIDs()
     end
 end
 
+-- for the Cooldown Manager's icons that follow these buttons (CysCooldowns.lua)
+CUI.WarlockPicks = {
+    Kind = function(name) -- "curse", "bane" or nil
+        if type(name) ~= "string" or Secret(name) then return end
+        for _, s in ipairs(slots) do if name:find(s.match) then return s.key end end
+    end,
+    -- the spell ID on that button now, and every one you know
+    Now = function(kind) for _, s in ipairs(slots) do if s.key == kind then return s.now and ids[s.now] end end end,
+    All = function(kind)
+        local out = {}
+        for _, s in ipairs(slots) do
+            if s.key == kind then for _, name in ipairs(s.known) do out[#out + 1] = ids[name] end end
+        end
+        return out
+    end,
+}
+
 -- the game's own tooltip for a spell; its name when the game has none
 local function SpellTip(name)
     if not (ids[name] and pcall(GameTooltip.SetSpellByID, GameTooltip, ids[name])) then
@@ -268,6 +285,7 @@ for i, s in ipairs(slots) do
         s.now = value
         if not s.standIn then picks[s.key] = value end
         PaintSlot(s)
+        if CUI.CooldownPicksChanged then CUI.CooldownPicksChanged() end
         if GameTooltip:IsShown() and GameTooltip:GetOwner() == b then Tip(s) end
         SyncMacros()
     end)
@@ -355,6 +373,7 @@ local function Apply()
         end
     end
     anchor:SetSize(max(S, x - 4), S)
+    if CUI.CooldownPicksChanged then CUI.CooldownPicksChanged() end
     RegisterStateDriver(holder, "visibility", db.show == "fight" and "[combat] show; [harm,nodead] show; hide" or "show")
 end
 
