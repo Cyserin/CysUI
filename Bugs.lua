@@ -41,6 +41,8 @@ local function AddonOf(e)
     return a or "an addon"
 end
 
+local function Heard(e) if Bugs.heard then pcall(Bugs.heard, e) end end
+
 local function Store(msg, stack, locals)
     local list = db and db.list or pending
     for i, e in ipairs(list) do
@@ -51,6 +53,7 @@ local function Store(msg, stack, locals)
             if i > 1 then table.remove(list, i); table.insert(list, 1, e) end
             if Bugs.Refresh then Bugs.Refresh() end
             if Bugs.UpdateIcon then Bugs.UpdateIcon() end
+            Heard(e)
             return e, false
         end
     end
@@ -59,6 +62,7 @@ local function Store(msg, stack, locals)
     while #list > MAX_BUGS do table.remove(list) end
     if Bugs.Refresh then Bugs.Refresh() end
     if Bugs.UpdateIcon then Bugs.UpdateIcon() end
+    Heard(e)
     return e, true
 end
 
@@ -307,6 +311,9 @@ end
 
 -- the newest error on the list (Cys's Idea Box puts it in a bug note)
 function Bugs.Last() return (db and db.list or pending)[1] end
+-- the whole list, newest first, and a call for every error caught (the Idea Box keeps notes of those from Cys's addons)
+function Bugs.List() return db and db.list or pending end
+function Bugs.Listen(fn) Bugs.heard = fn end
 function Bugs.Clear()
     if db then wipe(db.list) end
     wipe(pending)

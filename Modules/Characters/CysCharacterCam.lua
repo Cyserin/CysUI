@@ -5,7 +5,10 @@
 --   Look "stand": no frame, standing on top of the chat window. Look "cam": framed from the chest up, like a webcam.
 --   Moments: a boss kill, a rare drop, a killing blow on a player (told by Kill Streak), a new level, your death and
 --   getting back up. Your own /cheer, /dance, /wave... are played
---   too. In between: a fighting stance in combat, now and then a small move out of it.
+--   too. In between it follows you (Mirror): casts, channels, weapon swings, strikes, running, swimming and jumping, a
+--   fighting stance while you attack, and now and then a small move when nothing is going on.
+-- The game doesn't say which animation your character plays, so Mirror works it out from the events: a spell with a
+-- target points forward, one without raises both hands, a melee ability is a strike with the weapon you hold.
 --
 -- The model is a DressUpModel with your own unit in it, so it wears what you wear. The moves are the game's animation
 -- numbers (MOVE); a race or Druid form without one gets the next in the list. OnAnimFinished ends a move, with a timer
@@ -28,9 +31,13 @@ local MEDIA = "Interface\\AddOns\\CysUI\\Media\\"
 
 CysUIDB.charcam = CysUIDB.charcam or {}
 local db = CysUIDB.charcam
-local DEFAULTS = { shown = true, look = "stand", text = "always", boss = true, drop = 3, kill = true, level = true, death = true, emotes = true, stance = true, idle = true }
-local VIEW = { stand = { size = 90, zoom = 0, side = 40, lift = 6, turn = 0 }, cam = { size = 100, zoom = 65, side = 0, lift = 0, turn = 0 } } -- per look
+local DEFAULTS = { shown = true, look = "stand", text = "always", boss = true, drop = 3, kill = true, level = true, death = true, emotes = true, mirror = true, run = true, stance = true, idle = true }
+local VIEW = { stand = { size = 90, zoom = 0, side = 40, lift = 6, turn = 0 }, cam = { size = 100, zoom = 60, side = 0, lift = -6, turn = 0 } } -- per look
 for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
+if not db.room then -- the first try of the webcam look had the hair at the edge
+    db.room = true
+    if type(db.cam) == "table" and db.cam.zoom == 65 and db.cam.lift == 0 then db.cam = nil end
+end
 for look, set in pairs(VIEW) do
     db[look] = type(db[look]) == "table" and db[look] or {}
     for k, v in pairs(set) do if type(db[look][k]) ~= "number" then db[look][k] = v end end
@@ -67,6 +74,9 @@ local dead = false
 local fresh = false      -- the model has to be read again (gear, form) once the move is over
 local moment             -- { head, sub, color, till }: what the words say instead of your name
 local moveN = 0
+local now                -- the animation that runs, so the same one isn't started over
+local hold               -- casting or channeling: the pose for it
+local moving, attacking = false, false
 
 -- Standing, the box it is drawn in is ROOM times as big and the camera that much further back: the same size on screen, with
 -- room around it for a raised staff and the glow of a weapon (they were cut off in a straight line).
@@ -81,37 +91,55 @@ local function Has(id)
     local ok, yes = pcall(model.HasAnimation, model, id)
     return ok and yes == true
 end
-local function Animate(id) pcall(model.SetAnimation, model, id) end
-
-local function Ready() -- the fighting stance that fits what you hold
-    local _, class = UnitClass("player")
-    local list = { 51, 25 }
-    if MELEE[class] then
-        local link = GetInventoryItemLink("player", 16)
-        local loc = link and GetItemInfoInstant and select(4, GetItemInfoInstant(link))
-        list = loc == "INVTYPE_2HWEAPON" and { 27, 26, 25 } or link and { 26, 25 } or { 25 }
-    end
+local function Animate(id) now = id; pcall(model.SetAnimation, model, id) end
+local function First(list) -- the first one this model has
     for _, id in ipairs(list) do if Has(id) then return id end end
-    return STAND
+end
+
+local function Weapon(slot) -- kind of weapon: "2h", "long" (staff, polearm), "dagger", "1h", "bow", "gun", "wand" or nil
+    local link = GetInventoryItemLink("player", slot)
+    if not (link and GetItemInfoInstant) then return nil end
+    local _, _, _, loc, _, class, kind = GetItemInfoInstant(link)
+    if class ~= 2 then return nil end
+    if kind == 6 or kind == 10 then return "long" end
+    if kind == 15 then return "dagger" end
+    if kind == 2 then return "bow" elseif kind == 3 or kind == 18 then return "gun" elseif kind == 19 then return "wand" end
+    return loc == "INVTYPE_2HWEAPON" and "2h" or "1h"
+end
+local READY = { ["2h"] = { 27, 26, 25 }, long = { 28, 27, 25 }, ["1h"] = { 26, 25 }, dagger = { 26, 25 } }
+local SWING = { ["2h"] = { 18, 17, 16 }, long = { 19, 18, 16 }, ["1h"] = { 17, 16 }, dagger = { 85, 17, 16 } }
+local STRIKE = { ["2h"] = { 58, 18, 16 }, long = { 58, 19, 16 }, ["1h"] = { 57, 17, 16 }, dagger = { 57, 85, 16 } }
+local SHOT = { bow = { 46, 49 }, gun = { 49, 46 }, wand = { 53 } }
+
+local function Ready() -- a caster only takes a stance while it swings its weapon, like in the world
+    local _, class = UnitClass("player")
+    if not (attacking or (MELEE[class] and Fighting())) then return nil end
+    return First(READY[Weapon(16) or ""] or { 25 })
+end
+local function Travel()
+    if not db.run or (IsMounted and IsMounted()) then return nil end
+    if IsSwimming and Compat.Flag(IsSwimming()) then return First(moving and { 42, 5 } or { 41 }) end
+    return moving and First({ 5 }) or nil
 end
 
 local Dress
-local function Rest() -- what it does when nothing is going on
+local function Rest() -- what it does when no move is running
     playing = nil
     if fresh then fresh = false; Dress() return end
-    Animate(dead and DEAD or (db.stance and Fighting() and Ready()) or STAND)
+    local id = dead and DEAD or db.mirror and (hold or Travel()) or db.stance and Ready() or STAND
+    if id ~= now then Animate(id) end
 end
 
 -- list = animations, the first one this model has is played; seconds = keep repeating it that long (a dance)
-local function Play(list, seconds)
+-- kind: "moment" runs to its end, "emote" stops when you cast or move, "act" (a swing, a spell going off) when you cast
+local function Play(list, seconds, kind)
     if not (f and f:IsShown()) then return end
-    local id = list[1]
-    for _, a in ipairs(list) do if Has(a) then id = a break end end
+    local id = First(list) or list[1]
     moveN = moveN + 1
     local n = moveN
-    playing = { anim = id, till = GetTime() + (seconds or 0), n = n }
+    playing = { anim = id, till = GetTime() + (seconds or 0), n = n, kind = kind or "moment" }
     Animate(id)
-    C_Timer.After((seconds or 0) + 5, function() if playing and playing.n == n then Rest() end end)
+    C_Timer.After((seconds or 0) + (kind == "act" and 2 or 5), function() if playing and playing.n == n then Rest() end end)
 end
 
 local function Finished()
@@ -155,6 +183,7 @@ end
 function Dress()
     if not (f and f:IsShown()) then return end
     pcall(model.SetUnit, model, "player")
+    now = nil
     Frame()
     if not playing then Rest() end
 end
@@ -281,7 +310,7 @@ local function Build()
     model:EnableMouse(false)
     if model.EnableMouseWheel then model:EnableMouseWheel(false) end
     pcall(model.SetScript, model, "OnAnimFinished", Finished)
-    pcall(model.SetScript, model, "OnModelLoaded", function() Frame(); if not playing then Rest() end end)
+    pcall(model.SetScript, model, "OnModelLoaded", function() Frame(); if not playing then now = nil; Rest() end end)
 
     words = CreateFrame("Frame", nil, f)
     words:SetFrameLevel(24)
@@ -387,7 +416,7 @@ local function Emote(token)
     token = Plain(token)
     local id = db.emotes and type(token) == "string" and EMOTE[token:upper()]
     if not id or dead then return end
-    Play({ id }, id == EMOTE.DANCE and 12 or 0)
+    Play({ id }, id == EMOTE.DANCE and 12 or 0, "emote")
 end
 
 local function Example(what)
@@ -406,12 +435,95 @@ local function Example(what)
     end
 end
 
+--------------------------------------------------------------------------------
+-- Mirror: what your character does right now
+--------------------------------------------------------------------------------
+local function On() return f and f:IsShown() and db.mirror and not dead end
+local function Busy() return playing and playing.kind == "moment" end
+local function Act(list) if On() and not hold and not Busy() then Play(list, 0, "act") end end
+local function Follow() -- hold, moving or attacking changed
+    if not (f and f:IsShown()) or Busy() then return end
+    if playing and not (hold or (moving and playing.kind == "emote")) then return end -- the swing or the wave ends first
+    Rest()
+end
+
+local function Spell(fn, id)
+    if not (id and C_Spell and C_Spell[fn]) then return nil end
+    local ok, v = pcall(C_Spell[fn], id)
+    if not ok then return nil end
+    return Plain(v) -- false is an answer too
+end
+local function Forward(id) -- at a target, or around yourself
+    if not id then return true end
+    if Spell("SpellHasRange", id) == false then return false end
+    return not (Spell("IsSpellHelpful", id) and not Spell("IsSpellHarmful", id))
+end
+local function Instant(id)
+    local info = Spell("GetSpellInfo", id)
+    local range = type(info) == "table" and Plain(info.maxRange) or nil
+    local _, class = UnitClass("player")
+    if Forward(id) then
+        if id and type(range) == "number" and range > 0 and range <= 8 then return STRIKE[Weapon(16) or ""] or { 57, 16 } end
+        if class == "HUNTER" or id == 75 or id == 5019 then return SHOT[Weapon(18) or Weapon(16) or ""] or { 53 } end
+        return { 53 }
+    end
+    return class == "WARRIOR" and { 55, 54 } or { 54 } -- a shout
+end
+
+local sent = {}      -- casts you made yourself: procs and trinkets report a success too
+local lastHold, lastHoldAt = nil, 0
+local function Release() if hold then lastHold, lastHoldAt = hold, GetTime(); hold = nil; Follow() end end
+local casts = CreateFrame("Frame")
+casts:SetScript("OnEvent", function(_, event, _, a, b, c)
+    if not f then return end
+    if event == "UNIT_SPELLCAST_SENT" then
+        local guid = Plain(b)
+        if guid then wipe(sent); sent[guid] = true end
+        return
+    end
+    local guid, id = Plain(a), Plain(b)
+    if event == "UNIT_SPELLCAST_START" then
+        hold = Forward(id) and First({ 51, 52 }) or First({ 52, 51 })
+        Follow()
+    elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
+        hold = Forward(id) and First({ 124, 51 }) or First({ 125, 52 })
+        casts.channel = true
+        Follow()
+    elseif event == "UNIT_SPELLCAST_CHANNEL_STOP" then
+        casts.channel = nil
+        Release()
+        lastHold = nil
+    elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+        if casts.channel then return end -- the start of a channel reports one as well
+        local own = not guid or sent[guid] or id == 75 or id == 5019
+        if not own then return end
+        local was = hold or (GetTime() - lastHoldAt < 0.25 and lastHold) or nil
+        hold, lastHold = nil, nil
+        if was then Act(was == 52 and { 54, 53 } or { 53, 54 }) else Act(Instant(id)) end
+    elseif not casts.channel then -- STOP, INTERRUPTED. (FAILED is left out: it also comes for a button pressed during a cast)
+        Release()
+    end
+end)
+for _, e in ipairs({ "SENT", "START", "STOP", "INTERRUPTED", "SUCCEEDED", "CHANNEL_START", "CHANNEL_STOP" }) do
+    pcall(casts.RegisterUnitEvent, casts, "UNIT_SPELLCAST_" .. e, "player")
+end
+if JumpOrAscendStart then hooksecurefunc("JumpOrAscendStart", function()
+    if IsMounted and IsMounted() or IsSwimming and Compat.Flag(IsSwimming()) then return end
+    if db.run and not (playing and playing.kind == "act") then Act({ 37, 38 }) end
+end) end
+local function Swing(kind)
+    kind = Plain(kind)
+    if kind == 2 then Act(SHOT[Weapon(18) or Weapon(16) or ""] or { 53 })
+    elseif kind == 1 then Act({ 87, 17, 16 })
+    else Act(SWING[Weapon(16) or ""] or { 16 }) end
+end
+
 local idleAt = GetTime() + 20
 local function Idle() -- a small move now and then
-    if not (db.idle and f and f:IsShown()) or playing or dead or moment or Fighting() then return end
+    if not (db.idle and f and f:IsShown()) or playing or dead or moment or hold or moving or Fighting() then return end
     if GetTime() < idleAt then return end
     idleAt = GetTime() + random(18, 40)
-    Play({ IDLES[random(#IDLES)] })
+    Play({ IDLES[random(#IDLES)] }, 0, "emote")
 end
 
 local ev = CreateFrame("Frame")
@@ -440,19 +552,31 @@ ev:SetScript("OnEvent", function(_, event, a, b, _, _, e)
     elseif event == "PLAYER_DEAD" then Fall()
     elseif event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then if not UnitIsDeadOrGhost("player") then Rise() end -- releasing makes you a ghost, not alive
     elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
-        C_Timer.After(event == "PLAYER_REGEN_ENABLED" and 0.5 or 0, function() if not playing and f:IsShown() then Rest() end end)
+        C_Timer.After(event == "PLAYER_REGEN_ENABLED" and 0.5 or 0, Follow)
+    elseif event == "PLAYER_SWING" then Swing(b)
+    elseif event == "PLAYER_STARTED_MOVING" then moving = true; Follow()
+    elseif event == "PLAYER_STOPPED_MOVING" then moving = false; Follow()
+    elseif event == "PLAYER_ENTER_COMBAT" then attacking = true; Follow() -- auto attack on / off, not the fight itself
+    elseif event == "PLAYER_LEAVE_COMBAT" then attacking = false; Follow()
     elseif event == "PLAYER_EQUIPMENT_CHANGED" then DressSoon()
     elseif event == "UNIT_MODEL_CHANGED" then
         if not Compat.Secret(a) and a == "player" then DressSoon() end
     end
 end)
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "ENCOUNTER_END", "BOSS_KILL", "CHAT_MSG_LOOT", "PLAYER_LEVEL_UP", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST",
-    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_EQUIPMENT_CHANGED", "UNIT_MODEL_CHANGED", "PLAYER_LOGOUT" }) do
+    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_EQUIPMENT_CHANGED", "UNIT_MODEL_CHANGED", "PLAYER_LOGOUT", "PLAYER_SWING",
+    "PLAYER_STARTED_MOVING", "PLAYER_STOPPED_MOVING", "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT" }) do
     pcall(ev.RegisterEvent, ev, e)
 end
 if C_ChatInfo and C_ChatInfo.PerformEmote then hooksecurefunc(C_ChatInfo, "PerformEmote", function(token) if f then Emote(token) end end)
 elseif DoEmote then hooksecurefunc("DoEmote", function(token) if f then Emote(token) end end) end
-C_Timer.NewTicker(2, Idle)
+C_Timer.NewTicker(2, function()
+    if hold then -- a cast whose end never came through
+        local a, b = UnitCastingInfo and type((UnitCastingInfo("player"))), UnitChannelInfo and type((UnitChannelInfo("player")))
+        if a == "nil" and b == "nil" then casts.channel = nil; Release() end
+    end
+    Idle()
+end)
 
 SLASH_CYSCHARCAM1 = "/cyscam"
 SlashCmdList.CYSCHARCAM = function(msg)
@@ -505,7 +629,9 @@ CUI:RegisterPage("Character Cam", function(page)
     Check("Roar for a new level", "level")
     Check("Fall when I die", "death", function() if not db.death then Rise() end end)
     Check("Do my /emotes (cheer, dance, wave, laugh...)", "emotes")
-    Check("Fighting stance in combat", "stance", function() if f and not playing then Rest() end end)
+    Check("Cast and swing when I do", "mirror", function() Follow() end)
+    Check("Run, swim and jump when I do", "run", function() Follow() end)
+    Check("Fighting stance while I attack", "stance", function() Follow() end)
     Check("A small move now and then", "idle")
     local x = 4
     for _, b in ipairs({ { "Boss kill", "boss" }, { "Rare drop", "drop" }, { "Killing blow", "kill" }, { "Level up", "level" }, { "Death", "death" } }) do
@@ -517,6 +643,7 @@ CUI:RegisterPage("Character Cam", function(page)
     W.Notes(page, 4, y - 48, width, "", {
         "The sliders are kept for each look.",
         "It stands on the chat window until you move it in Layout mode (Character Cam). Clicks go through it.",
+        "The game doesn't tell addons which move your character makes, only what you do. So a cast, swing or strike looks like yours, but a spell with its own special move gets the usual one.",
         "Killing blows come from the Kill Streak module, so that one has to be on.",
         "Today counts levels, bosses and deaths. It starts over after a break of four hours.",
     })

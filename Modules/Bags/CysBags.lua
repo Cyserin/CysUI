@@ -1669,6 +1669,8 @@ end
 -- minOnly: only grow when the sidebar rows no longer fit (also with Auto-size off)
 function CysBags:FitHeight(contentH, minOnly)
     if not frame or self.fitting or not (minOnly or self.one or AutoSize()) then return end
+    -- opened in a fight: the window can't change size then (the game blocks it). It is redrawn when the fight ends.
+    if InCombatLockdown() and frame:IsProtected() then return end
     local minH = max(HEADER_H + FOOTER_H + (self.sidebarH or 320), 200) -- the sidebar's rows must still fit
     if self.one then minH = 120 end
     local want

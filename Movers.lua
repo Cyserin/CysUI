@@ -164,7 +164,8 @@ function CUI:ApplyLayout(key)
     if not m then return end
     local e = Entry(key)
     local frame, mover = m.frame, m.mover
-    if m.opts.pinOutOfCombat and InCombatLockdown() then -- secure buttons inside: it waits for the fight to end
+    -- secure buttons inside (or hung on it): the game blocks every change in a fight, so it waits for the end
+    if InCombatLockdown() and (m.opts.pinOutOfCombat or frame:IsProtected() or mover:IsProtected()) then
         self.pinPending = self.pinPending or {}
         self.pinPending[key] = true
         return
