@@ -605,6 +605,10 @@ if CysChangelog then
               added = {
                   "Enchanting: say Yes once to replacing an enchant, and it stops asking until you close the profession window. That counts for the item you said it for and for the enchants you are putting on, so you can keep enchanting one staff for skill points. A different enchant on another item still asks, and trades with other players always ask. Switch it off on the Automation page, Handy extras.",
               },
+              improved = {
+                  "Party and raid frames, every class: what you cast on people now shows bigger, with the time left (orange for the last 5 seconds) and each heal in its own spot, so Rejuvenation, Regrowth and Wild Growth are always in the same place. Same for Renew, Power Word: Shield and Riptide.",
+                  "Party and raid frames: Soulstone, Fear Ward, Prayer of Mending and Beacon of Light show too, next to Earth Shield, Innervate and your other short buffs. Your own frame no longer shows short buffs like Clearcasting there. Size and time are on the Raid Frames page, for both.",
+              },
             },
             { version = "0.58.72", date = "2026-12-24",
               added = {

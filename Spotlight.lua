@@ -20,6 +20,11 @@ local SPOTLIGHT = {
     version = "0.58.73", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "What you cast on your group", since = "0.58.73", page = "Raid Frames", module = "raidframes",
+          icon = "Interface\\Icons\\Spell_Nature_Rejuvenation",
+          text = "Your heals over time, shields, Innervate, Soulstone and more on the party and raid frames, each in its own spot with the time left. Debuffs you can remove still color the whole frame.",
+          where = "On already. Raid Frames page, for party and raid. The preview buttons there show it.",
+          lines = { "What I cast on them: heals over time, shields, Innervate, Soulstone", "Time left on those icons (orange for the last 5 seconds)", "Size of those icons" }},
         { title = "Replace an enchant with one Yes", since = "0.58.73", page = "Automation", module = "automation",
           icon = "Interface\\Icons\\Trade_Engraving",
           text = "Leveling Enchanting on one staff? Say Yes once, and the game stops asking until you close the profession window. A different enchant on another item still asks.",

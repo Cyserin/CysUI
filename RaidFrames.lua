@@ -35,10 +35,10 @@ local MODES = {
 }
 RF.MODES = MODES
 
--- barStyle, showHots, showBig and showAggro count for the party frames too
+-- barStyle, showHots, hotSize, hotTime, showBig and showAggro count for the party frames too
 local DEFAULTS = { mode = "auto", groups = "rows", barStyle = "class", healthText = "deficit", rangeFade = true,
                    debuffIcons = true, dispelBorder = true, dispelOnly = true, roleIcons = "tankheal", roleSize = "medium", roleLook = true, roles = {}, manaWho = "healers", manaWhere = "all",
-                   showHots = true, showBig = true, showAggro = true, wAdj = 0, hAdj = 0 }
+                   showHots = true, hotSize = "medium", hotTime = true, showBig = true, showAggro = true, wAdj = 0, hAdj = 0 }
 
 local function DB()
     CysUIDB = CysUIDB or {}
@@ -611,10 +611,71 @@ local function Set(...) local t = {} for i = 1, select("#", ...) do t[select(i, 
 -- big cooldowns worth knowing about before you spend a heal (every rank)
 GL.BIG = Set(871, 12976, 1022, 5599, 10278, 642, 1020, 498, 5573, 11958, 27619, 45438, 22812, 22842, 22895, 22896, 5277, 26669,
     6940, 20729, 27147, 27148, 19263, 19752, 19753, 33206, 47788, 61336, 402004, 408024)
--- long-lasting heals of yours that the "short buffs" rule would miss (Earth Shield)
-GL.LONG = Set(974, 32593, 32594, 49283, 49284, 379, 383648, 408514)
--- short buffs you put on people that are no heals of yours to keep up: Inspiration, Ancestral Fortitude
+-- What you put on people yourself. Every heal over time and shield has a spot of its own, counted from the corner, so
+-- Rejuvenation is always in the same place. Then one spot for the long ones (classes that have any), then a row with
+-- anything else of yours that lasts up to 31 seconds (Innervate, Power Infusion, a new heal of Forever's).
+-- Spots and not groups: the game makes ten icons for every group on every frame, but only one for a spot. Found by the known ids of every rank, plus whatever rank of a
+-- spell with that name is in your spell book.
+GL.MINE = {
+    DRUID = { { "Rejuvenation", 774, 1058, 1430, 2090, 2091, 3627, 8910, 9839, 9840, 9841, 25299 },
+              { "Regrowth", 8936, 8938, 8939, 8940, 8941, 9750, 9856, 9857, 9858 },
+              { "Wild Growth", 48438, 408120 } },
+    PRIEST = { { "Renew", 139, 6074, 6075, 6076, 6077, 6078, 10927, 10928, 10929, 25315 },
+               { "Power Word: Shield", 17, 592, 600, 3747, 6065, 6066, 10898, 10899, 10900, 10901 } },
+    SHAMAN = { { "Riptide", 61295, 408521 } },
+}
+-- longer than 31 seconds, but worth seeing: Earth Shield, Soulstone, Fear Ward, Beacon of Light (and Prayer of Mending, a Priest's third)
+GL.LONG = Set(33076, 41635, 974, 32593, 32594, 49283, 49284, 379, 383648, 408514, 20707, 20762, 20763, 20764, 20765, 6346, 53563, 407613)
+GL.LONG_NAMES = { ["Earth Shield"] = true, ["Fear Ward"] = true, ["Beacon of Light"] = true, ["Prayer of Mending"] = true }
+GL.LONG_CLASS = { PRIEST = true, SHAMAN = true, PALADIN = true, WARLOCK = true }
+-- short buffs you put on people that are nothing to keep up: Inspiration, Ancestral Fortitude
 GL.NOISE = Set(14893, 15357, 15359, 16177, 16236, 16237, 16175)
+
+-- the id lists for the icons: { sets = { set, ... }, long = set, rest = everything the last group leaves out, key }
+local myCache, myCacheAt -- one look in the spell book for all 40 frames
+function GL.MyCasts()
+    if myCache and myCacheAt == GL.bookAt then return myCache end
+    local _, class = UnitClass("player")
+    local list = GL.MINE[class] or {}
+    local out = { sets = {}, long = {}, rest = {} }
+    local byName = {}
+    for i, e in ipairs(list) do
+        local s = {}
+        for j = 2, #e do s[e[j]] = true end
+        out.sets[i], byName[e[1]] = s, s
+    end
+    for id in pairs(GL.LONG) do out.long[id] = true end
+    for name in pairs(GL.LONG_NAMES) do byName[name] = out.long end
+    pcall(function()
+        local B, bank = C_SpellBook, Enum.SpellBookSpellBank.Player
+        for t = 1, B.GetNumSpellBookSkillLines() or 0 do
+            local line = B.GetSpellBookSkillLineInfo(t)
+            for i = line and line.itemIndexOffset + 1 or 1, line and line.itemIndexOffset + line.numSpellBookItems or 0 do
+                local info = B.GetSpellBookItemInfo(i, bank)
+                if info and info.name and info.spellID and byName[info.name] then byName[info.name][info.spellID] = true end
+            end
+        end
+    end)
+    local n = 0
+    for _, s in ipairs({ GL.NOISE, GL.BIG, out.long, unpack(out.sets) }) do
+        for id in pairs(s) do if not out.rest[id] then out.rest[id] = true; n = n + 1 end end
+    end
+    out.key = class .. n -- ids only ever get added
+    myCache, myCacheAt = out, GL.bookAt
+    return out
+end
+do -- counts the changes of your spell book, for the raid and the party frames
+    local f = CreateFrame("Frame")
+    GL.bookAt = 0
+    f:RegisterEvent("SPELLS_CHANGED")
+    f:SetScript("OnEvent", function() GL.bookAt = GL.bookAt + 1 end)
+end
+local HOT_SIZE = { small = { 11, 14 }, medium = { 14, 18 }, large = { 18, 22 } } -- raid, party
+local HOT_FONT = { [11] = 8, [14] = 9, [18] = 11, [22] = 13 }
+function GL.HotSize(party)
+    local s = HOT_SIZE[DB().hotSize] or HOT_SIZE.medium
+    return party and s[2] or s[1]
+end
 
 -- the debuff types to call out: the ones you can remove, or all four
 local ALL_TYPES = { Magic = true, Curse = true, Disease = true, Poison = true }
@@ -632,18 +693,31 @@ function GL.Auras(b, unit, want)
     local db = DB()
     local party = b.cysCell == "party"
     local types, key = Types(want.onlyMine)
+    local hotLook = GL.HotSize(party) .. (db.hotTime and "t" or "")
+    if b.cysAuraBox and b.cysHotLook ~= hotLook then -- size or time changed on the settings page: the icons are made anew
+        pcall(b.cysAuraBox.SetEnabled, b.cysAuraBox, false)
+        b.cysAuraBox:Hide()
+        b.cysAuraBox, b.cysSpots = nil, nil
+    end
     if b.cysAuraBox == nil then
+        b.cysHotLook = hotLook
         local L = b:GetFrameLevel()
         local opt = b.cysOpt
-        local hot = opt.hot
+        local hot = GL.HotSize(party)
+        local my = GL.MyCasts()
+        b.cysMyKey = my.key
+        b.cysMySets = #my.sets
+        local _, class = UnitClass("player")
+        b.cysMyLong = GL.LONG_CLASS[class] and true or false
+        local spots = b.cysMySets + (b.cysMyLong and 1 or 0)
+        local step = hot + 1
+        local mySpec = { size = hot, noMouse = true, noNumbers = true, cornerCount = true, timerFont = HOT_FONT[hot],
+                         timerText = db.hotTime and "center" or nil, lowTime = true } -- orange for the last 5 seconds
         local box = C.AuraContainer(b, unit, {
-            point = party and { "BOTTOMRIGHT", b.health, "BOTTOMRIGHT", -4, 2 } or { "TOPRIGHT", b.health, "TOPRIGHT", -2, -2 },
+            point = party and { "BOTTOMRIGHT", b.health, "BOTTOMRIGHT", -4 - spots * step, 2 } or { "TOPRIGHT", b.health, "TOPRIGHT", -2 - spots * step, -2 },
             anchor = party and "BOTTOMRIGHT" or "TOPRIGHT", growH = "LEFT", growV = "DOWN", size = hot, gap = 1,
-            noMouse = true, noNumbers = true,
-            groups = {
-                { key = "hots", filter = "HELPFUL|PLAYER", max = 3, cand = { maxDuration = 31, excludeSpellIDs = GL.NOISE } },
-                { key = "long", filter = "HELPFUL|PLAYER", max = 1, cand = { includeSpellIDs = GL.LONG }, sameLine = true },
-            },
+            noMouse = true, noNumbers = true, cornerCount = true, timerFont = mySpec.timerFont, timerText = mySpec.timerText, lowTime = true,
+            groups = { { key = "hots", filter = "HELPFUL|PLAYER", max = spots > 0 and 1 or 2, cand = { maxDuration = 31, excludeSpellIDs = my.rest } } },
         })
         b.cysAuraBox = box or false
         if box then
@@ -659,6 +733,14 @@ function GL.Auras(b, unit, want)
                 f:SetSize(opt.icon, opt.icon)
                 f:SetFrameLevel(L + up)
             end
+            for i = 1, spots do
+                C.AuraSpot(box, "my" .. i, "HELPFUL|PLAYER", { includeSpellIDs = my.sets[i] or my.long }, mySpec, function(f)
+                    if party then f:SetPoint("BOTTOMRIGHT", b.health, "BOTTOMRIGHT", -4 - (i - 1) * step, 2)
+                    else f:SetPoint("TOPRIGHT", b.health, "TOPRIGHT", -2 - (i - 1) * step, -2) end
+                    f:SetSize(hot, hot)
+                    f:SetFrameLevel(L + 7)
+                end)
+            end
             local look = { size = opt.icon, noMouse = true, noNumbers = not party, timerText = party and "bottom" or nil, cornerCount = true }
             C.AuraDispelLook(box, "look", "HARMFUL", cand, b, b.health, L + 4)
             C.AuraSpot(box, "big", "HELPFUL", { includeSpellIDs = GL.BIG },
@@ -666,7 +748,7 @@ function GL.Auras(b, unit, want)
             C.AuraSpot(box, "cure", "HARMFUL", cand, look, function(f) Place(f, 14) end)
             b.cysOn = {}
         end
-        if party then
+        if party and b.cysSideBox == nil then
             b.cysSideBox = C.AuraContainer(b, unit, {
                 point = { "TOPLEFT", b, "TOPRIGHT", 4, 0 }, anchor = "TOPLEFT", size = 25, gap = 3, noClicks = true,
                 timerText = "bottom", cornerCount = true,
@@ -688,6 +770,20 @@ function GL.Auras(b, unit, want)
         end
         if side then pcall(side.SetAuraGroupCandidateFilters, side, "debuffs", { excludeDispelTypes = types }) end
     end
+    if b.cysMyAt ~= GL.bookAt then -- the spell book changed since: maybe a new rank
+        b.cysMyAt = GL.bookAt
+        local my = GL.MyCasts()
+        if my.key ~= b.cysMyKey then
+            b.cysMyKey = my.key
+            for i = 1, b.cysMySets + (b.cysMyLong and 1 or 0) do
+                pcall(box.SetAuraSlotCandidateFilters, box, "my" .. i, { includeSpellIDs = my.sets[i] or my.long })
+            end
+            pcall(box.SetAuraGroupCandidateFilters, box, "hots", { maxDuration = 31, excludeSpellIDs = my.rest })
+        end
+    end
+    -- on your own frame only the ones on the lists: every short buff on yourself (Clearcasting, Dash) would come along
+    local me = UnitIsUnit(unit, "player")
+    if not Secret(me) then b.cysMe = me and true or false end
     local function On(name, on, fn, ...)
         on = on and true or false
         if b.cysOn[name] ~= on then b.cysOn[name] = on; pcall(fn, box, name, on, ...) end
@@ -695,8 +791,8 @@ function GL.Auras(b, unit, want)
     On("look", want.outline and key ~= "", box.SetAuraSlotEnabled)
     On("cure", want.icon and key ~= "", box.SetAuraSlotEnabled)
     On("big", db.showBig, box.SetAuraSlotEnabled)
-    On("hots", db.showHots, box.SetAuraGroupEnabled)
-    On("long", db.showHots, box.SetAuraGroupEnabled)
+    for i = 1, b.cysMySets + (b.cysMyLong and 1 or 0) do On("my" .. i, db.showHots, box.SetAuraSlotEnabled) end
+    On("hots", db.showHots and not b.cysMe, box.SetAuraGroupEnabled)
     if side and b.cysSide ~= want.side then
         b.cysSide = want.side
         C.AuraContainerCap(side, "debuffs", want.side or 0)
@@ -713,7 +809,8 @@ end
 local FAKE_ICON = { Magic = "Interface\\Icons\\Spell_Shadow_ShadowWordPain", Curse = "Interface\\Icons\\Spell_Shadow_CurseOfTounges",
     Poison = "Interface\\Icons\\Ability_Creature_Poison_02", Disease = "Interface\\Icons\\Spell_Nature_NullifyDisease",
     big = "Interface\\Icons\\Ability_Warrior_ShieldWall", bleed = "Interface\\Icons\\Ability_GhoulFrenzy" }
-local FAKE_HOTS = { "Interface\\Icons\\Spell_Holy_Renew", "Interface\\Icons\\Spell_Holy_PowerWordShield" }
+local FAKE_HOTS = { "Interface\\Icons\\Spell_Nature_Rejuvenation", "Interface\\Icons\\Spell_Nature_ResistNature", "Interface\\Icons\\Spell_Nature_Lightning" }
+local FAKE_PRIEST = { "Interface\\Icons\\Spell_Holy_Renew", "Interface\\Icons\\Spell_Holy_PowerWordShield", "Interface\\Icons\\Spell_Holy_PowerInfusion" }
 local function FakeIcon(parent, size, level)
     local f = CreateFrame("Frame", nil, parent)
     f:SetSize(size, size)
@@ -793,16 +890,25 @@ function GL.Fake(b, d, want)
         W.SetBorder(p.icon.edges, col or { 0.91, 0.93, 0.95 })
         p.icon.time:SetText(party and "9" or "")
     end
-    local hot = b.cysOpt.hot
-    for i = 1, 2 do
+    local hot = GL.HotSize(party)
+    local _, mine = UnitClass("player")
+    for i = 1, 3 do
         local h = p.hots[i]
         if not h then
             h = FakeIcon(b, hot, L + 7)
-            if party then h:SetPoint("BOTTOMRIGHT", b.health, "BOTTOMRIGHT", -4 - (i - 1) * (hot + 1), 2)
-            else h:SetPoint("TOPRIGHT", b.health, "TOPRIGHT", -2 - (i - 1) * (hot + 1), -2) end
-            h.icon:SetTexture(FAKE_HOTS[i])
+            h.icon:SetTexture((mine == "PRIEST" and FAKE_PRIEST or FAKE_HOTS)[i])
+            h.time:ClearAllPoints()
+            h.time:SetPoint("CENTER", 0, 0)
             p.hots[i] = h
         end
+        h:SetSize(hot, hot)
+        h:ClearAllPoints()
+        if party then h:SetPoint("BOTTOMRIGHT", b.health, "BOTTOMRIGHT", -4 - (i - 1) * (hot + 1), 2)
+        else h:SetPoint("TOPRIGHT", b.health, "TOPRIGHT", -2 - (i - 1) * (hot + 1), -2) end
+        h.time:SetFont(CysUICompat.Font(), CysUICompat.FontSize(HOT_FONT[hot]), "OUTLINE")
+        local left = ({ 9, 4, 18 })[i]
+        h.time:SetText(db.hotTime and left or "")
+        h.time:SetTextColor(1, left <= 5 and 0.54 or 1, left <= 5 and 0.17 or 1)
         h:SetShown(db.showHots and not d.gone and i <= (d.hots or 0) and true or false)
     end
     if party then
@@ -1032,7 +1138,7 @@ function CysUI_RaidButton_OnLoad(b) BuildButton(b, false) end
 --------------------------------------------------------------------------------
 local previewFrames = {}
 local FAKE = {
-    { name = "Bulwark", class = "WARRIOR", pct = 0.72, heal = 0.14, role = "TANK", hots = 2, big = true },
+    { name = "Bulwark", class = "WARRIOR", pct = 0.72, heal = 0.14, role = "TANK", hots = 3, big = true },
     { name = "Cyserin", class = "WARRIOR", pct = 0.91, role = "TANK", hots = 1 }, { name = "Grimtusk", class = "WARRIOR", pct = 1 },
     { name = "Tarrok", class = "SHAMAN", pct = 0.64, hots = 1 }, { name = "Dawnhoof", class = "DRUID", pct = 1, role = "HEALER", target = true, mana = 0.64 },
     { name = "Moonveil", class = "PRIEST", pct = 0.74, role = "HEALER", mana = 0.4 }, { name = "Sylwen", class = "ROGUE", pct = 0.75 },
@@ -1471,7 +1577,10 @@ CUI:RegisterPage("Raid Frames", function(page)
     poll:SetPoint("TOPLEFT", 4, y - 2)
     poll:SetScript("OnClick", function() CUI.Roles.Poll() end)
     y = y - 34
-    Tick("Your own heals on them, small in the corner", "showHots")
+    Tick("What I cast on them: heals over time, shields, Innervate, Soulstone", "showHots")
+    Tick("Time left on those icons (orange for the last 5 seconds)", "hotTime")
+    Pick("Size of those icons", { { "small", "small" }, { "medium", "medium" }, { "large", "large" } },
+        function() return db.hotSize end, function(v) db.hotSize = v; All() end)
     Tick("Big cooldowns (Shield Wall, Last Stand, Blessing of Protection)", "showBig")
     Tick("Red strip on top: has aggro and is not a tank", "showAggro")
     y = y - 8
@@ -1490,6 +1599,8 @@ CUI:RegisterPage("Raid Frames", function(page)
 
     W.Notes(page, 4, y - 12, width, "", {
             { "Where a role comes from", "in this order: set by hand (/cysraid role), the game's role, Main Tank, what other Cys's UI users share, their talents. A Priest nobody knows more about counts as a healer." },
+            { "What I cast on them", "each has its own spot, counted from the right: Rejuvenation, Regrowth, Wild Growth for a Druid, Renew and Power Word: Shield for a Priest, Riptide for a Shaman. Then Earth Shield, Soulstone, Fear Ward, Prayer of Mending or Beacon of Light, then your other buffs of up to 30 seconds, like Innervate. On your own frame only the named ones show." },
+            { "Debuffs you can remove", "color the whole frame and show their icon. New cures count as soon as you learn them." },
             "Auto picks 10, 20 or 40-man from the highest raid group in use.",
             "Colors of the dispel outline: blue Magic, purple Curse, brown Disease, green Poison.",
             "Only debuffs I can remove goes by the cures you have learned (warlocks: Felhunter out).",
@@ -1498,5 +1609,5 @@ CUI:RegisterPage("Raid Frames", function(page)
             "Needs a /reload when switching the module on or off - Blizzard's raid frames come straight back when it is off.",
             "Click-casting addons like Clique work on these frames.",
         })
-    page.contentHeight = -y + 190
+    page.contentHeight = -y + 260
 end)

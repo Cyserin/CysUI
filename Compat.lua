@@ -968,7 +968,7 @@ local function AuraCellInit(spec)
         local timerText
         if spec.timerText then
             timerText = top:CreateFontString(nil, "OVERLAY")
-            timerText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(math.max(8, math.floor(size * 0.4))), "OUTLINE")
+            timerText:SetFont(CysUICompat.Font(), CysUICompat.FontSize(spec.timerFont or math.max(8, math.floor(size * 0.4))), "OUTLINE")
             if spec.timerText == "below" then
                 timerText:SetPoint("TOP", button, "BOTTOM", 0, -1)
             elseif spec.timerText == "bottom" then
