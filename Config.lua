@@ -432,7 +432,7 @@ local MODULE_GROUPS = {
     { "Frames & Combat",  { "unitframes", "raidframes", "bossframes", "actionbars", "castbar", "nameplates", "raiddebuffs", "playerAuras", "meter", "swing", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "alerts", "missingbuffs", "buffhelper", "druidbuffs", "manatick", "combattext", "cooldowns", "resource", "interrupt", "pvptimers", "killstreak", "avrep" } },
     { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "xpbar", "characters", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight", "fishing", "waypoints", "charcam" } },
     { "Bags & Loot",      { "bags", "vendor", "consumables", "grouploot", "rolls", "dungeons", "crates", "recipes" } },
-    { "Character & Class", { "skills", "totems", "healadvisor", "warrior", "warlock", "soulstone", "classmacros", "macrotemplates" } },
+    { "Character & Class", { "skills", "totems", "healadvisor", "warrior", "warlock", "soulstone", "summon", "classmacros", "macrotemplates" } },
     { "Leveling tools",   { "killtracker", "runs", "levelup", "ranks", "talentplan", "queststart" } },
 }
 
@@ -480,6 +480,7 @@ local SHORT = {
     warrior = "Battle Shout and Overpower alerts",
     warlock = "Curse and Bane buttons, and a Soul Shard limit",
     soulstone = "Makes your Soulstone and puts it on the healer, or on you",
+    summon = "A list of who asked for a summon, click a name to summon them",
     meter = "Damage, healing and more from the game's own meter",
     rolls = "Tracks /roll for loot and announces the winner",
     missingbuffs = "What you are missing between pulls and on ready checks",

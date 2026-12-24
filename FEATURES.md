@@ -46,6 +46,7 @@ Every item below has its own switch in `/cui settings`. Anything marked *(layout
 - **Bleed timers** (Druid): a slim bar per bleed of yours on the target, on the Resource Bar. A Buffs bar of your own sitting there moves up and down with them.
 - **Curses & Shards** *(layout)* (Warlock, WoW Forever): a Curse button and a Bane button. Hold Alt and point at one to pick another, in combat too; a macro for each puts them on your action bars. A Soul Shard limit you set: over it, a strip at the open bags destroys one shard per click. The Curse and Bane icons on your cooldown bars can follow the two buttons (switch on the Cooldown Manager page).
 - **Soulstone** *(layout)* (Warlock, WoW Forever): one button beside the Curse and Bane buttons. It makes your Soulstone, then puts it on the name under it: you when you are alone, the healer in a group. After that it shows who has it and the time to the next one. Right-click picks somebody else until you leave the group; a macro puts it on your action bars.
+- **Summon** *(layout)* (Warlock, WoW Forever): a button beside the Soulstone button that opens a list of who asked for a summon in party, raid or a whisper (123, summon, sum me), the first to ask on top and the rest of the group folded under it. Click a name to summon that person; nothing else ever does. It tells the group who you are summoning, shows Summon sent, Accepted or Declined, and counts your Soul Shards and the helpers near you. The list closes in a fight and comes back after it. A macro puts the button on your action bars.
 - **Kill Tracker**: learns your average XP per kill and shows how many more kills it takes to level.
 - **Dungeon Runs** (WoW Forever): times each dungeon run and counts its XP (kills and quests). When you leave, a summary prints in your own chat: run time, XP per hour, runs to your next level, gold picked up. A death and run back stays one run. Recent runs on its settings page; `/cuiruns`. With Cys's Level Pace it also shows runs to your Level Pace goal, and Level Pace shows the run you are in.
 - **Heal Advisor** (Druid, Paladin, Priest, Shaman): `/cuirank` opens a window that reads your stats, healing talents and heal ranks and says which rank to use for small hits, general healing, heavy damage, emergencies and group healing (only spells you know). Scan saves your stats; a popup says when learning something changes the advice. Preview shows a sample healer and Copy report makes text to paste into a bug report.
@@ -151,6 +152,7 @@ What each class-dependent module covers today. Guides and class modules are adde
 | Druid Buffs | Druid | |
 | Curses & Shards | Warlock | |
 | Soulstone | Warlock | |
+| Summon | Warlock | |
 | Heal Advisor | Shaman, Priest, Druid, Paladin (healing spells) | Paladin Judgement/Holy Shock extras |
 | Battle Shout missing | Warrior; "ask your Warrior" for Rogue, Hunter, Paladin, Shaman, Druid | |
 | Interrupts, Waypoints, Best Dungeons, Damage Meter, Warnings, Missing list, Consumables, Automation, Durability | all classes | |

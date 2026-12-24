@@ -17,9 +17,13 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.71", -- shown on the page and the pop-up
+    version = "0.58.72", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Summon list", since = "0.58.72", page = "Summon", module = "summon", class = "WARLOCK",
+          icon = "Interface\\Icons\\Spell_Shadow_Twilight",
+          text = "A button beside your Curse, Bane and Soulstone buttons opens a list of who asked for a summon in chat, the first one on top. Click a name to summon that person. Your group is told who is coming, and you see who accepted.",
+          where = "On the Summon page: the chat line, a sound, and a macro for your action bars."},
         { title = "Character Cam", since = "0.58.71", page = "Character Cam", module = "charcam",
           icon = "Interface\\Icons\\INV_Misc_Spyglass_03",
           text = "Streaming without a camera? Your own character stands on your screen in 3D. It cheers for a boss kill, applauds a rare drop, flexes for a killing blow on a player, roars for a new level, falls when you die and does your /emotes.",
@@ -29,11 +33,6 @@ local SPOTLIGHT = {
           text = "Pick another Curse or Bane on its button and the icon on your cooldown bar changes with it, in a fight too. Several Curses on one bar share one spot.",
           where = "Switch it on under Cys's own bars on the Cooldown Manager page.",
           lines = { "Curse and Bane icons follow my Curse and Bane buttons" }},
-        { title = "Level-up pop-up leaves by itself", since = "0.58.70", page = "Level-Up Spells", module = "levelup",
-          icon = "Interface\\Icons\\Spell_Holy_InnerFire",
-          text = "After 5 seconds it is gone, also when it asks about your next planned talent. No answer counts as Not now. The game's own level-up banner no longer covers it.",
-          where = "Pick 3 to 20 seconds on the Level-Up Spells page.",
-          lines = { "Pop-up stays on screen" }},
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do

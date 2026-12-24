@@ -598,9 +598,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.71",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.72",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.72", date = "2026-12-24",
+              added = {
+                  "Warlock, Summon: a button beside the Curse, Bane and Soulstone buttons that opens a list of who asked for a summon in party, raid or a whisper (123, summon, sum me). The first to ask is on top, the rest of the group is folded under it. Nobody is summoned until you click a name. It tells the group who you are summoning, shows Summon sent, Accepted or Declined, and how many Soul Shards and helpers you have. The number on the button is who still waits. The Summon page (Class > Warlock) makes a macro for your action bars. New file: restart the game once.",
+              },
+            },
             { version = "0.58.71", date = "2026-12-23",
               added = {
                   "Character Cam, for streaming without a camera: your own character in 3D on the screen, in the gear you wear. It cheers for a boss kill, applauds a rare drop, flexes for a killing blow on a player, roars for a new level, falls when you die, and does your /cheer, /dance, /wave and other emotes. It stands on the chat window without a frame, or in a webcam style frame. Off until you switch it on (Modules > Interface). /cyscam shows and hides it. New file: restart the game once, a /reload isn't enough.",
