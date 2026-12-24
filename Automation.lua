@@ -11,6 +11,7 @@
 --   * Decline guild charters - closes guild charter signing requests (hold Shift when it opens to read it)
 --   * Cursor ring            - a gold ring around the mouse cursor while you are in combat
 --   * Thank for buffs        - a /thank for a player outside your group who gives you a long buff
+--   * Replace an enchant     - one Yes counts until the profession window closes (on from the start)
 --   * Group level check      - in a dungeon, a box lists anyone in your group below its level range
 -- Settings: /cui -> Automation.
 --------------------------------------------------------------------------------
@@ -54,6 +55,7 @@ local DEFAULTS = {
     bagMerge = true,         -- Cys's Bags: nearly full = put partial stacks of the same item together
     bagDropMark = true,      -- Cys's Bags: nearly full = mark the item worth the least
     bagSortReagent = true,   -- Cys's Bags: sorting also fills the reagent bag (WoW Forever)
+    replaceEnchant = true,   -- your first Yes to replacing an enchant counts until the profession window closes
     trainAll = true,         -- a Train all button on trainer windows (nothing is bought until you click it)
     autoResurrect = false,   -- accept a resurrection, unless the caster is still in a fight
     skipCinematics = false,  -- skip in-game cinematics (hold Shift to watch)
@@ -669,10 +671,65 @@ function CUI.ApplyErrorFilter()
     end
 end
 
+--------------------------------------------------------------------------------
+-- Replacing an enchant: one Yes while the profession window is open
+--
+-- The game asks "replace X with Y?" for every single enchant. Your own first Yes is remembered until the window
+-- closes, for the item you gave it for and for the enchants you are putting on. An enchant you haven't put on
+-- yourself, on another item, still asks. Trades with other players always ask.
+--------------------------------------------------------------------------------
+local Again = { answer = { REPLACE_ENCHANT = "ReplaceEnchant", REPLACE_TRADESKILL_ENCHANT = "ReplaceTradeskillEnchant" } }
+function Again.Reset() Again.put, Again.items, Again.ask = {}, {}, nil end
+Again.Reset()
+function Again.Item() -- the item in the profession window's enchant slot, when there is one
+    local ok, guid = pcall(function()
+        return ProfessionsFrame.CraftingPage.SchematicForm:GetTransaction():GetEnchantAllocation():GetItemGUID()
+    end)
+    guid = ok and CysUICompat.Plain(guid) or nil
+    return type(guid) == "string" and guid or nil
+end
+function Again.Shown(which, old, new) -- right after the game's question came up
+    local fn = Again.answer[which]
+    if not fn then return end
+    old, new = CysUICompat.Plain(old), CysUICompat.Plain(new)
+    Again.ask = { which = which, new = new, item = which == "REPLACE_TRADESKILL_ENCHANT" and Again.Item() or nil }
+    if not Again.open or not DB().replaceEnchant or type(old) ~= "string" then return end
+    if not (Again.put[old] or (Again.ask.item and Again.items[Again.ask.item])) then return end
+    -- the question only goes away once the enchant really starts: if the game refuses, you can still press Yes
+    Again.hide, Again.till = which, GetTime() + 2
+    pcall(C_Item[fn])
+end
+function Again.Yes(which) -- answered, by you or by the line above
+    local a = Again.ask
+    if not Again.open or not a or a.which ~= which then return end
+    if type(a.new) == "string" then Again.put[a.new] = true end
+    if a.item then Again.items[a.item] = true end
+end
+function Again.Enable()
+    if not (C_Item and C_Item.ReplaceEnchant and StaticPopup_Show) then return end
+    hooksecurefunc("StaticPopup_Show", Again.Shown)
+    for which, fn in pairs(Again.answer) do
+        if C_Item[fn] then hooksecurefunc(C_Item, fn, function() Again.Yes(which) end) end
+    end
+    local f = CreateFrame("Frame")
+    for _, e in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE" }) do pcall(f.RegisterEvent, f, e) end
+    pcall(f.RegisterUnitEvent, f, "UNIT_SPELLCAST_SENT", "player")
+    f:SetScript("OnEvent", function(_, e)
+        if e == "UNIT_SPELLCAST_SENT" then
+            if Again.hide and GetTime() < Again.till and StaticPopup_Hide then pcall(StaticPopup_Hide, Again.hide) end
+            Again.hide = nil
+        else
+            Again.open = e == "TRADE_SKILL_SHOW"
+            if not Again.open then Again.Reset() end
+        end
+    end)
+end
+
 local frame
 local function Enable()
     if frame then return end
     DB()
+    pcall(Again.Enable)
     frame = CreateFrame("Frame")
     for _, e in ipairs({ "LOOT_READY", "LOOT_OPENED", "QUEST_DETAIL", "QUEST_ACCEPT_CONFIRM", "QUEST_PROGRESS",
                          "QUEST_COMPLETE", "GOSSIP_SHOW", "QUEST_GREETING", "PLAYER_DEAD", "PLAYER_LEVEL_UP",
@@ -814,6 +871,7 @@ CUI:RegisterPage("Automation", function(page)
     Head("Handy extras")
     Check("Train all button on trainer windows (cost on mouseover)", "trainAll")
     Check("Skip cinematics (hold Shift when one starts to watch it)", "skipCinematics")
+    Check("Replacing an enchant: ask once per open profession window", "replaceEnchant")
     Gap()
 
     W.Notes(page, 4, y, width - 8, "", {
@@ -822,6 +880,7 @@ CUI:RegisterPage("Automation", function(page)
         { "Fast loot", "follows the game's auto-loot setting and the auto-loot key." },
         { "Resurrections", "are accepted a moment after the offer, unless the caster is still in combat; then the normal pop-up stays." },
         { "Thanks for buffs", "go out about two seconds after a buff of 5 minutes or longer, once a minute per player at most, and never in combat." },
+        { "Replacing an enchant", "your first Yes counts until you close the window, for that item and the enchants you put on. Another enchant on another item still asks, and so do trades." },
         { "Red errors", "hides messages like Not enough rage and Out of range. Bags full, quest log full and not enough money still show." },
         { "Level check", "works while your group is listed in Looking For Group (using the listed dungeon) and inside the dungeon. It shows when someone joins; close it with the X and move it in layout mode." },
     })

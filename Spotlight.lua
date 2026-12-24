@@ -17,22 +17,18 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.72", -- shown on the page and the pop-up
+    version = "0.58.73", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Replace an enchant with one Yes", since = "0.58.73", page = "Automation", module = "automation",
+          icon = "Interface\\Icons\\Trade_Engraving",
+          text = "Leveling Enchanting on one staff? Say Yes once, and the game stops asking until you close the profession window. A different enchant on another item still asks.",
+          where = "On already. Automation page, under Handy extras.",
+          lines = { "Replacing an enchant: ask once per open profession window" }},
         { title = "Summon list", since = "0.58.72", page = "Summon", module = "summon", class = "WARLOCK",
           icon = "Interface\\Icons\\Spell_Shadow_Twilight",
           text = "A button beside your Curse, Bane and Soulstone buttons opens a list of who asked for a summon in chat, the first one on top. Click a name to summon that person. Your group is told who is coming, and you see who accepted.",
           where = "On the Summon page: the chat line, a sound, and a macro for your action bars."},
-        { title = "Character Cam", since = "0.58.71", page = "Character Cam", module = "charcam",
-          icon = "Interface\\Icons\\INV_Misc_Spyglass_03",
-          text = "Streaming without a camera? Your own character stands on your screen in 3D. It cheers for a boss kill, applauds a rare drop, flexes for a killing blow on a player, roars for a new level, falls when you die and does your /emotes.",
-          where = "Switch it on, then pick the look on the Character Cam page: standing on the chat, or a webcam frame. /cyscam shows and hides it."},
-        { title = "Curse and Bane icons follow your buttons", since = "0.58.71", page = "Cooldown Manager", module = "cooldowns", class = "WARLOCK",
-          icon = "Interface\\Icons\\Spell_Shadow_CurseOfSargeras",
-          text = "Pick another Curse or Bane on its button and the icon on your cooldown bar changes with it, in a fight too. Several Curses on one bar share one spot.",
-          where = "Switch it on under Cys's own bars on the Cooldown Manager page.",
-          lines = { "Curse and Bane icons follow my Curse and Bane buttons" }},
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do

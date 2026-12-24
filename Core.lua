@@ -598,9 +598,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.72",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.73",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.73", date = "2026-12-24",
+              added = {
+                  "Enchanting: say Yes once to replacing an enchant, and it stops asking until you close the profession window. That counts for the item you said it for and for the enchants you are putting on, so you can keep enchanting one staff for skill points. A different enchant on another item still asks, and trades with other players always ask. Switch it off on the Automation page, Handy extras.",
+              },
+            },
             { version = "0.58.72", date = "2026-12-24",
               added = {
                   "Warlock, Summon: a button beside the Curse, Bane and Soulstone buttons that opens a list of who asked for a summon in party, raid or a whisper (123, summon, sum me). The first to ask is on top, the rest of the group is folded under it. Nobody is summoned until you click a name. It tells the group who you are summoning, shows Summon sent, Accepted or Declined, and how many Soul Shards and helpers you have. The number on the button is who still waits. The Summon page (Class > Warlock) makes a macro for your action bars. New file: restart the game once.",
