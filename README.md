@@ -77,6 +77,32 @@ By hand:
 
 ## Screenshots
 
+**CysUI Home** (`/cui`): every command, your favorites, all your characters and the settings in one window
+
+![CysUI Home](Screenshots/readme/home.jpg)
+
+**Your character** and **talents** in the same look
+
+<img src="Screenshots/readme/character-sheet.jpg" width="40%"> <img src="Screenshots/readme/talents.jpg" width="58%">
+
+**Level-up pop-up**: what you gained at this level, and nothing you already had
+
+![Level-up pop-up](Screenshots/readme/level-up.jpg)
+
+**Macro templates**: pick one, choose the spell, done
+
+![Macro templates](Screenshots/readme/macro-templates.jpg)
+
+**Professions** (TSM and Mastercraft are separate addons)
+
+<img src="Screenshots/readme/professions.jpg" width="49%"> <img src="Screenshots/readme/profession.jpg" width="49%">
+
+**Alerts and cooldowns in a fight**
+
+![Combat](Screenshots/readme/combat.jpg)
+
+![Alerts](Screenshots/readme/combat-alerts.jpg)
+
 **In combat**
 
 ![In combat](Screenshots/readme/ui-combat.png)
@@ -85,9 +111,9 @@ By hand:
 
 ![Layout mode](Screenshots/readme/layout-mode.png)
 
-**Bags**
+**Bags**, with your gear sets marked and the disenchant list open
 
-![Bags](Screenshots/readme/bags.png)
+![Bags and disenchant list](Screenshots/readme/disenchant.jpg)
 
 **Tooltips** and **nameplates**
 
