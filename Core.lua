@@ -598,9 +598,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.76",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.77",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.77", date = "2026-12-25",
+              improved = {
+                  "Turn-in XP on the Quest Tracker and the XP bar counts the Cozy Sleeping Bag buff: 1, 2 or 3% more, by its stacks. It changes the moment the buff does. Well Fed is left out, because it only gives more XP for kills.",
+              },
+            },
             { version = "0.58.76", date = "2026-12-25",
               improved = {
                   "Kill Tracker: the \"Farm spot done\" line in your chat is gone. It also came up while you were just questing. The XP an hour where you are is still on the XP bar's tooltip, and /cuifarm still lists your last spots.",

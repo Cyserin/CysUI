@@ -269,6 +269,75 @@ local function Refresh()
     text2:SetShown(show)
 end
 
+-- The Cozy Sleeping Bag's Well-Rested buff: +1% XP per stack, up to 3, on quests as well as kills. (Well Fed only
+-- counts for kills, rested XP too.) The game's quest reward is taken as the plain amount and the buff goes on top.
+-- Every turn-in with the buff on checks that against the XP you really got (db.bagInReward: true = the game's number
+-- has the buff in it already, so nothing is added).
+local BAG_BUFF = 429959
+local bagStacks, bagEnds = 0, nil
+local function ReadBag()
+    if InCombatLockdown() then return false end -- buffs are locked in a fight: what was there before it still counts
+    local get = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+    local ok, a
+    if get then ok, a = pcall(get, BAG_BUFF) end
+    local n, ends = 0, nil
+    if ok and type(a) == "table" then
+        local P = CysUICompat and CysUICompat.Plain or function(v) return v end
+        n = min(3, max(1, tonumber(P(a.applications)) or 1))
+        ends = tonumber(P(a.expirationTime))
+        if ends and ends <= 0 then ends = nil end
+    end
+    local changed = n ~= bagStacks
+    bagStacks, bagEnds = n, ends
+    return changed
+end
+-- the percent the buff gives on quest XP right now, 0 without it
+function XP.QuestBonus()
+    if bagEnds and GetTime() >= bagEnds then return 0 end
+    return bagStacks
+end
+local function WithBonus(xp)
+    local pct = XP.QuestBonus()
+    if pct == 0 or DB().bagInReward then return xp end
+    return floor(xp * (100 + pct) / 100)
+end
+
+do
+    local turnIn
+    local f = CreateFrame("Frame")
+    for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "QUEST_COMPLETE", "QUEST_TURNED_IN" }) do
+        pcall(f.RegisterEvent, f, e)
+    end
+    f:RegisterUnitEvent("UNIT_AURA", "player")
+    f:SetScript("OnEvent", function(_, event, id)
+        if AtCap() then return end
+        if event == "QUEST_COMPLETE" then -- the reward page: remember where you stand
+            local q = GetQuestID and GetQuestID()
+            local ok, xp = pcall(GetQuestLogRewardXP, q)
+            turnIn = q and ok and type(xp) == "number" and { id = q, xp = xp, pct = XP.QuestBonus(),
+                level = UnitLevel("player"), cur = UnitXP("player"), max = UnitXPMax("player") } or nil
+        elseif event == "QUEST_TURNED_IN" then
+            local t = turnIn
+            turnIn = nil
+            if not t or t.id ~= id then return end
+            local more = floor(t.xp * (100 + t.pct) / 100)
+            if more - t.xp < 5 then return end -- no buff, or too little XP to tell the two apart
+            C_Timer.After(0.6, function()
+                local up = UnitLevel("player") - t.level
+                local got = UnitXP("player") - t.cur
+                if up == 1 then got = got + t.max elseif up ~= 0 then return end
+                -- anything else (a kill in between, two quests at once) says nothing
+                if math.abs(got - more) <= 1 then DB().bagInReward = false
+                elseif math.abs(got - t.xp) <= 1 then DB().bagInReward = true
+                else return end
+                XP.BonusChanged()
+            end)
+        elseif ReadBag() then
+            XP.BonusChanged()
+        end
+    end)
+end
+
 -- XP waiting at the quest givers: tracked quests that are ready to turn in. Second value: how many (nil on clients
 -- without a watch list, where every finished quest in the log counts and the selected quest is put back afterwards)
 local function QuestLogXP()
@@ -281,20 +350,20 @@ local function QuestLogXP()
         local _, _, _, isHeader, _, isComplete = GetQuestLogTitle(i)
         if not isHeader and isComplete and isComplete > 0 then
             SelectQuestLogEntry(i)
-            total = total + (GetQuestLogRewardXP() or 0)
+            total = total + WithBonus(GetQuestLogRewardXP() or 0)
         end
     end
     if selected and selected > 0 then SelectQuestLogEntry(selected) end
     return total
 end
 
--- XP from a list of quest IDs, finished or not. Returns total XP and the number of quests.
+-- XP from a list of quest IDs, finished or not, with the sleeping bag buff in it. Returns total XP and the number of quests.
 function XP.QuestListXP(ids)
     if not GetQuestLogRewardXP then return nil end
     local total = 0
     for _, id in ipairs(ids) do
         local ok, xp = pcall(GetQuestLogRewardXP, id)
-        if ok and type(xp) == "number" then total = total + xp end
+        if ok and type(xp) == "number" then total = total + WithBonus(xp) end
     end
     return total, #ids
 end
@@ -387,6 +456,12 @@ local function UpdateQuestXP()
     end)
 end
 
+-- the sleeping bag buff came, went or got a stack: the bar and the Quest Tracker count again
+function XP.BonusChanged()
+    UpdateQuestXP()
+    if CUI.QuestTracker and CUI.QuestTracker.Refresh then CUI.QuestTracker.Refresh() end
+end
+
 local function ShowTooltip(self)
     if AtCap() then RepTooltip(self) return end
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
@@ -409,6 +484,10 @@ local function ShowTooltip(self)
         local lt, ups = XP.LevelText(tq)
         GameTooltip:AddDoubleLine("All tracked quests (" .. tn .. "):", Num(tq) .. " XP", 0.8, 0.8, 0.8, 1, 1, 1)
         if lt then GameTooltip:AddDoubleLine(" ", lt, 0.8, 0.8, 0.8, ups and 0.3 or 0.8, ups and 1 or 0.8, ups and 0.3 or 0.8) end
+    end
+    local bonus = XP.QuestBonus()
+    if bonus > 0 and (DB().questXP or (tq and tn > 0)) then
+        GameTooltip:AddDoubleLine(" ", format("with +%d%% from your sleeping bag", bonus), 0.8, 0.8, 0.8, 0.6, 0.6, 0.6)
     end
     GameTooltip:AddDoubleLine("Rested:", format("+%d (%.2f%%)", rest, rest / maxXP * 100), 0.8, 0.8, 0.8,
         rest > 0 and 0.3 or 0.8, rest > 0 and 0.6 or 0.8, rest > 0 and 1 or 0.8)

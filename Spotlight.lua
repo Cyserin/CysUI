@@ -17,23 +17,17 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.76", -- shown on the page and the pop-up
+    version = "0.58.77", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Sleeping bag XP counts", since = "0.58.77", page = "XP Bar", module = "xpbar",
+          icon = "Interface\\Icons\\INV_Misc_Note_01",
+          text = "With the Cozy Sleeping Bag buff on, the turn-in XP on the XP bar and the Quest Tracker has its 1, 2 or 3% in it. Point at the XP bar to see how much it adds.",
+          where = "On already." },
         { title = "Turn-in XP in full", since = "0.58.75", page = "Quest Tracker",
           icon = "Interface\\Icons\\INV_Misc_Note_01",
           text = "The XP at the bottom of the Quest Tracker has two lines now: the XP waiting for you, and under it how much of a level that is.",
           where = "On already, when you use the Quest Tracker." },
-        { title = "When you reach level 60", since = "0.58.74", page = "XP Bar", module = "xpbar",
-          icon = "Interface\\Icons\\INV_Misc_PocketWatch_01",
-          text = "Point at the XP bar: it says about when you reach level 60, from how fast you level in this session (it needs 15 minutes) and how long you play a day. CysUI Home, Characters shows it for your other characters.",
-          where = "On already. XP Bar page, While leveling.",
-          lines = { "Show about when you reach level 60 in the tooltip" }},
-        { title = "Keybind text you can read", since = "0.58.74", page = "Action Bars", module = "actionbars",
-          icon = "Interface\\Icons\\INV_Misc_Key_04",
-          text = "The keybinds on your action bars are bigger and solid white with a dark edge, so they read on any icon. Pick your own size.",
-          where = "On already. Action Bars page, under All bars.",
-          lines = { "Key text size" }},
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do
