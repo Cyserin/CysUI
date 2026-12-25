@@ -598,9 +598,20 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.79",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.80",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.80", date = "2026-12-25",
+              added = {
+                  "Party and raid frames: a small red PvP tag on everyone who is PvP flagged, also while they are dead. Healing, buffing or resurrecting a flagged player flags you too. Off or party only on the Raid Frames page. Not shown in dungeons, raids and battlegrounds.",
+                  "Heal Advisor: Rejuvenation (Druid) and Renew (Priest) are in. Over time shows your strongest rank, Over time, saving mana the one that heals the most for its mana. The Ranks tab lists every rank with its healing per tick.",
+                  "Warnings: a line when someone in your group gets PvP flagged, when you do, and when you target a dead player who is flagged, so you can still stop the resurrection. Big, Small or Off on the Warnings page.",
+              },
+              fixed = {
+                  "Heal Advisor: a talent that only makes Renew or Rejuvenation stronger now counts for that spell alone.",
+                  "Quest windows: Cys's UI no longer changes the game's own quest texts and reward colors to make them readable on the dark window. That could get the quest pins on the map blocked when you open it in a fight (the SetPassThroughButtons error).",
+              },
+            },
             { version = "0.58.79", date = "2026-12-25",
               improved = {
                   "Stance icon: a Druid's Cat Form icon turns into Prowl while you are stealthed, and back to Cat Form when you come out. On a Rogue it shows Stealth.",

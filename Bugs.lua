@@ -66,6 +66,59 @@ local function Store(msg, stack, locals)
     return e, true
 end
 
+--------------------------------------------------------------------------------
+-- Map pins blocked (SetPassThroughButtons): the error only says who, never what. This looks through the map, the quest
+-- log and the game's globals for values the game marks as written by an addon, so the next such error names its cause.
+-- Read only. Runs once per session for such an error, or by hand: /cysbugs map
+--------------------------------------------------------------------------------
+function Bugs.MapTaint()
+    if not issecurevariable then return "the game can't be asked" end
+    local found, seen, queue, looked = {}, {}, {}, 0
+    local function Note(where, by)
+        if #found < 40 then found[#found + 1] = where .. " (" .. tostring(by) .. ")" end
+    end
+    local function Ours(k) return k:find("^[Cc]ys") or k:find("^CYS") or k:find("^SLASH_") end
+    for k in pairs(_G) do
+        if type(k) == "string" and not Ours(k) then
+            local ok, clean, by = pcall(issecurevariable, k)
+            if ok and not clean and by and tostring(by):find("^Cys") then Note(k, by) end
+        end
+    end
+    local function Add(name, t, depth)
+        if type(t) == "table" and not seen[t] and t ~= _G then
+            seen[t] = true
+            queue[#queue + 1] = { name, t, depth }
+        end
+    end
+    for _, n in ipairs({ "WorldMapFrame", "QuestMapFrame", "QuestScrollFrame", "QuestInfoFrame", "UIPanelWindows", "EventRegistry",
+        "QuestCache", "QuestEventListener", "ObjectiveTrackerFrame", "QuestObjectiveTracker", "MapCanvasMixin", "QuestDataProviderMixin" }) do
+        Add(n, _G[n], 0)
+    end
+    local at = 1
+    while queue[at] and looked < 6000 do
+        local name, t, depth = queue[at][1], queue[at][2], queue[at][3]
+        at = at + 1
+        pcall(function()
+            for k, v in pairs(t) do
+                looked = looked + 1
+                if not (type(k) == "string" and Ours(k)) then
+                    local label = name .. "." .. (type(k) == "table" and "[table]" or tostring(k))
+                    if type(k) == "string" or type(k) == "number" then
+                        local ok, clean, by = pcall(issecurevariable, t, k)
+                        if ok and not clean and by then Note(label, by) end
+                    end
+                    if depth < 3 then
+                        -- (the map keeps its data providers as keys)
+                        if type(k) == "table" then Add(label, k, depth + 1) end
+                        if type(v) == "table" and not rawget(v, "cysOwn") then Add(label, v, depth + 1) end
+                    end
+                end
+            end
+        end)
+    end
+    return #found > 0 and table.concat(found, "\n") or "nothing found (then it is the game's window manager, which can't be looked into)"
+end
+
 local function Announce(e)
     if not db or not DEFAULT_CHAT_FRAME then return end
     local now = GetTime and GetTime() or 0
@@ -167,7 +220,12 @@ ev:SetScript("OnEvent", function(_, e, a1, a2)
         if db and db.off then return end
         local what = e == "ADDON_ACTION_FORBIDDEN" and "was not allowed to call" or "tried to call"
         local msg = string.format("%s %s the protected function %s.", tostring(a1 or "An addon"), what, tostring(a2 or "?"))
-        local _, new = Store(Tidy(msg), debugstack and Tidy(debugstack(2)) or "", "")
+        local e2, new = Store(Tidy(msg), debugstack and Tidy(debugstack(2)) or "", "")
+        if e2 and tostring(a2):find("SetPassThroughButtons") and Bugs.traced ~= session then
+            Bugs.traced = session
+            local okT, t = pcall(Bugs.MapTaint)
+            e2.trace = okT and t or ("trace failed: " .. tostring(t))
+        end
         if new then Announce({ msg = tostring(a1 or "") .. "/" }) end
     elseif e == "LUA_WARNING" then
         if db and db.off then return end
@@ -193,6 +251,7 @@ local function Report(e)
     local when = date and e.time and date("%Y-%m-%d %H:%M:%S", e.time) or "?"
     local s = e.msg .. "\n\n" .. "x" .. (e.count or 1) .. "  |  " .. when .. "  |  session " .. tostring(e.session or "?")
     if e.stack and e.stack ~= "" then s = s .. "\n\nStack:\n" .. e.stack end
+    if e.trace then s = s .. "\n\nWritten by an addon:\n" .. e.trace .. "\n" end
     if e.locals and e.locals ~= "" then s = s .. "\nLocals:\n" .. e.locals end
     return s
 end
@@ -451,6 +510,11 @@ SlashCmdList.CYSUIBUGS = function(msg)
     if msg == "clear" then Bugs.Clear(); Print("cleared.")
     elseif msg == "off" then if db then db.off = true end; Print("off (the game handles errors again).")
     elseif msg == "on" then if db then db.off = nil end; Print("on.")
+    elseif msg == "map" then
+        local ok, t = pcall(Bugs.MapTaint)
+        t = tostring(t)
+        if db then db.mapTrace = { time = time and time() or 0, text = t } end
+        Print("map check: " .. (ok and t or "failed: " .. t))
     elseif msg == "icon" then
         if db then
             db.icon = db.icon or {}

@@ -1654,8 +1654,12 @@ local function PaintQuestDialog()
         rf and rf.XPFrame and rf.XPFrame.ReceiveText, Get("QuestProgressText"), Get("QuestProgressRequiredMoneyText") }) do
         SetColor(fs, LIGHT)
     end
-    if rf and rf.spellHeaderPool then
-        rf.spellHeaderPool.textR, rf.spellHeaderPool.textG, rf.spellHeaderPool.textB = LIGHT[1], LIGHT[2], LIGHT[3]
+    -- "You will learn" headings: paint the lines themselves. Writing the pool's textR / G / B (the game reads those back)
+    -- tainted the quest windows.
+    if rf and rf.spellHeaderPool and rf.spellHeaderPool.EnumerateActive then
+        for h in rf.spellHeaderPool:EnumerateActive() do
+            if h.SetVertexColor then h:SetVertexColor(LIGHT[1], LIGHT[2], LIGHT[3]) end
+        end
     end
     if parchment then return end -- on parchment Blizzard's own objective and title colours are the right ones
     for i = 1, 10 do -- objectives: Blizzard paints finished ones 0.2 grey and open ones black
@@ -1667,17 +1671,12 @@ local function PaintQuestDialog()
     end
 end
 
--- The quest names in gossip / quest lists carry a built-in black colour (made for the old parchment), which vanishes on a dark panel
-local function LightQuestTitles()
-    NORMAL_QUEST_DISPLAY = "|cffffffff%s|r"
-    TRIVIAL_QUEST_DISPLAY = "|cff9d9d9d%s|r"
-    IGNORED_QUEST_DISPLAY = "|cff8a8a8a%s|r"
-end
-
+-- The quest names in gossip / quest lists carry a built-in black colour (made for the old parchment), which vanishes on
+-- a dark panel. LightenInlineBlack turns it light on each line after the game wrote it. Never by replacing the game's
+-- texts (NORMAL_QUEST_DISPLAY...): Blizzard's quest windows read those and then run on as CysUI (taint).
 local function SkinQuestDialog()
     local f = Get("QuestFrame")
     if not f then return end
-    LightQuestTitles()
     Strip(f)
     for _, n in ipairs({ "QuestFrameRewardPanel", "QuestFrameProgressPanel", "QuestFrameDetailPanel", "QuestFrameGreetingPanel" }) do
         local p = Get(n)
@@ -1711,7 +1710,6 @@ end
 local function SkinGossip()
     local f = Get("GossipFrame")
     if not f then return end
-    LightQuestTitles()
     Strip(f)
     Blank(f.GreetingPanel)
     local panel = Panel(f, 0, 0, 0, 0)

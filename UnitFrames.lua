@@ -647,6 +647,7 @@ local function UpdateCell(f)
     Step("party target", function() GL.Target(f, unit) end)
     Step("party aggro", function() GL.Aggro(f, unit) end)
     Step("party res", function() GL.Res(f, unit) end)
+    Step("party pvp", function() GL.PvP(f, unit) end)
     Step("party auras", function() GL.Auras(f, unit, PartyWanted()) end)
 end
 local PARTY_EVENT = {
@@ -1146,7 +1147,7 @@ local PARTY_FAKE = {
     { name = "Bulwark", class = "WARRIOR", pct = 0.72, hp = 7500, heal = 0.14, role = "TANK", hots = 3, big = true },
     { name = "Dawnhoof", class = "DRUID", pct = 1, role = "HEALER", target = true, mana = 0.64 },
     { name = "Emberlyn", class = "MAGE", pct = 0.88, hp = 3600, dispel = "Curse", aggro = true, mana = 0.81 },
-    { name = "Wraithe", class = "WARLOCK", pct = 0.28, hp = 4450, heal = 0.3, hots = 2, side = 2, mana = 0.47 },
+    { name = "Wraithe", class = "WARLOCK", pct = 0.28, hp = 4450, heal = 0.3, pvp = true, hots = 2, side = 2, mana = 0.47 },
     { name = "Cyserin", class = "WARRIOR", pct = 0.94, hp = 6900 },
 }
 
@@ -1647,6 +1648,7 @@ function UF.StartRangeCheck()
                     or (f.cysBig == "focus" and (Flag(UnitInParty(unit)) or Flag(UnitInRaid(unit)))) -- an enemy's range is not known
                 local locked
                 if f.cysCell and not UF.partyPreview and CUI.GroupLook.Changed(f, f.unit) then UF:Update(f) end -- resurrected, released...
+                if f.cysCell and not UF.partyPreview and not f.cysFake and UnitExists(unit) then CUI.GroupLook.PvP(f, unit) end
                 if (UF.partyPreview and f.cysCell) or f.cysFake then
                     locked = true -- the preview sets its own
                 elseif f.cysCell and f.cysGone == "Offline" then
@@ -2072,7 +2074,7 @@ CUI:RegisterPage("Unit Frames", function(page)
             "Clear of the cooldown bars: if a Cys Cooldown bar runs into the player or target frame, the frame (and its layout box) slides outward, same size, until there is a small gap; it goes back when the bar gets narrower.",
             "Debuffs under the target frame: yours are big and keep the same order (Warrior: Sunder Armor, Thunder Clap, Rend, Demoralizing Shout; Sunder, Thunder Clap and Demoralizing Shout count from any Warrior). Other players' sit small under them. The time turns orange for the last 5 seconds.",
             "Portraits sit inside the frame, so it keeps its size. The class icon is for players; monsters show their 2D picture. A 3D model needs the unit close enough to be drawn, else you see the 2D picture.",
-            "Raid frames have their own page (Raid Frames). What you cast on them, big cooldowns, aggro and role icons are set there for both.",
+            "Raid frames have their own page (Raid Frames). What you cast on them, big cooldowns, aggro, role icons and the PvP tag are set there for both.",
             "Party outline colors: blue Magic, purple Curse, brown Disease, green Poison.",
             "Only debuffs I can remove goes by the cures you have learned (warlocks: Felhunter out).",
             "A frame you untick keeps Blizzard's version.",

@@ -38,7 +38,7 @@ RF.MODES = MODES
 -- barStyle, showHots, hotSize, hotTime, showBig and showAggro count for the party frames too
 local DEFAULTS = { mode = "auto", groups = "rows", barStyle = "class", healthText = "deficit", rangeFade = true,
                    debuffIcons = true, dispelBorder = true, dispelOnly = true, roleIcons = "tankheal", roleSize = "medium", roleLook = true, roles = {}, manaWho = "healers", manaWhere = "all",
-                   showHots = true, hotSize = "medium", hotTime = true, showBig = true, showAggro = true, wAdj = 0, hAdj = 0 }
+                   showHots = true, hotSize = "medium", hotTime = true, showBig = true, showAggro = true, pvpMark = "all", wAdj = 0, hAdj = 0 }
 
 local function DB()
     CysUIDB = CysUIDB or {}
@@ -606,6 +606,52 @@ function GL.Res(b, unit)
     b.res:SetShown(ok and on and true or false)
 end
 
+-- PvP flagged ------------------------------------------------------------------
+-- healing, buffing or resurrecting a flagged player flags you too, so whoever is flagged gets a small red tag on the
+-- frame's top edge, also while dead. In a dungeon, raid or battleground it says nothing useful, so it stays away there.
+-- true / false; nil = the game won't say right now
+function GL.Flagged(unit)
+    local ok, on = pcall(UnitIsPVP, unit)
+    if not ok or Secret(on) then return nil end
+    if not on and UnitIsPVPFreeForAll then
+        local okF, ffa = pcall(UnitIsPVPFreeForAll, unit)
+        on = okF and CysUICompat.Flag(ffa)
+    end
+    return on and true or false
+end
+function GL.FlagsMatter()
+    local inside = IsInInstance()
+    return not inside
+end
+function GL.ShowPvP(b, on)
+    if not on and not b.pvp then return end
+    local t = b.pvp
+    if not t then
+        t = CreateFrame("Frame", nil, b.overlay)
+        t:SetSize(27, 12)
+        t:SetFrameLevel(b:GetFrameLevel() + 10) -- over the icons in the corner
+        t:SetPoint("CENTER", b, "TOPRIGHT", -17, 0)
+        W.Texture(t, "BACKGROUND", { 0.62, 0.08, 0.07, 1 }):SetAllPoints()
+        W.Border(t, 1, { 0, 0, 0 }, "OVERLAY")
+        t.text = t:CreateFontString(nil, "OVERLAY")
+        t.text:SetFont(CysUICompat.Font(), CysUICompat.FontSize(9), "OUTLINE")
+        t.text:SetPoint("CENTER", 0, 0)
+        t.text:SetTextColor(1, 1, 1)
+        t.text:SetText("PvP")
+        b.pvp = t
+    end
+    t:SetShown(on and true or false)
+end
+function GL.PvP(b, unit)
+    local mode = DB().pvpMark
+    local on = false
+    if mode ~= "off" and not (mode == "party" and b.cysCell ~= "party") and GL.FlagsMatter() then
+        on = GL.Flagged(unit)
+        if on == nil then return end -- no answer: what was shown stays
+    end
+    GL.ShowPvP(b, on)
+end
+
 -- auras ------------------------------------------------------------------------
 local function Set(...) local t = {} for i = 1, select("#", ...) do t[select(i, ...)] = true end return t end
 -- big cooldowns worth knowing about before you spend a heal (every rank)
@@ -876,6 +922,7 @@ function GL.Fake(b, d, want)
     ShowAll(b.targetRim, d.target or false); ShowAll(b.targetRing, d.target or false)
     GL.ShowAggro(b, d.aggro and db.showAggro)
     b.res:SetShown(d.res or false)
+    GL.ShowPvP(b, d.pvp and db.pvpMark ~= "off" and (party or db.pvpMark ~= "party"))
     -- what you could dispel; the preview shows every type, so a class without a cure sees the look too
     local col = d.dispel and CysUICompat.DISPEL_COLORS[d.dispel]
     p.frame:SetShown(col and want.outline and true or false)
@@ -937,6 +984,7 @@ function GL.FakeOff(b)
     GL.ShowAggro(b, false)
     ShowAll(b.targetRim, false); ShowAll(b.targetRing, false)
     b.res:Hide()
+    GL.ShowPvP(b, false)
     b:SetAlpha(1)
 end
 
@@ -1029,6 +1077,7 @@ local function Refresh(b)
     UpdateMarks(b)
     UpdateRole(b)
     UpdateRes(b)
+    GL.PvP(b, unit)
 end
 Refresh = Guard("Raid frames", Refresh) -- WoW Forever: a locked value skips one update instead of erroring
 
@@ -1036,6 +1085,7 @@ local function UpdateRange(b)
     local unit = b.unit
     if not unit or not UnitExists(unit) then return end
     if GL.Changed(b, unit) then Refresh(b) end
+    GL.PvP(b, unit)
     local alpha = 1
     if DB().rangeFade and not UnitIsUnit(unit, "player") and UnitInRange then
         local inRange, checked = UnitInRange(unit)
@@ -1143,7 +1193,7 @@ local FAKE = {
     { name = "Tarrok", class = "SHAMAN", pct = 0.64, hots = 1 }, { name = "Dawnhoof", class = "DRUID", pct = 1, role = "HEALER", target = true, mana = 0.64 },
     { name = "Moonveil", class = "PRIEST", pct = 0.74, role = "HEALER", mana = 0.4 }, { name = "Sylwen", class = "ROGUE", pct = 0.75 },
     { name = "Emberlyn", class = "MAGE", pct = 0.87, dispel = "Curse", aggro = true, mana = 0.5 },
-    { name = "Wraithe", class = "WARLOCK", pct = 0.28, heal = 0.25, mana = 0.8 }, { name = "Kazrik", class = "HUNTER", pct = 0.78, far = true, mana = 0.7 },
+    { name = "Wraithe", class = "WARLOCK", pct = 0.28, heal = 0.25, pvp = true, mana = 0.8 }, { name = "Kazrik", class = "HUNTER", pct = 0.78, far = true, mana = 0.7 },
     { name = "Thornpaw", class = "DRUID", pct = 0.77 }, { name = "Velessa", class = "PRIEST", pct = 0.58, role = "HEALER", mana = 0.6 },
     { name = "Brakmar", class = "WARRIOR", pct = 0.83, role = "TANK" }, { name = "Ironjaw", class = "WARRIOR", pct = 1 },
     { name = "Saphira", class = "MAGE", pct = 0.7, dispel = "Magic", mana = 0.9 }, { name = "Duskmane", class = "DRUID", pct = 1 },
@@ -1158,7 +1208,7 @@ local FAKE = {
     { name = "Dreadhoof", class = "SHAMAN", pct = 1 }, { name = "Cindra", class = "MAGE", pct = 0.5, dispel = "Disease" },
     { name = "Mogash", class = "WARRIOR", pct = 1 }, { name = "Faelan", class = "HUNTER", pct = 0.52 },
     { name = "Runestone", class = "SHAMAN", pct = 1, role = "HEALER" }, { name = "Shadowlyn", class = "PRIEST", pct = 0.68, role = "HEALER" },
-    { name = "Baldric", class = "PALADIN", pct = 0, gone = "Dead", res = true }, { name = "Torvald", class = "WARRIOR", pct = 0.86 },
+    { name = "Baldric", class = "PALADIN", pct = 0, gone = "Dead", res = true, pvp = true }, { name = "Torvald", class = "WARRIOR", pct = 0.86 },
 }
 
 local function FillPreview(b, i)
@@ -1583,6 +1633,8 @@ CUI:RegisterPage("Raid Frames", function(page)
         function() return db.hotSize end, function(v) db.hotSize = v; All() end)
     Tick("Big cooldowns (Shield Wall, Last Stand, Blessing of Protection)", "showBig")
     Tick("Red strip on top: has aggro and is not a tank", "showAggro")
+    Pick("PvP tag on flagged players", { { "all", "party and raid frames" }, { "party", "party frames only" }, { "off", "off" } },
+        function() return db.pvpMark end, function(v) db.pvpMark = v; All() end)
     y = y - 8
 
     Head("Raid frames")
@@ -1600,6 +1652,7 @@ CUI:RegisterPage("Raid Frames", function(page)
     W.Notes(page, 4, y - 12, width, "", {
             { "Where a role comes from", "in this order: set by hand (/cysraid role), the game's role, Main Tank, what other Cys's UI users share, their talents. A Priest nobody knows more about counts as a healer." },
             { "What I cast on them", "each has its own spot, counted from the right: Rejuvenation, Regrowth, Wild Growth for a Druid, Renew and Power Word: Shield for a Priest, Riptide for a Shaman. Then Earth Shield, Soulstone, Fear Ward, Prayer of Mending or Beacon of Light, then your other buffs of up to 30 seconds, like Innervate. On your own frame only the named ones show." },
+            { "PvP tag", "a small red tag on everyone who is PvP flagged, also while they are dead. Healing, buffing or resurrecting them flags you too. Not shown in dungeons, raids and battlegrounds. The warning for it is on the Warnings page." },
             { "Debuffs you can remove", "color the whole frame and show their icon. New cures count as soon as you learn them." },
             "Auto picks 10, 20 or 40-man from the highest raid group in use.",
             "Colors of the dispel outline: blue Magic, purple Curse, brown Disease, green Poison.",
@@ -1609,5 +1662,5 @@ CUI:RegisterPage("Raid Frames", function(page)
             "Needs a /reload when switching the module on or off - Blizzard's raid frames come straight back when it is off.",
             "Click-casting addons like Clique work on these frames.",
         })
-    page.contentHeight = -y + 260
+    page.contentHeight = -y + 300
 end)

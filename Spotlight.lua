@@ -17,19 +17,29 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.79", -- shown on the page and the pop-up
+    version = "0.58.80", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Rejuvenation and Renew in the Heal Advisor", since = "0.58.80", page = "Heal Advisor", module = "healadvisor",
+          class = { "DRUID", "PRIEST" },
+          icon = "Interface\\Icons\\Spell_Nature_Rejuvenation",
+          text = "Heals over time have their own rows now: the strongest rank, and the one that saves mana. The Ranks tab lists every rank with its healing per tick.",
+          where = "Type /cuirank. Your direct heals are picked the same way as before." },
+        { title = "See who is PvP flagged", since = "0.58.80", page = "Raid Frames", module = "raidframes",
+          lines = { "PvP tag on flagged players" },
+          icon = "Interface\\Icons\\INV_BannerPVP_02",
+          text = "A small red PvP tag on the party and raid frames of everyone who is flagged, also while they are dead. Resurrecting or healing them flags you too.",
+          where = "On already. The tag: Raid Frames page. Preview a party there to see it." },
+        { title = "Warning before a PvP flag catches you", since = "0.58.80", page = "Warnings",
+          lines = { "PvP flagged: group, you" },
+          icon = "Interface\\Icons\\INV_BannerPVP_01",
+          text = "A warning when someone in your group gets flagged, when you do, and when you target a dead flagged player, so you can still stop the resurrection.",
+          where = "On already. Big, Small or Off on the Warnings page." },
         { title = "Prowl and Stealth on the stance icon", since = "0.58.79", page = "Cooldown Manager", module = "cooldowns",
           class = { "DRUID", "ROGUE" },
           icon = "Interface\\Icons\\Ability_Ambush",
           text = "While you are stealthed, the stance icon beside your player frame shows Prowl instead of Cat Form. On a Rogue it shows Stealth.",
           where = "On already, when you use the stance icon." },
-        { title = "World buffs don't change your heal ranks", since = "0.58.78", page = "Heal Advisor", module = "healadvisor",
-          class = { "DRUID", "PALADIN", "PRIEST", "SHAMAN" },
-          icon = "Interface\\Icons\\INV_Misc_Head_Dragon_01",
-          text = "The Heal Advisor leaves out the healing from world buffs like Rallying Cry of the Dragonslayer. They make your heals bigger, and your ranks stay as they are.",
-          where = "On already. If you last scanned with such a buff on, press Scan once." },
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do

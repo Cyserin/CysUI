@@ -55,6 +55,7 @@ local KINDS = {
     { key = "mana",    label = "Healer low on mana",      show = "small", sound = false, group = 2 },
     { key = "death",   label = "Deaths in a raid",        show = "some",  sound = false, group = 2,
       opts = { { "some", "Tanks and healers" }, { "all", "Everyone" }, { "off", "Off" } } },
+    { key = "pvp",     label = "PvP flagged: group, you",  show = "big",   sound = true, group = 2 },
     { key = "potion",  label = "Potion ready, last potion", show = "small", sound = false, group = 2 },
     { key = "pet",     label = "Pet dead or missing",     show = "big",   sound = true, group = 2 },
     { key = "gear",    label = "Worn or broken gear",     show = "small", sound = false, group = 2, opts = SMALL_ONLY },
@@ -1139,6 +1140,63 @@ local function OnHealth(unit)
     if now == nil then return end
     if now and dead[guid] == false then OnDeath(unit) end
     dead[guid] = now
+end
+
+--------------------------------------------------------------------------------
+-- PvP flags: helping a flagged player flags you too. One line when someone in the group gets flagged, one when you do,
+-- and one when you target a dead flagged player (the resurrection can still be stopped). Once you are flagged yourself
+-- there is nothing left to warn about; the red tags on the party and raid frames stay.
+--------------------------------------------------------------------------------
+local PvP = { was = {}, icon = "Interface\\Icons\\" .. (UnitFactionGroup("player") == "Horde" and "INV_BannerPVP_01" or "INV_BannerPVP_02") }
+function PvP.Check()
+    local GL = CUI.GroupLook
+    if Show("pvp") == "off" or not GL or not GL.Flagged then return end
+    if not GL.FlagsMatter() then PvP.me = nil; wipe(PvP.was) return end -- everyone is told again outside
+    local me = GL.Flagged("player")
+    if me ~= nil then
+        if me and PvP.me == false then
+            CUI.Unwarn("pvpgroup"); CUI.Unwarn("pvpres")
+            CUI.Warn("pvpme", { kind = "pvp", color = "orange", icon = PvP.icon, hold = 6, text = "You are PvP flagged", sub = "Enemy players can attack you" })
+        elseif not me then CUI.Unwarn("pvpme") end
+        PvP.me = me
+    end
+    if not IsInGroup() then wipe(PvP.was) return end
+    local n, who, here = 0, nil, {}
+    for _, u in ipairs(GroupUnits()) do
+        local guid = UnitExists(u) and UnitGUID(u)
+        if guid and not Secret(guid) and not Flag(UnitIsUnit(u, "player")) then
+            here[guid] = true
+            local on = GL.Flagged(u)
+            if on and not PvP.was[guid] then n, who = n + 1, u end
+            if on ~= nil then PvP.was[guid] = on end
+        end
+    end
+    for guid in pairs(PvP.was) do if not here[guid] then PvP.was[guid] = nil end end
+    if n == 0 or PvP.me then return end
+    local s = { kind = "pvp", color = "orange", icon = PvP.icon, hold = 6, sub = "Healing or resurrecting them flags you" }
+    if n == 1 then
+        local f, name = Who(who)
+        if not f then return end
+        s.text, s.a = f .. " is PvP flagged", name
+    else s.text, s.a = "%d in your group are PvP flagged", n end
+    CUI.Warn("pvpgroup", s)
+end
+function PvP.Target()
+    CUI.Unwarn("pvpres")
+    local GL = CUI.GroupLook
+    if Show("pvp") == "off" or not GL or not GL.Flagged or not GL.FlagsMatter() or not Flag(UnitExists("target")) then return end
+    if not Flag(UnitIsPlayer("target")) or not Flag(UnitIsFriend("player", "target")) or Flag(UnitIsUnit("target", "player")) then return end
+    if not Flag(UnitIsDeadOrGhost("target")) or not GL.Flagged("target") or GL.Flagged("player") then return end
+    local f, name = Who("target")
+    if not f then return end
+    CUI.Unwarn("pvpgroup")
+    CUI.Warn("pvpres", { kind = "pvp", color = "orange", icon = PvP.icon, hold = 8, text = f .. " is PvP flagged", a = name, sub = "Resurrecting them flags you" })
+end
+do
+    local pv = CreateFrame("Frame")
+    pcall(pv.RegisterEvent, pv, "PLAYER_TARGET_CHANGED")
+    pv:SetScript("OnEvent", function() PvP.Target() end)
+    C_Timer.NewTicker(1, function() PvP.Check() end)
 end
 
 --------------------------------------------------------------------------------

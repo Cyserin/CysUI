@@ -133,6 +133,31 @@ local DATA = {
         { id = 9857, lv = 54, max = 59, mana = 445, cast = 2, parts = { { b = 817, v = 0.112, pl = 6, c = 0.286 }, { b = 113, c = 0.071, t = 7, hot = true } } },
         { id = 9858, lv = 60, max = 65, mana = 525, cast = 2, parts = { { b = 1021, v = 0.1093, pl = 6.8, c = 0.286 }, { b = 142, c = 0.071, t = 7, hot = true } } },
     },
+    ["Rejuvenation"] = {
+        { id = 774, lv = 4, max = 9, mana = 25, cast = 0, parts = { { b = 8, c = 0.2, t = 4, hot = true } } },
+        { id = 1058, lv = 10, max = 15, mana = 40, cast = 0, parts = { { b = 12, c = 0.2, t = 4, hot = true } } },
+        { id = 1430, lv = 16, max = 21, mana = 75, cast = 0, parts = { { b = 23, c = 0.2, t = 4, hot = true } } },
+        { id = 2090, lv = 22, max = 27, mana = 105, cast = 0, parts = { { b = 32, c = 0.2, t = 4, hot = true } } },
+        { id = 2091, lv = 28, max = 33, mana = 135, cast = 0, parts = { { b = 42, c = 0.2, t = 4, hot = true } } },
+        { id = 3627, lv = 34, max = 39, mana = 160, cast = 0, parts = { { b = 51, c = 0.2, t = 4, hot = true } } },
+        { id = 8910, lv = 40, max = 45, mana = 195, cast = 0, parts = { { b = 71, c = 0.2, t = 4, hot = true } } },
+        { id = 9839, lv = 46, max = 51, mana = 235, cast = 0, parts = { { b = 94, c = 0.2, t = 4, hot = true } } },
+        { id = 9840, lv = 52, max = 57, mana = 280, cast = 0, parts = { { b = 124, c = 0.2, t = 4, hot = true } } },
+        { id = 9841, lv = 58, max = 63, mana = 335, cast = 0, parts = { { b = 161, c = 0.2, t = 4, hot = true } } },
+        { id = 25299, lv = 60, max = 65, mana = 360, cast = 0, parts = { { b = 194, c = 0.2, t = 4, hot = true } } },
+    },
+    ["Renew"] = {
+        { id = 139, lv = 8, max = 13, mana = 30, cast = 0, parts = { { b = 9, c = 0.2, t = 5, hot = true } } },
+        { id = 6074, lv = 14, max = 19, mana = 65, cast = 0, parts = { { b = 15, c = 0.2, t = 5, hot = true } } },
+        { id = 6075, lv = 20, max = 25, mana = 105, cast = 0, parts = { { b = 25, c = 0.2, t = 5, hot = true } } },
+        { id = 6076, lv = 26, max = 31, mana = 140, cast = 0, parts = { { b = 32, c = 0.2, t = 5, hot = true } } },
+        { id = 6077, lv = 32, max = 37, mana = 170, cast = 0, parts = { { b = 41, c = 0.2, t = 5, hot = true } } },
+        { id = 6078, lv = 38, max = 43, mana = 205, cast = 0, parts = { { b = 54, c = 0.2, t = 5, hot = true } } },
+        { id = 10927, lv = 44, max = 49, mana = 250, cast = 0, parts = { { b = 74, c = 0.2, t = 5, hot = true } } },
+        { id = 10928, lv = 50, max = 55, mana = 305, cast = 0, parts = { { b = 102, c = 0.2, t = 5, hot = true } } },
+        { id = 10929, lv = 56, max = 61, mana = 365, cast = 0, parts = { { b = 134, c = 0.2, t = 5, hot = true } } },
+        { id = 25315, lv = 60, max = 65, mana = 410, cast = 0, parts = { { b = 166, c = 0.2, t = 5, hot = true } } },
+    },
     ["Holy Light"] = {
         { id = 635, lv = 1, max = 5, mana = 35, cast = 2.5, parts = { { b = 43, v = 0.186, pl = 0.8, c = 0.714 } } },
         { id = 639, lv = 6, max = 11, mana = 60, cast = 2.5, parts = { { b = 83, v = 0.1687, pl = 1.1, c = 0.714 } } },
@@ -212,22 +237,23 @@ local FAMILY = {
     -- fast = the fast-cast single-target heal
     -- group = group heals (own row); exclude = never used for the four single-target rows
     -- rows = which family a row reads from (default: heavy, general, small = main; emergency = fast)
+    -- hot = instant heals over time: their own rows and section, never compared with the direct heals
     -- extra = Forever heals shown with their numbers but never picked for a row (cooldowns, two-target heals)
     SHAMAN  = { main = { "Healing Wave" }, fast = { "Lesser Healing Wave" }, group = { "Chain Heal" }, extra = { "Riptide" },
                 exclude = { "Chain Heal", "Healing Stream Totem" } },
     PRIEST  = { main = { "Lesser Heal", "Heal", "Greater Heal" }, fast = { "Flash Heal" }, group = { "Prayer of Healing" },
-                extra = { "Penance", "Binding Heal" },
+                extra = { "Penance", "Binding Heal" }, hot = { "Renew" },
                 exclude = { "Renew", "Power Word: Shield", "Prayer of Healing", "Holy Nova" } },
-    DRUID   = { main = { "Healing Touch" }, fast = { "Regrowth" }, group = {},
+    DRUID   = { main = { "Healing Touch" }, fast = { "Regrowth" }, group = {}, hot = { "Rejuvenation" },
                 exclude = { "Rejuvenation", "Tranquility", "Swiftmend" } }, -- Regrowth counts for its direct heal only
     PALADIN = { main = { "Holy Light" }, fast = { "Flash of Light" }, group = {}, extra = { "Holy Shock" },
                 rows = { small = "fast", general = "fast", heavy = "main", emergency = "fast" }, -- to confirm with guild paladins
                 exclude = { "Lay on Hands", "Holy Shock" } },
 }
 local MYFAM = FAMILY[myClass]
--- the spell lists of a class config (not its settings): main, fast, group, extra
+-- the spell lists of a class config (not its settings): main, fast, group, extra, hot
 local function FamLists(f)
-    return { f.main or {}, f.fast or {}, f.group or {}, f.extra or {} }
+    return { f.main or {}, f.fast or {}, f.group or {}, f.extra or {}, f.hot or {} }
 end
 local PV -- preview class token while the made-up sample is showing (nil = your real character)
 
@@ -341,7 +367,8 @@ local function Classify(text)
         local pct = tonumber(lower:match("by ([%d%.]+)%%"))
         if pct then return "cost", pct, scope, all end
     end
-    if lower:find("increases") and (lower:find("heal") or lower:find("effectiveness")) then
+    -- "increases the effect of your Rejuvenation spell by 15%": only when it names one of our heals
+    if lower:find("increases") and (lower:find("heal") or lower:find("effectiveness") or (not all and lower:find("effect"))) then
         local pct = tonumber(lower:match("by ([%d%.]+)%%"))
         if pct then return "heal", pct, scope, all end
     end
@@ -367,7 +394,7 @@ local KNOWN = {
     ["Spiritual Healing"]      = { kind = "heal", per = 2 },
     ["Improved Healing"]       = { kind = "cost", per = 5, scope = { "Lesser Heal", "Heal", "Greater Heal" } },
     ["Divine Fury"]            = { kind = "cast", per = 0.1, scope = { "Heal", "Greater Heal" } },
-    ["Improved Renew"]         = { kind = "other", text = "Renew heals more (over time, not counted here)." },
+    ["Improved Renew"]         = { kind = "heal", per = 5, scope = { "Renew" } },
     ["Holy Specialization"]    = { kind = "other", text = "More critical heals." },
     -- Druid
     ["Improved Healing Touch"] = { kind = "cast", per = 0.1, scope = { "Healing Touch" } },
@@ -375,7 +402,7 @@ local KNOWN = {
     ["Tranquil Spirit"]        = { kind = "cost", per = 2, scope = { "Healing Touch" } },
     ["Moonglow"]               = { kind = "cost", per = 3 },
     ["Improved Regrowth"]      = { kind = "other", text = "More critical Regrowths." },
-    ["Improved Rejuvenation"]  = { kind = "other", text = "Rejuvenation heals more (over time, not counted here)." },
+    ["Improved Rejuvenation"]  = { kind = "heal", per = 5, scope = { "Rejuvenation" } },
     -- Paladin
     ["Healing Light"]          = { kind = "heal", per = 4, scope = { "Holy Light", "Flash of Light" } },
 }
@@ -633,6 +660,7 @@ local function TakeSnapshot()
         mana = UnitPowerMax("player", 0) or 0,
         talents = talents.list,
         points = talents.points,
+        hots = true, -- see Bring
     }
     local okRegen, baseRegen, castRegen = pcall(GetManaRegen)
     if okRegen then snap.regenOut, snap.regenIn = baseRegen, castRegen end
@@ -713,13 +741,14 @@ local function Analyze(snap)
                     -- mana: the game's cost (cost talents included), else the rank's listed cost
                     local cost = (not PV) and ManaCost(id) or nil
                     if not cost and d then cost = d.mana end
-                    local heal, hot, chainTotal
+                    local heal, hot, chainTotal, ticks
                     if d then
                         -- the calculator's numbers: base at your level + bonus x coefficient x the downrank cut
                         local n = RankNumbers(d, level, snap.bonus or 0, share)
                         local direct = n.direct > 0
                         heal = (direct and n.direct or n.hot) * mult
                         hot = (direct and n.hot > 0) and n.hot * mult or nil
+                        ticks = not direct and d.parts[1].t or nil
                         if n.chain then
                             local sum = 0
                             for k = 0, n.chain - 1 do sum = sum + (n.jump or 1) ^ k end
@@ -736,7 +765,7 @@ local function Analyze(snap)
                         spell = name, rank = rank, id = id, heal = heal, cost = cost, cast = effCast,
                         hpm = (heal and cost and cost > 0) and heal / cost or nil,
                         casts = (cost and cost > 0) and math.floor(snap.mana / cost) or nil,
-                        keep = share, learned = learned, hot = hot, chainTotal = chainTotal, data = d ~= nil,
+                        keep = share, learned = learned, hot = hot, chainTotal = chainTotal, data = d ~= nil, ticks = ticks,
                     }
                 end
                 table.sort(list, function(a, b) return a.rank < b.rank end)
@@ -781,9 +810,15 @@ end
 --   emergency the biggest heal in the fast family; with no fast heal learned yet, the rank with the most healing
 --             per second of casting (not tiny). Efficiency is ignored. A rank is never picked just because it is short.
 -- Each row has its own rule, so rows may land on the same rank but never share one "most efficient" pick.
+-- Heals over time (fam.hot) get their own rows and never touch the ones above:
+--   hot       the rank with the most healing in total
+--   hotsave   the best heal per mana among the ranks that heal at least HOT_MIN_SIZE of that one (each cast costs a
+--             global cooldown, so a rank that heals next to nothing is never the advice); only a row when it is at least
+--             HOT_GAIN times as good for the mana
 -- Spells you do not know never appear.
 local HEAVY_EFF, GENERAL_EFF, SMALL_EFF = 0.90, 0.90, 0.80
 local SMALL_MIN_SIZE = 0.20
+local HOT_MIN_SIZE, HOT_GAIN = 0.50, 1.10
 local DEFAULT_ROWS = { small = "main", general = "main", heavy = "main", emergency = "fast" }
 
 local function BiggerHeal(a, b)
@@ -907,6 +942,23 @@ local function Situations(spells, snap)
     elseif swift and heavy then
         Add("fast", "Emergency", heavy, "Nature's Swiftness + " .. heavy.spell .. " " .. heavy.rank .. ".")
     end
+    local hots = {}
+    for _, r in ipairs(Gather(spells, fam.hot)) do if r.heal and r.hpm then hots[#hots + 1] = r end end
+    local strong = PickBest(hots, BiggerHeal)
+    if strong then
+        local pool = {}
+        for _, r in ipairs(hots) do if r.heal >= strong.heal * HOT_MIN_SIZE then pool[#pool + 1] = r end end
+        local save = PickBest(pool, function(a, b)
+            if a.hpm ~= b.hpm then return a.hpm > b.hpm end
+            return a.heal > b.heal
+        end)
+        if save.hpm < strong.hpm * HOT_GAIN then save = strong end
+        Add("hot", "Over time", strong, "Your strongest heal over time. Instant, so use it on the tank before the damage comes, while you move, and between your bigger heals."
+            .. (save == strong and " No smaller rank is clearly better for the mana." or ""))
+        if save ~= strong then
+            Add("hotsave", "Over time, saving mana", save, "More healing for each point of mana, but less on the target. For light damage, or when your mana runs low. Smaller ranks than this can be cheaper still, but heal less than half as much for the same global cooldown.")
+        end
+    end
     if #group > 0 then
         Add("group", "Group healing", Peak(group) or Biggest(group), "Your most efficient group heal. It heals the first target fully; the rest get less.")
     end
@@ -920,6 +972,19 @@ local function Recs(spells, snap)
         if row.rec then out[row.key] = row.rec.spell .. " " .. row.rec.rank; ok = true end
     end
     return out, ok
+end
+
+-- A scan from before heals over time were counted: read the talents again (Improved Rejuvenation / Renew) and fill in
+-- the over-time picks quietly, so the "advice changed" popup doesn't announce spells you have had all along.
+local function Bring(snap)
+    if snap.hots then return end
+    snap.hots = true
+    local ok, t = pcall(ReadTalents)
+    if ok and t and t.list and #t.list > 0 then snap.talents = t.list end
+    if snap.recs then
+        local recs = Recs(Analyze(snap), snap)
+        snap.recs.hot, snap.recs.hotsave = recs.hot, recs.hotsave
+    end
 end
 
 --------------------------------------------------------------------------------
@@ -1075,6 +1140,7 @@ local function RankRow(y, r0, best, striped)
         tip[#tip + 1] = { "Full bonus until", "level " .. full }
         if r0.keep < 1 then tip[#tip + 1] = { "Down to 10% at", "level " .. floor } end
     end
+    if r0.ticks and r0.heal then tip[#tip + 1] = { "Each tick", Fmt(r0.heal / r0.ticks) .. " (" .. r0.ticks .. " ticks)" } end
     if r0.hot then tip[#tip + 1] = { "Plus over time", Fmt(r0.hot) } end
     if r0.chainTotal then tip[#tip + 1] = { "All targets", Fmt(r0.chainTotal) } end
     return 16
@@ -1158,6 +1224,7 @@ local function Refresh(fresh)
     else
         snap = db.snap[CharKey()]
         if not snap or fresh then snap = TakeSnapshot() end
+        Bring(snap)
         spells = Analyze(snap)
         local recs, haveRecs = Recs(spells, snap)
         if (fresh or not snap.recs) and haveRecs then snap.recs = recs end
@@ -1209,7 +1276,8 @@ local function Refresh(fresh)
             local tip = { row.why }
             if r then
                 tip[#tip + 1] = " "
-                tip[#tip + 1] = { "Heals", Fmt(r.heal) }
+                tip[#tip + 1] = { "Heals", Fmt(r.heal) .. (r.ticks and " in total" or "") }
+                if r.ticks and r.heal then tip[#tip + 1] = { "Each tick", Fmt(r.heal / r.ticks) .. " (" .. r.ticks .. " ticks)" } end
                 tip[#tip + 1] = { "Mana", Fmt(r.cost) .. (r.casts and ("  (" .. r.casts .. " casts)") or "") }
                 tip[#tip + 1] = { "Cast", CastTxt(r.cast) }
                 tip[#tip + 1] = { "Heal per mana", r.hpm and Fmt1(r.hpm) or "?" }
@@ -1243,7 +1311,7 @@ local function Refresh(fresh)
         local best = BestHpm(spells)
         local sections = {
             { "Main heals", MYFAM.main }, { "Fast heals", MYFAM.fast },
-            { "Group heals", MYFAM.group }, { "Cooldowns and extras", MYFAM.extra },
+            { "Heals over time", MYFAM.hot, true }, { "Group heals", MYFAM.group }, { "Cooldowns and extras", MYFAM.extra },
         }
         local any = false
         for _, sec in ipairs(sections) do
@@ -1254,14 +1322,16 @@ local function Refresh(fresh)
             if #list > 0 then
                 any = true
                 y = y - SubHead(y, sec[1])
-                for i, r in ipairs(list) do y = y - RankRow(y, r, best, i % 2 == 0) end
+                local top = best
+                if sec[3] then local p = Peak(list); top = p and p.hpm end -- measured against each other
+                for i, r in ipairs(list) do y = y - RankRow(y, r, top, i % 2 == 0) end
                 y = y - 4
             end
         end
         if not any then
             y = y - Footer(y, "No healing spells found in your spellbook yet.")
         else
-            y = y - Footer(y, "Bars: heal per mana against your best rank (gold = within 10%). Group heals count the first target. Hover a rank for details.")
+            y = y - Footer(y, "Bars: heal per mana against your best rank (gold = within 10%). Heals over time are measured against each other. Group heals count the first target. Hover a rank for details.")
         end
     else
         if #snap.talents == 0 then
@@ -1283,8 +1353,8 @@ end
 -- "Your advice changed" popup
 --------------------------------------------------------------------------------
 local popup
-local LABELS = { small = "Topping off", general = "General healing", heavy = "Heavy damage", fast = "Emergency", group = "Group" }
-local ORDER = { "small", "general", "heavy", "fast", "group" }
+local LABELS = { small = "Topping off", general = "General healing", heavy = "Heavy damage", fast = "Emergency", hot = "Over time", hotsave = "Over time, saving mana", group = "Group" }
+local ORDER = { "small", "general", "heavy", "fast", "hot", "hotsave", "group" }
 
 -- title strip shared by the window, the popup and the report box
 local function TitleStrip(f, text, h)
@@ -1357,6 +1427,7 @@ local function CheckChanges()
     if not db.notify then return end
     local snap = db.snap[CharKey()]
     if not (snap and snap.recs) then return end -- nothing scanned yet: nothing to compare with
+    Bring(snap)
     local spells = Analyze(snap)
     local recs, ok = Recs(spells, snap)
     if not ok then return end
@@ -1658,6 +1729,7 @@ do
                 talentsMoved = false
                 local old = DB().snap[CharKey()]
                 if old then
+                    Bring(old)
                     local recs = old.recs
                     pcall(function() TakeSnapshot().recs = recs end)
                 end
@@ -1670,7 +1742,7 @@ end
 
 CUI:RegisterModule({
     key = "healadvisor", name = "Heal Advisor", class = { "DRUID", "PALADIN", "PRIEST", "SHAMAN" },
-    desc = "Healers: /cuirank opens a window that reads your bonus healing, mana, spirit, healing talents and heal ranks and says which rank to use for small hits, general healing, heavy damage, emergencies and group healing. A popup tells you when something you learn changes the advice.",
+    desc = "Healers: /cuirank opens a window that reads your bonus healing, mana, spirit, healing talents and heal ranks and says which rank to use for small hits, general healing, heavy damage, emergencies, heals over time and group healing. A popup tells you when something you learn changes the advice.",
     open = function() CUI:OpenConfig("Heal Advisor") end,
 })
 
@@ -1724,6 +1796,7 @@ CUI:RegisterPage("Heal Advisor", function(page)
         { "Talents", "each healing talent you have points in is read from its own tooltip in the talent tree. Healing-bonus talents change the numbers; cast times come straight from the game, so cast-time talents are already in them; mana-cost talents are already in the game's mana costs; crit and chance talents are listed but not counted." },
         { "Numbers", "Heals, mana costs, bonus healing shares and learn levels are WoW Forever's, the same as the ForeverChanges downrank calculator. Bonus healing: a rank gets all of it for 17 levels after you learn it, then 5% less each level, down to 10%. Your real mana costs and cast times (with talents) come from the game." },
         { "How it picks", "Heavy damage is your biggest heal that is still within 10% of your best heal per mana. General healing is the next size down that is also within 10%, which is faster and wastes less on normal tank damage. Topping off is the smallest rank within 20% of your best that still heals at least a fifth of your heavy heal. Emergency is the biggest rank of your fast heal (like Flash Heal or Lesser Healing Wave); before you learn one, it is the rank that heals the most per second of casting. It never needs a health number, and only spells you know are named." },
+        { "Over time", "Rejuvenation and Renew have their own rows. Over time is the rank that heals the most in total. Over time, saving mana is the rank with the most healing per mana that still heals at least half as much; it only shows when it is at least 10% better for the mana. They are never compared with your direct heals, so those picks stay the same." },
         { "Popup", "when you learn a spell or level up and the advice would be different, a small popup shows what changed." },
         { "Classes", "Shaman, Priest, Druid and Paladin heals. Riptide, Holy Shock and Penance (cooldowns) and Binding Heal (heals your target and you) are listed with their numbers but never picked for a row. Priest, Druid and Paladin are still unchecked in game, so send a report if a number looks off." },
     })
