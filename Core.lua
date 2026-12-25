@@ -598,9 +598,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.74",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.75",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.75", date = "2026-12-25",
+              improved = {
+                  "Quest Tracker: the turn-in XP at the bottom no longer gets cut off. How much of a level it is, or the level it gets you to, has its own line now, and both are a bit bigger.",
+              },
+            },
             { version = "0.58.74", date = "2026-12-25",
               added = {
                   "Experience bar: point at it to see about when you reach level 60 and how much leveling that is. It goes by the XP an hour of the session you are in, after 15 minutes of leveling, and knows that mobs give more XP at higher levels. The date comes once it has seen a day of play, from how long you level on the days you play. Switch it off on the XP Bar page.",

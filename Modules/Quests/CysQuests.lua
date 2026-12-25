@@ -122,19 +122,26 @@ local xpLine = W.Text(content, 10, T.dim)
 xpLine:SetJustifyH("LEFT")
 xpLine:SetWordWrap(false)
 xpLine:Hide()
+local xpMore = W.Text(content, 11, T.dim) -- what that XP does for you, on its own line so neither gets cut off
+xpMore:SetJustifyH("LEFT")
+xpMore:SetWordWrap(false)
+xpMore:SetPoint("TOPLEFT", xpLine, "BOTTOMLEFT", 0, -2)
+xpMore:SetPoint("TOPRIGHT", xpLine, "BOTTOMRIGHT", 0, -2)
+xpMore:Hide()
 local function UpdateXPLine()
     local XPB = CUI.XPBar
     local total, n
     if db.xpLine and XPB and XPB.TurnInXP then
         total, n = XPB.TurnInXP(db.zoneOnly and zoneIDs or nil)
     end
-    if not total or not n or n == 0 or total <= 0 then xpLine:SetText(""); return false end
-    Font(xpLine, 10)
+    if not total or not n or n == 0 or total <= 0 then xpLine:SetText(""); xpMore:Hide(); return false end
+    Font(xpLine, 11); Font(xpMore, 11)
     local gold = "|cFFFFD100"
     local text = (db.zoneOnly and "Zone turn-ins: " or "Turn-ins: ") .. gold .. XPB.Num(total) .. " XP|r"
     local lt, ups = XPB.LevelText(total)
-    if lt then text = text .. "  " .. (ups and "|cFF4FD66B" or "|cFF9A9A9A") .. lt .. "|r" end
     xpLine:SetText(text)
+    xpMore:SetText(lt and (ups and "|cFF4FD66B" or "|cFFC8CDD3") .. lt:gsub("^%l", string.upper) .. "|r" or "")
+    xpMore:SetShown(lt ~= nil)
     return true
 end
 
@@ -923,9 +930,9 @@ local function Build(groups, total, elsewhere, logCount)
         xpLine:SetPoint("TOPLEFT", content, "TOPLEFT", PAD, y - 4)
         xpLine:SetPoint("TOPRIGHT", content, "TOPRIGHT", -PAD, y - 4)
         xpLine:Show()
-        y = y - 18
+        y = y - (xpMore:IsShown() and 34 or 19)
     else
-        xpLine:Hide()
+        xpLine:Hide(); xpMore:Hide()
     end
 
     -- free what is left over

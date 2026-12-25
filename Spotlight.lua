@@ -17,9 +17,13 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.74", -- shown on the page and the pop-up
+    version = "0.58.75", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Turn-in XP in full", since = "0.58.75", page = "Quest Tracker",
+          icon = "Interface\\Icons\\INV_Misc_Note_01",
+          text = "The XP at the bottom of the Quest Tracker has two lines now: the XP waiting for you, and under it how much of a level that is.",
+          where = "On already, when you use the Quest Tracker." },
         { title = "When you reach level 60", since = "0.58.74", page = "XP Bar", module = "xpbar",
           icon = "Interface\\Icons\\INV_Misc_PocketWatch_01",
           text = "Point at the XP bar: it says about when you reach level 60, from how fast you level in this session (it needs 15 minutes) and how long you play a day. CysUI Home, Characters shows it for your other characters.",
@@ -30,16 +34,6 @@ local SPOTLIGHT = {
           text = "The keybinds on your action bars are bigger and solid white with a dark edge, so they read on any icon. Pick your own size.",
           where = "On already. Action Bars page, under All bars.",
           lines = { "Key text size" }},
-        { title = "What you cast on your group", since = "0.58.73", page = "Raid Frames", module = "raidframes",
-          icon = "Interface\\Icons\\Spell_Nature_Rejuvenation",
-          text = "Your heals over time, shields, Innervate, Soulstone and more on the party and raid frames, each in its own spot with the time left. Debuffs you can remove still color the whole frame.",
-          where = "On already. Raid Frames page, for party and raid. The preview buttons there show it.",
-          lines = { "What I cast on them: heals over time, shields, Innervate, Soulstone", "Time left on those icons (orange for the last 5 seconds)", "Size of those icons" }},
-        { title = "Replace an enchant with one Yes", since = "0.58.73", page = "Automation", module = "automation",
-          icon = "Interface\\Icons\\Trade_Engraving",
-          text = "Leveling Enchanting on one staff? Say Yes once, and the game stops asking until you close the profession window. A different enchant on another item still asks.",
-          where = "On already. Automation page, under Handy extras.",
-          lines = { "Replacing an enchant: ask once per open profession window" }},
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do
