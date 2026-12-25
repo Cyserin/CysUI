@@ -598,9 +598,18 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.73",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.74",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.74", date = "2026-12-25",
+              added = {
+                  "Experience bar: point at it to see about when you reach level 60, how much leveling time that is, and the hours a day and XP an hour it goes by. It learns from your last 7 days, and time without XP (town, flying, away) is left out. Switch it off on the XP Bar page.",
+                  "CysUI Home, Characters: the same date under the name of each character below 60. One you haven't played for a week goes by the last week you did.",
+              },
+              improved = {
+                  "Dungeon Runs: the summary after a run says how many runs like it are left to level 60.",
+              },
+            },
             { version = "0.58.73", date = "2026-12-24",
               added = {
                   "Enchanting: say Yes once to replacing an enchant, and it stops asking until you close the profession window. That counts for the item you said it for and for the enchants you are putting on, so you can keep enchanting one staff for skill points. A different enchant on another item still asks, and trades with other players always ask. Switch it off on the Automation page, Handy extras.",

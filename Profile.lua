@@ -340,7 +340,7 @@ end
 -- reports...) is shared by every profile and never swapped.
 --------------------------------------------------------------------------------
 local SHARED = {
-    backups = true, profiles = true, characters = true, runs = true, recruit = true, rested = true, bugs = true,
+    backups = true, profiles = true, characters = true, pace = true, runs = true, recruit = true, rested = true, bugs = true,
     trainerScan = true, dungeonMobs = true, spotlight = true, update = true, perf = true, dev = true,
     welcomeSeen = true, conflictsSnoozed = true, conflicts = true, hello = true, changelogSeen = true,
     talentPlans = true, sideFolded = true, layoutMinimized = true, layoutFilter = true,

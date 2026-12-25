@@ -146,10 +146,176 @@ local function SaveLogout()
     if b then b.time = now end
 end
 
+local PaceDB -- below
 function Chars.Forget(key)
     RestDB().chars[key] = nil
     DB().data[key] = nil
     DB().items[key] = nil
+    PaceDB().chars[key] = nil
+end
+
+--------------------------------------------------------------------------------
+-- Leveling pace: about when each character reaches level 60. One answer from three numbers:
+--   XP left / XP per hour of leveling (your last ~10 hours) = leveling time left
+--   that time / hours a day you leveled over the last 7 days = the date
+-- CysUIDB.pace.chars[key] = { left = XP to level 60, days = { { day, secs, xp }, ... } }, one entry per day played.
+-- Only leveling counts as time: a gap of more than 5 minutes between two XP gains counts as 5 minutes.
+-- A character you left alone goes by the last week you did play it.
+--------------------------------------------------------------------------------
+local TOTAL_XP = { -- XP it takes to reach each level from 1
+    0, 400, 1300, 2700, 4800, 7600, 11200, 15700, 21100, 27600,
+    35200, 44000, 54100, 65500, 78400, 92800, 108800, 126500, 145900, 167200,
+    190400, 215600, 242900, 272300, 304000, 338000, 374400, 413300, 454700, 499000,
+    546400, 597200, 651700, 710300, 773100, 840200, 911800, 987900, 1068700, 1154400,
+    1245100, 1340900, 1441900, 1548200, 1660000, 1777500, 1900700, 2029800, 2164900, 2306100,
+    2453600, 2607500, 2767900, 2935000, 3108900, 3289700, 3477600, 3672600, 3874900, 4084700,
+}
+local PACE_IDLE, PACE_RATE, PACE_DAYS, PACE_KEEP, PACE_MIN = 300, 10 * 3600, 7, 21, 600
+local paceXP, paceAt -- total XP and time at the last gain
+
+function PaceDB()
+    CysUIDB.pace = CysUIDB.pace or {}
+    CysUIDB.pace.chars = CysUIDB.pace.chars or {}
+    return CysUIDB.pace
+end
+
+-- the day a moment falls on in your own time zone, as a number, and how much of that day is over (0 to 1)
+local function DayOf(t)
+    local d = date("*t", t)
+    local into = d.hour * 3600 + d.min * 60 + d.sec
+    return floor((t - into + 43200) / 86400), into / 86400
+end
+
+local function EarnedXP()
+    return (TOTAL_XP[UnitLevel("player") or 1] or 0) + (UnitXP("player") or 0)
+end
+
+-- XP from here to level 60, nil at 60 or before the game knows
+function Chars.XPLeft()
+    local level, most = UnitLevel("player") or 0, UnitXPMax("player") or 0
+    if level < 1 or level >= LEVEL_CAP or most <= 0 then return nil end
+    return max(0, most - (UnitXP("player") or 0)) + TOTAL_XP[LEVEL_CAP] - TOTAL_XP[level + 1]
+end
+
+local function AddPlay(p, day, secs, xp)
+    local d = p.days[#p.days]
+    if not d or d.day ~= day then
+        d = { day = day, secs = 0, xp = 0 }
+        p.days[#p.days + 1] = d
+        while #p.days > PACE_KEEP do table.remove(p.days, 1) end
+    end
+    d.secs, d.xp = d.secs + secs, d.xp + xp
+end
+
+-- What the separate Level Pace addon learned, taken over once per character. It has no hours per day, so they come
+-- from the XP of each day at its XP per hour. A copy is kept until each character logs in, so the addon can go.
+local function TakeOver(p, key)
+    local db, lp = PaceDB(), _G.CysLevelingPaceDB
+    if not db.old and type(lp) == "table" and type(lp.chars) == "table" then
+        db.old = {}
+        for name, c in pairs(lp.chars) do
+            if type(c) == "table" then db.old[name] = { snaps = CopyTable(c.snaps or {}), play = CopyTable(c.play or {}) } end
+        end
+    end
+    local _, realm = MyKey()
+    local id = key .. "-" .. realm
+    local old = db.old and db.old[id]
+    if not old then return end
+    db.old[id] = nil
+    if #p.days > 0 then return end
+    local secs, xp = 0, 0
+    for i = #old.play, 1, -1 do
+        secs, xp = secs + (old.play[i].secs or 0), xp + (old.play[i].xp or 0)
+        if secs >= PACE_RATE then break end
+    end
+    if secs < PACE_MIN or xp <= 0 then return end
+    for i, s in ipairs(old.snaps) do -- each one: your XP at the first login of a day
+        local gain = (old.snaps[i + 1] and old.snaps[i + 1].total or EarnedXP()) - s.total
+        if gain > 0 then AddPlay(p, (DayOf(s.t)), gain / xp * secs, gain) end
+    end
+end
+
+local function PaceGain()
+    local key, left = MyKey(), Chars.XPLeft()
+    if not left or key == "?" then return end
+    local all = PaceDB().chars
+    local p = all[key]
+    if not p then p = { days = {} }; all[key] = p end
+    p.left = left
+    local now, xp = time(), EarnedXP()
+    if not paceXP then
+        TakeOver(p, key)
+        paceXP, paceAt = xp, now
+        return
+    end
+    if xp > paceXP then
+        AddPlay(p, (DayOf(now)), min(PACE_IDLE, max(0, now - paceAt)), xp - paceXP)
+        paceXP, paceAt = xp, now
+    end
+end
+
+-- Started by the XP bar or by CysUI Home, whichever is on. XP is read a second after it changed: around a level-up
+-- the game's level and XP don't match for a moment.
+local pacing
+function Chars.StartPace()
+    if pacing or (UnitLevel("player") or 1) >= LEVEL_CAP then return end
+    pacing = true
+    local waiting = false
+    local function Soon(secs)
+        if waiting then return end
+        waiting = true
+        C_Timer.After(secs, function() waiting = false; PaceGain() end)
+    end
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_XP_UPDATE")
+    f:SetScript("OnEvent", function() Soon(1) end)
+    Soon(3)
+end
+
+-- { at = when level 60 is reached, play = seconds of leveling left, perDay = seconds of leveling a day,
+--   rate = XP per hour }, or nil while there is less than 10 minutes to go by
+function Chars.Pace(key)
+    key = key or (MyKey())
+    local p = PaceDB().chars[key]
+    if not p or not p.left or p.left <= 0 or #p.days == 0 then return nil end
+    local days = p.days
+    local secs, xp = 0, 0
+    for i = #days, 1, -1 do
+        secs, xp = secs + days[i].secs, xp + days[i].xp
+        if secs >= PACE_RATE then break end
+    end
+    if secs < PACE_MIN or xp <= 0 then return nil end
+    local now = time()
+    local today, into = DayOf(now)
+    local last = days[#days].day
+    local stop = today + into -- up to now, or to the end of the last day played when that is a week or more ago
+    if today - last >= PACE_DAYS then today, stop = last, last + 1 end
+    local sum, first = 0, last
+    for i = #days, 1, -1 do
+        local d = days[i]
+        if today - d.day >= PACE_DAYS then break end
+        sum, first = sum + d.secs, d.day
+    end
+    -- days you skipped count too; a character you only just started (or came back to) has fewer days to go by
+    for i = #days - 1, 1, -1 do
+        if days[i + 1].day - days[i].day > PACE_DAYS then break end
+        first = min(first, days[i].day)
+    end
+    local perDay = sum / max(1, stop - max(first, today - PACE_DAYS + 1))
+    if perDay <= 0 then return nil end
+    local play = p.left / xp * secs
+    return { at = now + play / perDay * 86400, play = play, perDay = perDay, rate = xp / secs * 3600 }
+end
+
+-- "Jun 2, 2027" and "10d 1h of leveling at 1.5h a day", nil without a pace
+function Chars.PaceText(key)
+    local p = Chars.Pace(key)
+    if not p then return nil end
+    local h = floor(p.play / 3600)
+    local play = h >= 24 and format("%dd %dh", floor(h / 24), h % 24) or format("%dh %dm", h, floor(p.play % 3600 / 60))
+    local per = p.perDay >= 3600 and format("%.1fh", p.perDay / 3600) or format("%dm", max(1, floor(p.perDay / 60 + 0.5)))
+    if p.at - time() > 5 * 365 * 86400 then return "more than 5 years away", play .. " of leveling at " .. per .. " a day", p end
+    return (date("%b %d, %Y", floor(p.at)):gsub(" 0", " ")), play .. " of leveling at " .. per .. " a day", p
 end
 
 --------------------------------------------------------------------------------
@@ -665,6 +831,7 @@ function Chars.Enable()
     end)
     pcall(HookTooltips)
     BuildMinimapButton()
+    Chars.StartPace()
 end
 
 CUI:RegisterModule({
@@ -696,7 +863,7 @@ CUI:RegisterPage("Characters", function(page)
     clear:SetPoint("LEFT", favs, "RIGHT", 10, 0)
     clear.danger = true
     clear:SetScript("OnClick", function()
-        wipe(RestDB().chars); wipe(db.data); wipe(db.items); Chars.Save(); Chars.SaveItems(bankOpen); CUI.Home.Refresh()
+        wipe(RestDB().chars); wipe(db.data); wipe(db.items); wipe(PaceDB().chars); Chars.Save(); Chars.SaveItems(bankOpen); CUI.Home.Refresh()
     end)
     W.Notes(page, 4, -160, width, "", {
         "Open it with /cui, the minimap button, or a key of your own: Options > Keybindings > AddOns.",

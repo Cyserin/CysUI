@@ -17,9 +17,14 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.73", -- shown on the page and the pop-up
+    version = "0.58.74", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "When you reach level 60", since = "0.58.74", page = "XP Bar", module = "xpbar",
+          icon = "Interface\\Icons\\INV_Misc_PocketWatch_01",
+          text = "Point at the XP bar: it says about when you reach level 60, from how fast you level and how much you leveled over the last 7 days. CysUI Home, Characters shows it for each of your characters.",
+          where = "On already. XP Bar page, While leveling.",
+          lines = { "Show about when you reach level 60 in the tooltip" }},
         { title = "What you cast on your group", since = "0.58.73", page = "Raid Frames", module = "raidframes",
           icon = "Interface\\Icons\\Spell_Nature_Rejuvenation",
           text = "Your heals over time, shields, Innervate, Soulstone and more on the party and raid frames, each in its own spot with the time left. Debuffs you can remove still color the whole frame.",
@@ -30,10 +35,6 @@ local SPOTLIGHT = {
           text = "Leveling Enchanting on one staff? Say Yes once, and the game stops asking until you close the profession window. A different enchant on another item still asks.",
           where = "On already. Automation page, under Handy extras.",
           lines = { "Replacing an enchant: ask once per open profession window" }},
-        { title = "Summon list", since = "0.58.72", page = "Summon", module = "summon", class = "WARLOCK",
-          icon = "Interface\\Icons\\Spell_Shadow_Twilight",
-          text = "A button beside your Curse, Bane and Soulstone buttons opens a list of who asked for a summon in chat, the first one on top. Click a name to summon that person. Your group is told who is coming, and you see who accepted.",
-          where = "On the Summon page: the chat line, a sound, and a macro for your action bars."},
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do

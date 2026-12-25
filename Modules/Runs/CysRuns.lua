@@ -5,8 +5,8 @@
 -- it take you to your next level. When you leave the dungeon a short summary prints in your own chat window
 -- (nobody else sees it). A run that ends because you died and ran back in keeps counting as the same run.
 --
--- Other addons can read it through CysUI.Runs (Cys's Level Pace does): Current(), Last(), History(),
--- Average(instanceID), ThisHour(). If Level Pace is loaded the summary also says how many runs your goal takes.
+-- Other addons can read it through CysUI.Runs: Current(), Last(), History(), Average(instanceID), ThisHour().
+-- The summary also says how many runs like this are left to level 60.
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
     key = "runs", name = "Dungeon Runs",
@@ -120,14 +120,6 @@ function R.ThisHour()
     return n
 end
 
--- Level Pace (separate addon) tells us what is left to its goal
-local function PaceGoal()
-    local LP = _G.CysLevelingPace
-    if type(LP) ~= "table" or type(LP.Goal) ~= "function" then return nil end
-    local ok, g = pcall(LP.Goal)
-    if ok and type(g) == "table" then return g end
-end
-
 local function Summary(run, again)
     local secs = Elapsed(run)
     local p = function(s) print("    " .. s) end
@@ -154,15 +146,9 @@ local function Summary(run, again)
             local left = max(0, (UnitXPMax("player") or 0) - (UnitXP("player") or 0))
             local note = count and count > 1 and format(" (~%s XP a run, last %d runs)", Short(avg), count) or ""
             p(format("Level %d: |cffffd100%.1f|r more runs like this to level %d%s", level, left / avg, level + 1, note))
-            local g = PaceGoal()
-            if g and (g.remainingXP or 0) > 0 and g.level and g.level > level then
-                local runs = g.remainingXP / avg
-                local perDay = ""
-                if g.deadline and g.deadline > time() then
-                    local days = (g.deadline - time()) / 86400
-                    perDay = format(" (~%.1f a day to make %s)", runs / max(days, 0.01), date("%b %d", g.deadline))
-                end
-                p(format("Level Pace goal: ~|cffffd100%d|r runs to level %d%s", math.ceil(runs), g.level, perDay))
+            local all = CUI.Characters and CUI.Characters.XPLeft and CUI.Characters.XPLeft()
+            if all and level + 1 < MaxLevel() then
+                p(format("Level %d: ~|cffffd100%d|r runs like this", MaxLevel(), math.ceil(all / avg)))
             end
         end
     end
@@ -417,7 +403,7 @@ CUI:RegisterPage("Dungeon Runs", function(page)
     W.Notes(page, 4, -420, width, "", {
         "A run starts when you enter a dungeon and ends when you leave it. Died and ran back in? It stays the same run.",
         "The summary only prints in your own chat window. /cuiruns prints the last run again, /cuiruns now the run you are in, /cuiruns history your last 10.",
-        "With Cys's Level Pace loaded the summary also says how many runs your goal takes, and Level Pace shows the run you are in.",
+        "The summary also says how many runs like this are left to level 60.",
     })
     PaintList()
 end, function() PaintList() end)

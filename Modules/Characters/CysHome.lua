@@ -415,6 +415,12 @@ local function TipChar(row, e)
     GameTooltip:AddLine(e.c.name or "?", r, g, b)
     GameTooltip:AddDoubleLine("Gold", Chars.MoneyText(e.money), 0.8, 0.8, 0.8, 1, 1, 1)
     if e.pct then GameTooltip:AddDoubleLine("Rested", format("%d%% of a level", floor(e.pct + 0.5)), 0.8, 0.8, 0.8, 0.45, 0.7, 1) end
+    local at, how
+    if e.pct then at, how = Chars.PaceText(e.key) end
+    if at then
+        GameTooltip:AddDoubleLine("Level " .. Chars.LEVEL_CAP .. " around", at, 0.8, 0.8, 0.8, 1, 1, 1)
+        GameTooltip:AddDoubleLine(" ", how, 0.8, 0.8, 0.8, 0.6, 0.6, 0.6)
+    end
     if not e.me then
         if e.pct then GameTooltip:AddDoubleLine("Logged out", e.resting and "resting (inn or city)" or "not resting", 0.8, 0.8, 0.8, 1, 1, 1) end
         GameTooltip:AddDoubleLine("Last played", Ago(e.c.time), 0.8, 0.8, 0.8, 1, 1, 1)
@@ -610,6 +616,7 @@ local function BuildCharacters(p)
     ColumnHeads(p, -42, { { 8, "Character" }, { 170, "Level" }, { 232, "Rested XP" }, { 617, "Gold", right = true }, { 629, "Last played" } })
     p.list = List(p, PAD, -63, RIGHT_W, 36, 5, function(r)
         r.name = Text(r, 16, WHITE, "LEFT", 158); r.name:SetPoint("LEFT", 8, 0)
+        r.pace = Text(r, 12, GREY, "LEFT", 158); r.pace:SetPoint("LEFT", 8, -9)
         r.level = Text(r, 15, WHITE); r.level:SetPoint("LEFT", 170, 0)
         r.bar = Bar(r, 122, 10, BLUE); r.bar:SetPoint("LEFT", 232, 0)
         r.pct = Text(r, 14, WHITE); r.pct:SetPoint("LEFT", 361, 0)
@@ -621,6 +628,9 @@ local function BuildCharacters(p)
     end, function(r, e)
         r.on = e == Sel()
         r.name:SetText(Chars.ClassName(e.c))
+        local at = e.pct and Chars.PaceText(e.key)
+        r.pace:SetText(at and Chars.LEVEL_CAP .. " around " .. at or "")
+        r.name:SetPoint("LEFT", 8, at and 7 or 0)
         r.level:SetText(e.c.level or "?")
         r.bar:SetShown(e.pct ~= nil)
         if e.pct then r.bar:Set(e.pct / 150, e.left <= 0 and GREEN or BLUE) end

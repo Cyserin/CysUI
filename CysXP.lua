@@ -35,6 +35,7 @@ local function DB()
     if db.questXP == nil then db.questXP = true end
     if db.questBar == nil then db.questBar = true end
     if db.killsText == nil then db.killsText = true end
+    if db.pace == nil then db.pace = true end          -- tooltip: about when you reach level 60
     if db.atCap == nil then db.atCap = "rep" end       -- at level 60: "rep" | "hide"
     if db.repPick == nil then db.repPick = "watch" end -- "watch" (picked in the Reputation window) | "last" (last one gained)
     for k, v in pairs(COLOR_DEFAULTS) do if db[k] == nil then db[k] = v end end
@@ -429,6 +430,18 @@ local function ShowTooltip(self)
         local r = KT.Rate(900)
         if r then GameTooltip:AddDoubleLine("XP per hour (15 min):", K(r), 0.8, 0.8, 0.8, 0.3, 1, 0.3) end
     end
+    -- about when you reach level 60 (worked out in CysCharacters.lua)
+    local C = CUI.Characters
+    if DB().pace and C and C.PaceText then
+        local at, how, p = C.PaceText()
+        GameTooltip:AddLine(" ")
+        if at then
+            GameTooltip:AddDoubleLine("Level 60 around:", at, 1, 0.82, 0, 1, 1, 1)
+            GameTooltip:AddDoubleLine(" ", format("%s, %s XP an hour", how, K(p.rate)), 0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
+        else
+            GameTooltip:AddDoubleLine("Level 60 around:", "after 10 minutes of leveling", 1, 0.82, 0, 0.6, 0.6, 0.6)
+        end
+    end
     GameTooltip:Show()
 end
 
@@ -497,6 +510,7 @@ end
 
 function XP.Enable()
     DB()
+    if CUI.Characters and CUI.Characters.StartPace then CUI.Characters.StartPace() end
     bar = CreateFrame("Button", "CysXPBar", UIParent)
     bar:SetSize(450, 14)
     bar:EnableMouse(true)
@@ -709,8 +723,10 @@ CUI:RegisterPage("XP Bar", function(page)
     local kt = W.Checkbox(page, "Show kills to level on the bar (from the Kill Tracker)", function() return db.killsText end,
         function(on) db.killsText = on; Refresh() end)
     kt:SetPoint("TOPLEFT", 4, -340)
+    W.Checkbox(page, "Show about when you reach level 60 in the tooltip", function() return db.pace end,
+        function(on) db.pace = on end):SetPoint("TOPLEFT", 4, -366)
 
-    W.Header(page, "XP colors", width):SetPoint("TOPLEFT", 0, -376)
+    W.Header(page, "XP colors", width):SetPoint("TOPLEFT", 0, -402)
     local function ColorButton(y, label, key)
         local opts = {}
         for i, p in ipairs(PALETTE) do
@@ -720,14 +736,14 @@ CUI:RegisterPage("XP Bar", function(page)
             function(v) db[key] = v; Refresh() end, label .. ": ")
         b:SetPoint("TOPLEFT", 4, y)
     end
-    ColorButton(-406, "Your XP", "xpColor")
-    ColorButton(-434, "Rested XP", "restedColor")
-    ColorButton(-462, "Completed-quest XP", "questColor")
+    ColorButton(-432, "Your XP", "xpColor")
+    ColorButton(-460, "Rested XP", "restedColor")
+    ColorButton(-488, "Completed-quest XP", "questColor")
 
     local note = W.Text(page, 11, T.desc)
-    note:SetPoint("TOPLEFT", 4, -500)
+    note:SetPoint("TOPLEFT", 4, -526)
     note:SetWidth(width)
     note:SetJustifyV("TOP")
     note:SetSpacing(3)
-    note:SetText("Watch a reputation in the Reputation window (a tab of the Character window; click the bar at level 60 to open that): select the faction and tick the box that shows it as a bar. With none picked, the last one you gained shows. Width and height are set in layout mode. The Blizzard bars switch is the same one as on the Action Bars page.")
+    note:SetText("Level 60 goes by your XP per hour over your last 10 hours of leveling and how much you leveled a day over the last 7 days; time without XP (town, flying, away) is left out. All your characters are in CysUI Home, Characters. Watch a reputation in the Reputation window (a tab of the Character window; click the bar at level 60 to open that): select the faction and tick the box that shows it as a bar. With none picked, the last one you gained shows. Width and height are set in layout mode. The Blizzard bars switch is the same one as on the Action Bars page.")
 end)
