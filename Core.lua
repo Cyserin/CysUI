@@ -598,9 +598,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.75",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.76",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.76", date = "2026-12-25",
+              improved = {
+                  "Kill Tracker: the \"Farm spot done\" line in your chat is gone. It also came up while you were just questing. The XP an hour where you are is still on the XP bar's tooltip, and /cuifarm still lists your last spots.",
+              },
+            },
             { version = "0.58.75", date = "2026-12-25",
               improved = {
                   "Quest Tracker: the turn-in XP at the bottom no longer gets cut off. How much of a level it is, or the level it gets you to, has its own line now, and both are a bit bigger.",

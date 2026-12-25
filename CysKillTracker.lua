@@ -41,7 +41,7 @@ local function DB()
     if db.format == nil then db.format = 1 end
     if db.resetOnLevel == nil then db.resetOnLevel = true end
     if db.levelAlert == nil then db.levelAlert = true end
-    if db.farmPrint == nil then db.farmPrint = true end
+    db.farmPrint = nil -- (the chat summary of a farm spot is gone since 0.58.76)
     return db
 end
 
@@ -221,7 +221,7 @@ local listeners = {}
 function KT.OnChange(fn) if type(fn) == "function" then listeners[#listeners + 1] = fn end end
 local function Changed() for _, fn in ipairs(listeners) do pcall(fn) end end
 
-local function FinishSpot(quiet)
+local function FinishSpot()
     local d = FDB()
     local s = d.cur
     if not s then return end
@@ -231,11 +231,6 @@ local function FinishSpot(quiet)
     if (s.kills or 0) >= 5 then
         d.spots[#d.spots + 1] = s
         while #d.spots > KEEP_SPOTS do table.remove(d.spots, 1) end
-    end
-    local i = SpotInfo(s)
-    if not quiet and DB().farmPrint and i.xpPerHour and i.time >= 300 then
-        CUI:Print(format("Farm spot done: |cffffd100%s|r  %s, %s XP from %d kills, |cff00ff00%s XP/hr|r (%d kills/hr)",
-            s.name or "?", Mins(i.time / 60), Short(s.xp), s.kills, Short(i.xpPerHour), floor(i.killsPerHour + 0.5)))
     end
 end
 
@@ -447,18 +442,14 @@ CUI:RegisterPage("Kill Tracker", function(page)
         function(on) db.levelAlert = on end)
     la:SetPoint("TOPLEFT", 4, -150)
 
-    local fp = W.Checkbox(page, "Print a summary in my chat when I leave a farm spot", function() return db.farmPrint end,
-        function(on) db.farmPrint = on end)
-    fp:SetPoint("TOPLEFT", 4, -176)
-
     local reset = W.Button(page, 160, 22, "Reset this session")
-    reset:SetPoint("TOPLEFT", 4, -210)
+    reset:SetPoint("TOPLEFT", 4, -184)
     reset:SetScript("OnClick", function() KT:Reset() end)
     local endSpot = W.Button(page, 160, 22, "End farm spot now")
     endSpot:SetPoint("LEFT", reset, "RIGHT", 8, 0)
     endSpot:SetScript("OnClick", function() KT.EndSpot() end)
 
-    W.Notes(page, 4, -248, width, "", {
+    W.Notes(page, 4, -222, width, "", {
         "It learns from the kills you make while you play, so the first number appears after your first kill. Quest rewards don't count as kills.",
         "Kills to level also shows on the XP bar and its tooltip, so this box can be switched off. The pop-up works solo (group XP is split) and can be moved in layout mode.",
         "Farm spots: kills in the open world are grouped by where you make them. XP per hour counts only the time you are pulling (breaks over 3 minutes are left out). Leave the zone or make 3 kills somewhere else and the spot is done.",

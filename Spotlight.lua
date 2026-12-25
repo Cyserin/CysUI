@@ -17,7 +17,7 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.75", -- shown on the page and the pop-up
+    version = "0.58.76", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
         { title = "Turn-in XP in full", since = "0.58.75", page = "Quest Tracker",
