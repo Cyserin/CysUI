@@ -22,7 +22,7 @@ local SPOTLIGHT = {
     items = { -- class = "DRUID": only listed on that class
         { title = "When you reach level 60", since = "0.58.74", page = "XP Bar", module = "xpbar",
           icon = "Interface\\Icons\\INV_Misc_PocketWatch_01",
-          text = "Point at the XP bar: it says about when you reach level 60, from how fast you level and how much you leveled over the last 7 days. CysUI Home, Characters shows it for each of your characters.",
+          text = "Point at the XP bar: it says about when you reach level 60, from how fast you level in this session (it needs 15 minutes) and how long you play a day. CysUI Home, Characters shows it for your other characters.",
           where = "On already. XP Bar page, While leveling.",
           lines = { "Show about when you reach level 60 in the tooltip" }},
         { title = "What you cast on your group", since = "0.58.73", page = "Raid Frames", module = "raidframes",

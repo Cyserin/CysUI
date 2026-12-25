@@ -433,13 +433,14 @@ local function ShowTooltip(self)
     -- about when you reach level 60 (worked out in CysCharacters.lua)
     local C = CUI.Characters
     if DB().pace and C and C.PaceText then
-        local at, how, p = C.PaceText()
+        local what, at, how, p = C.PaceText()
         GameTooltip:AddLine(" ")
-        if at then
-            GameTooltip:AddDoubleLine("Level 60 around:", at, 1, 0.82, 0, 1, 1, 1)
-            GameTooltip:AddDoubleLine(" ", format("%s, %s XP an hour", how, K(p.rate)), 0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
+        if what then
+            GameTooltip:AddDoubleLine(what .. ":", at, 1, 0.82, 0, 1, 1, 1)
+            GameTooltip:AddDoubleLine(" ", (how and how .. ", " or "") .. K(p.rate) .. " XP an hour", 0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
+            if not how then GameTooltip:AddDoubleLine(" ", "a date shows once it has seen a day of play", 0.8, 0.8, 0.8, 0.6, 0.6, 0.6) end
         else
-            GameTooltip:AddDoubleLine("Level 60 around:", "after 10 minutes of leveling", 1, 0.82, 0, 0.6, 0.6, 0.6)
+            GameTooltip:AddDoubleLine("Level 60 around:", "after 15 minutes of leveling", 1, 0.82, 0, 0.6, 0.6, 0.6)
         end
     end
     GameTooltip:Show()
@@ -745,5 +746,5 @@ CUI:RegisterPage("XP Bar", function(page)
     note:SetWidth(width)
     note:SetJustifyV("TOP")
     note:SetSpacing(3)
-    note:SetText("Level 60 goes by your XP per hour over your last 10 hours of leveling and how much you leveled a day over the last 7 days; time without XP (town, flying, away) is left out. All your characters are in CysUI Home, Characters. Watch a reputation in the Reputation window (a tab of the Character window; click the bar at level 60 to open that): select the faction and tick the box that shows it as a bar. With none picked, the last one you gained shows. Width and height are set in layout mode. The Blizzard bars switch is the same one as on the Action Bars page.")
+    note:SetText("Level 60 goes by the XP an hour of the session you are in, once it has 15 minutes of leveling, and grows it with your level because mobs give more later on. The date uses how long you level on the days you play that character; time without XP (town, flying, away) is left out. All your characters are in CysUI Home, Characters. Watch a reputation in the Reputation window (a tab of the Character window; click the bar at level 60 to open that): select the faction and tick the box that shows it as a bar. With none picked, the last one you gained shows. Width and height are set in layout mode. The Blizzard bars switch is the same one as on the Action Bars page.")
 end)

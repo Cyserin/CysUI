@@ -603,8 +603,8 @@ if CysChangelog then
         entries = {
             { version = "0.58.74", date = "2026-12-25",
               added = {
-                  "Experience bar: point at it to see about when you reach level 60, how much leveling time that is, and the hours a day and XP an hour it goes by. It learns from your last 7 days, and time without XP (town, flying, away) is left out. Switch it off on the XP Bar page.",
-                  "CysUI Home, Characters: the same date under the name of each character below 60. One you haven't played for a week goes by the last week you did.",
+                  "Experience bar: point at it to see about when you reach level 60 and how much leveling that is. It goes by the XP an hour of the session you are in, after 15 minutes of leveling, and knows that mobs give more XP at higher levels. The date comes once it has seen a day of play, from how long you level on the days you play. Switch it off on the XP Bar page.",
+                  "CysUI Home, Characters: the same under the name of each character below 60 it has learned a pace for.",
               },
               improved = {
                   "Dungeon Runs: the summary after a run says how many runs like it are left to level 60.",
