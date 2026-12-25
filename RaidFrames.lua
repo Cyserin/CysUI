@@ -1178,7 +1178,10 @@ local function BuildButton(b, preview)
     end
 
     LayoutButton(b)
-    if not preview then RegisterWithClique(b) end
+    if not preview then
+        RegisterWithClique(b)
+        if CUI.UnitFrames and CUI.UnitFrames.Pingable then CUI.UnitFrames.Pingable(b) end
+    end
 end
 
 function CysUI_RaidButton_OnLoad(b) BuildButton(b, false) end

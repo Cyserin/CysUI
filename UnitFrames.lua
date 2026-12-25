@@ -736,8 +736,80 @@ local function RegisterWithClique(f)
     end
 end
 
+--------------------------------------------------------------------------------
+-- Pings: the game's ping key works with the mouse on a frame (pings the unit it shows), and a ping on that unit
+-- shows its icon in the middle of the frame for as long as it lasts. The game's own icon template is closed to
+-- addons, so this one is ours. Raid cells call UF.Pingable too (RaidFrames.lua; their attribute is in RaidTemplates.xml).
+--------------------------------------------------------------------------------
+local pingFrames, pings = {}, {} -- pings[guid] = the game's name for the icon
+
+local function PingAtlas(tex, name, scale)
+    local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name)
+    if not info then tex:Hide() return end
+    tex:SetAtlas(name)
+    tex:SetSize(info.width * scale, info.height * scale)
+    tex:Show()
+end
+
+local function ShowPing(f, kit)
+    local p = f.cysPing
+    if not kit then if p then p:Hide() end return end
+    if not p then
+        p = CreateFrame("Frame", nil, f)
+        p:SetPoint("CENTER", f, "CENTER", 0, 0)
+        p:SetSize(1, 1)
+        p:SetFrameLevel(f:GetFrameLevel() + 12)
+        p.bg = p:CreateTexture(nil, "BACKGROUND"); p.bg:SetPoint("CENTER")
+        p.icon = p:CreateTexture(nil, "ARTWORK"); p.icon:SetPoint("CENTER")
+        f.cysPing = p
+    end
+    local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("Ping_Frame_" .. kit)
+    if not info or not info.height or info.height <= 0 then p:Hide() return end
+    local scale = min(30, max(18, f:GetHeight() - 6)) / info.height
+    PingAtlas(p.bg, "Ping_Frame_BG_" .. kit, scale)
+    PingAtlas(p.icon, "Ping_Frame_" .. kit, scale)
+    p:Show()
+end
+
+local function PingFor(f)
+    if not next(pings) or not f.unit or f.cysFake then return end
+    if f.cysCell == "raid" and GetCVarBool and GetCVarBool("showPingsOnRaidFrames") == false then return end -- the game's own option
+    local guid = UnitGUID(f.unit)
+    if guid == nil or Secret(guid) then return end -- the game keeps some names to itself in a fight
+    return pings[guid]
+end
+local function RefreshPings()
+    for _, f in ipairs(pingFrames) do
+        local ok, kit = pcall(PingFor, f)
+        ShowPing(f, ok and kit or nil)
+    end
+end
+
+local pingEv
+function UF.Pingable(f)
+    if not (PingableType_UnitFrameMixin and Mixin) then return end
+    Mixin(f, PingableType_UnitFrameMixin)
+    pingFrames[#pingFrames + 1] = f
+    if pingEv then return end
+    pingEv = CreateFrame("Frame")
+    for _, e in ipairs({ "UNIT_PING_PIN_ADDED", "UNIT_PING_PIN_REMOVED", "PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED",
+                         "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD" }) do pcall(pingEv.RegisterEvent, pingEv, e) end
+    pingEv:SetScript("OnEvent", function(_, event, guid, kit)
+        if event == "UNIT_PING_PIN_ADDED" or event == "UNIT_PING_PIN_REMOVED" then
+            if guid == nil or Secret(guid) or Secret(kit) then return end
+            pings[guid] = event == "UNIT_PING_PIN_ADDED" and kit or nil
+        elseif event == "PLAYER_ENTERING_WORLD" then
+            wipe(pings)
+        elseif not next(pings) then
+            return
+        end
+        RefreshPings()
+    end)
+end
+
 local function CreateUnitFrame(def)
-    local f = CreateFrame("Button", def.name, UIParent, "SecureUnitButtonTemplate")
+    local f = CreateFrame("Button", def.name, UIParent,
+        PingableType_UnitFrameMixin and "SecureUnitButtonTemplate, PingableUnitFrameTemplate" or "SecureUnitButtonTemplate")
     f.unit = def.unit
     f:SetSize(def.w, def.h)
     f:SetAttribute("unit", def.unit)
@@ -746,11 +818,7 @@ local function CreateUnitFrame(def)
     -- Blizzard's own unit menu (Self / Party / Target...)
     f:SetAttribute("*type2", "togglemenu")
     f:RegisterForClicks("AnyUp", "AnyDown")
-    -- the game's ping key works on these frames (pings the unit the frame shows)
-    if PingableType_UnitFrameMixin and Mixin then
-        Mixin(f, PingableType_UnitFrameMixin)
-        f:SetAttribute("ping-receiver", true)
-    end
+    UF.Pingable(f)
     f.noHealthText = def.noHealthText
     f.isParty = def.party
     f.small = def.fontSize ~= nil -- target of target, pet, party
@@ -978,10 +1046,18 @@ UF.HideBlizzard = HideBlizzard
 
 -- Target of target: alone without a pet, an enemy's target is always you, so the frame stays hidden then
 -- (totSolo = true shows it anyway). The game runs the rule itself, so it works in combat.
+-- The game often says nothing when a mob turns to somebody outside your group, or says it before it knows who that
+-- is, so the frame is filled again when it comes up and four times a second while it is there (the game's own does so too).
 local AfterCombat
 function UF.WatchToT()
     local f = UF.frames.targettarget
     if not f then return end
+    if not f.cysWatched then
+        f.cysWatched = true
+        local Fill = Guard("Target of target", function() if f:IsVisible() then UF:Update(f) end end)
+        f:HookScript("OnShow", Fill)
+        C_Timer.NewTicker(0.25, Fill)
+    end
     if InCombatLockdown() then AfterCombat(UF.WatchToT) return end
     if RegisterStateDriver and UnregisterStateDriver then
         local rule = "[@targettarget,exists] show; hide"

@@ -585,7 +585,7 @@ end
 --------------------------------------------------------------------------------
 -- Battle Shout for everyone else: it is a level 2 Warrior spell, so a Warrior in your group can always give you the
 -- attack power. For the classes that hit things (Rogue, Hunter, Paladin, Shaman, Druid), not while your group role
--- is Healer.
+-- is Healer. Off unless switched on (Warnings page).
 --------------------------------------------------------------------------------
 local MELEE = { ROGUE = true, HUNTER = true, PALADIN = true, SHAMAN = true, DRUID = true }
 
@@ -614,7 +614,7 @@ local function ShoutMissingForMe()
 end
 
 local function AskForIt()
-    if not (IsInGroup and IsInGroup()) then return false end
+    if not CUI.WarnDB().shoutAsk or not (IsInGroup and IsInGroup()) then return false end
     local role = UnitGroupRolesAssigned and CysUICompat.Plain(UnitGroupRolesAssigned("player"))
     return role ~= "HEALER" and ShoutMissingForMe() and WarriorInGroup()
 end

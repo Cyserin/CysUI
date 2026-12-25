@@ -427,7 +427,7 @@ function BL.Update(f)
     Step("threat", BL.Threat, f)
 end
 
--- the game sends no health events for "somebody's target", and threat changes come in patches: look four times a second
+-- threat changes come in patches: look four times a second (target of target: UF.WatchToT does the whole frame)
 local ticker
 function BL.Start()
     if ticker then return end
@@ -435,8 +435,7 @@ function BL.Start()
         local UF = CUI.UnitFrames
         for _, f in pairs(UF.frames) do
             local k = f.cysBig
-            if (k == "targettarget" or k == "boss" or k == "cotank") and not f.cysFake and f:IsVisible() and UnitExists(f.unit) then
-                if k == "targettarget" then UF.Step("color", BL.Color, f); UF.Step("health", BL.Health, f) end
+            if (k == "boss" or k == "cotank") and not f.cysFake and f:IsVisible() and UnitExists(f.unit) then
                 if k == "cotank" and GL.Changed(f, f.unit) then UF.Step("health", BL.Health, f) end
                 UF.Step("threat", BL.Threat, f)
             end

@@ -65,7 +65,7 @@ local KINDS = {
 local KIND = {}
 for _, k in ipairs(KINDS) do KIND[k.key] = k end
 
-local DEFAULTS = { hold = 4, pullPct = 90, potionCombat = true, petResting = false, shoutWhen = "combat",
+local DEFAULTS = { hold = 4, pullPct = 90, potionCombat = true, petResting = false, shoutWhen = "combat", shoutAsk = false,
     healerManaPct = 30, healerManaCrit = 15, healerManaInstance = true, healerManaCombat = false,
     healerManaSelf = false, zeroXP = true, zeroXPGap = 13 }
 
@@ -1511,6 +1511,7 @@ CUI:RegisterPage("Warnings", function(page)
     Pick("Battle Shout line shows", 260, { { "combat", "Only in combat" }, { "world", "Anywhere but towns" },
         { "group", "Only in a group" }, { "always", "Always, towns too" } },
         function() return db.shoutWhen end, function(v) db.shoutWhen = v end)
+    Check("Ask your Warrior for Battle Shout (other classes)", db, "shoutAsk")
     Pick("Gear counts as worn at", 260, { { 10, "10%" }, { 20, "20%" }, { 30, "30%" }, { 50, "50%" } },
         function() return CUI.Durability and CUI.Durability.DB().warnAt end, function(v) if CUI.Durability then CUI.Durability.DB().warnAt = v end end)
     Step("Healer low on mana at", "healerManaPct", 10, 60, 5, "%")

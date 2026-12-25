@@ -598,9 +598,20 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.81",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.82",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.82", date = "2026-12-25",
+              added = {
+                  "Pings: the game's ping key now works on the raid frames too, like on the player, target and party frames. A ping on somebody shows its icon in the middle of their frame while it lasts.",
+              },
+              improved = {
+                  "Warnings: 'Ask your Warrior for Battle Shout' is off now for the other classes. Switch it on under Warnings if you want it back. A Warrior's own Battle Shout warning stays.",
+              },
+              fixed = {
+                  "Target of target: it could stay empty or keep the old name when your target turned to somebody outside your group or to a pet.",
+              },
+            },
             { version = "0.58.81", date = "2026-12-25",
               fixed = {
                   "Heal Advisor: with a lot of bonus healing at a low level it picked tiny ranks for everything, like Healing Touch 1 for general healing, because those heal the most per mana. A rank now also has to heal enough for its job: at least 70% of your biggest heal for Heavy damage, 40% for General healing, 20% for Topping off.",

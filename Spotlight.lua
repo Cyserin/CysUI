@@ -17,29 +17,18 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.81", -- shown on the page and the pop-up
-    also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
+    version = "0.58.82", -- shown on the page and the pop-up
+    also = { ["Warnings"] = { "Ask your Warrior for Battle Shout (other classes)" } }, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Ping people on your frames", since = "0.58.82", page = "Raid Frames", module = "raidframes",
+          icon = "Interface\\Icons\\Ability_Hunter_SniperShot",
+          text = "Put the mouse on a target, party or raid frame and press the game's ping key. Whoever gets pinged has the ping's icon on their frame while it lasts.",
+          where = "On already. The key is in the game's own Keybindings, under Ping System." },
         { title = "Heal ranks that heal enough", since = "0.58.81", page = "Heal Advisor", module = "healadvisor",
           class = { "DRUID", "PALADIN", "PRIEST", "SHAMAN" },
           icon = "Interface\\Icons\\Spell_Nature_HealingTouch",
           text = "The Heal Advisor no longer picks tiny ranks just because they are cheap. Each row now wants a heal that is big enough for its job.",
           where = "Type /cuirank to see your new picks." },
-        { title = "Rejuvenation and Renew in the Heal Advisor", since = "0.58.80", page = "Heal Advisor", module = "healadvisor",
-          class = { "DRUID", "PRIEST" },
-          icon = "Interface\\Icons\\Spell_Nature_Rejuvenation",
-          text = "Heals over time have their own rows now: the strongest rank, and the one that saves mana. The Ranks tab lists every rank with its healing per tick.",
-          where = "Type /cuirank." },
-        { title = "See who is PvP flagged", since = "0.58.80", page = "Raid Frames", module = "raidframes",
-          lines = { "PvP tag on flagged players" },
-          icon = "Interface\\Icons\\INV_BannerPVP_02",
-          text = "A small red PvP tag on the party and raid frames of everyone who is flagged, also while they are dead. Resurrecting or healing them flags you too.",
-          where = "On already. The tag: Raid Frames page. Preview a party there to see it." },
-        { title = "Warning before a PvP flag catches you", since = "0.58.80", page = "Warnings",
-          lines = { "PvP flagged: group, you" },
-          icon = "Interface\\Icons\\INV_BannerPVP_01",
-          text = "A warning when someone in your group gets flagged, when you do, and when you target a dead flagged player, so you can still stop the resurrection.",
-          where = "On already. Big, Small or Off on the Warnings page." },
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do
