@@ -17,14 +17,19 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.80", -- shown on the page and the pop-up
+    version = "0.58.81", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Heal ranks that heal enough", since = "0.58.81", page = "Heal Advisor", module = "healadvisor",
+          class = { "DRUID", "PALADIN", "PRIEST", "SHAMAN" },
+          icon = "Interface\\Icons\\Spell_Nature_HealingTouch",
+          text = "The Heal Advisor no longer picks tiny ranks just because they are cheap. Each row now wants a heal that is big enough for its job.",
+          where = "Type /cuirank to see your new picks." },
         { title = "Rejuvenation and Renew in the Heal Advisor", since = "0.58.80", page = "Heal Advisor", module = "healadvisor",
           class = { "DRUID", "PRIEST" },
           icon = "Interface\\Icons\\Spell_Nature_Rejuvenation",
           text = "Heals over time have their own rows now: the strongest rank, and the one that saves mana. The Ranks tab lists every rank with its healing per tick.",
-          where = "Type /cuirank. Your direct heals are picked the same way as before." },
+          where = "Type /cuirank." },
         { title = "See who is PvP flagged", since = "0.58.80", page = "Raid Frames", module = "raidframes",
           lines = { "PvP tag on flagged players" },
           icon = "Interface\\Icons\\INV_BannerPVP_02",
@@ -35,11 +40,6 @@ local SPOTLIGHT = {
           icon = "Interface\\Icons\\INV_BannerPVP_01",
           text = "A warning when someone in your group gets flagged, when you do, and when you target a dead flagged player, so you can still stop the resurrection.",
           where = "On already. Big, Small or Off on the Warnings page." },
-        { title = "Prowl and Stealth on the stance icon", since = "0.58.79", page = "Cooldown Manager", module = "cooldowns",
-          class = { "DRUID", "ROGUE" },
-          icon = "Interface\\Icons\\Ability_Ambush",
-          text = "While you are stealthed, the stance icon beside your player frame shows Prowl instead of Cat Form. On a Rogue it shows Stealth.",
-          where = "On already, when you use the stance icon." },
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do

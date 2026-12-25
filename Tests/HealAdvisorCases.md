@@ -6,9 +6,10 @@ are filled in once a guildie of that class has confirmed the picks in game.
 
 ## Rules in one place
 - main = the slow efficient single-target ladder, fast = the quick single-target heal. Several spells in one family form one ladder.
-- best = highest heal per mana across both families. eff(rank) = its heal per mana / best.
+- size = each row only looks at ranks that heal at least 70% (Heavy), 40% (General) or 20% (Small) of the biggest heal in its family.
+- best = highest heal per mana across both families, among the ranks big enough for that row. eff(rank) = its heal per mana / best.
 - Heavy = biggest main rank with eff >= 0.90. General = biggest main rank smaller than Heavy with eff >= 0.90 (ties: shorter cast, then less mana).
-- Small = smallest main rank with eff >= 0.80 that heals at least 20% of Heavy.
+- Small = smallest main rank with eff >= 0.80.
 - Emergency = biggest heal in the fast family. With no fast heal: biggest heal that casts in 1.5s or less (Druid 2.0s) and heals at least 20% of Heavy.
 - Left out of these four rows: heal-over-time spells and parts, absorbs, group heals, cooldowns.
 - Paladin (to confirm): Small and General read from Flash of Light (eff measured inside that family), Heavy from Holy Light, Emergency from Flash of Light.
@@ -22,6 +23,9 @@ are filled in once a guildie of that class has confirmed the picks in game.
 
 ## Priest, Druid, Paladin (to confirm with a guildie)
 Add a row per confirmed character: level, bonus healing, the rank list from Copy report, and the four picks the guildie agrees with.
+
+Druid 28, bonus 162 (Cys's scan, no healing talents): Heavy Healing Touch 5, General Healing Touch 4, Small Healing Touch 2, Emergency Regrowth 3.
+The game's own text for Healing Touch 1 says 71 to 86 there, the advisor 82.
 
 ## What to ask each guildie for
 The /cuiheal heal log is gone (Forever hides the combat log from addons), so checks use the report only.

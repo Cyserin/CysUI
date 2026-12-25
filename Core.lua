@@ -598,9 +598,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.80",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.81",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.81", date = "2026-12-25",
+              fixed = {
+                  "Heal Advisor: with a lot of bonus healing at a low level it picked tiny ranks for everything, like Healing Touch 1 for general healing, because those heal the most per mana. A rank now also has to heal enough for its job: at least 70% of your biggest heal for Heavy damage, 40% for General healing, 20% for Topping off.",
+              },
+            },
             { version = "0.58.80", date = "2026-12-25",
               added = {
                   "Party and raid frames: a small red PvP tag on everyone who is PvP flagged, also while they are dead. Healing, buffing or resurrecting a flagged player flags you too. Off or party only on the Raid Frames page. Not shown in dungeons, raids and battlegrounds.",

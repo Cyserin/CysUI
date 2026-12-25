@@ -802,11 +802,14 @@ end
 
 -- Rank rules (single-target heals only; heal-over-time spells and parts, absorbs, group heals and cooldowns are left out).
 --   families  main = the slow efficient ladder, fast = the quick heal (a class config can move a row to the other family)
---   best      the highest heal per mana among every single-target rank you know, across both families
+--   size      a row only looks at ranks big enough for its job: HEAVY_SIZE, GENERAL_SIZE or SMALL_SIZE of the biggest
+--             heal in its family. With a lot of bonus healing at a low level the tiny ranks have the best heal per mana,
+--             and without this Healing Touch 1 and 2 were the advice for everything (Cys, level 28, +162)
+--   best      the highest heal per mana among the ranks (both families) that are big enough for the row
 --   eff(r)    r's heal per mana divided by best
 --   heavy     the biggest rank in its family that is still efficient (eff >= HEAVY_EFF)
 --   general   the next size down that is also efficient (eff >= GENERAL_EFF): less mana, less overheal, faster
---   small     the smallest efficient rank (eff >= SMALL_EFF) that heals at least SMALL_MIN_SIZE of the heavy heal
+--   small     the smallest efficient rank (eff >= SMALL_EFF)
 --   emergency the biggest heal in the fast family; with no fast heal learned yet, the rank with the most healing
 --             per second of casting (not tiny). Efficiency is ignored. A rank is never picked just because it is short.
 -- Each row has its own rule, so rows may land on the same rank but never share one "most efficient" pick.
@@ -818,6 +821,7 @@ end
 -- Spells you do not know never appear.
 local HEAVY_EFF, GENERAL_EFF, SMALL_EFF = 0.90, 0.90, 0.80
 local SMALL_MIN_SIZE = 0.20
+local ROW_SIZE = { heavy = 0.70, general = 0.40, small = 0.20 }
 local HOT_MIN_SIZE, HOT_GAIN = 0.50, 1.10
 local DEFAULT_ROWS = { small = "main", general = "main", heavy = "main", emergency = "fast" }
 
@@ -860,21 +864,20 @@ local function Situations(spells, snap)
     local all = {}
     for _, r in ipairs(pools.main) do all[#all + 1] = r end
     for _, r in ipairs(pools.fast) do all[#all + 1] = r end
-    local best = 0
-    for _, r in ipairs(all) do if r.hpm > best then best = r.hpm end end
 
     local heavy
-    if #all > 0 and best > 0 then
+    if #all > 0 then
         -- efficiency is measured against the best rank across both families, except for a row a class config
         -- moved to another family (Paladin Small/General use Flash of Light): that is measured inside its own family
         local function effFor(row)
-            local base = best
-            if src[row] ~= DEFAULT_ROWS[row] then
-                base = 0
-                for _, r in ipairs(pools[src[row]]) do if r.hpm > base then base = r.hpm end end
-                if base <= 0 then base = best end
+            local mine = pools[src[row]]
+            if #mine == 0 then mine = all end
+            local floor = PickBest(mine, BiggerHeal).heal * ROW_SIZE[row]
+            local base = 0
+            for _, r in ipairs(src[row] ~= DEFAULT_ROWS[row] and mine or all) do
+                if r.heal >= floor and r.hpm > base then base = r.hpm end
             end
-            return function(r) return r.hpm / base end
+            return function(r) return (r.heal >= floor and base > 0) and r.hpm / base or 0 end
         end
         local effHeavy, effGeneral, effSmall = effFor("heavy"), effFor("general"), effFor("small")
         local function Pick(list, test, better, fallback)
@@ -890,14 +893,14 @@ local function Situations(spells, snap)
         -- heavy first: the other rows depend on it
         local hp = pool("heavy")
         heavy = Pick(hp, function(r) return effHeavy(r) >= HEAVY_EFF end, BiggerHeal,
-            PickBest(hp, function(a, b) return a.hpm > b.hpm end))
+            PickBest(hp, BiggerHeal))
         local general = Pick(pool("general"), function(r) return r.heal < heavy.heal and effGeneral(r) >= GENERAL_EFF end,
             function(a, b)
                 if a.heal ~= b.heal then return a.heal > b.heal end
                 if a.cast ~= b.cast then return a.cast < b.cast end
                 return (a.cost or 0) < (b.cost or 0)
             end, heavy)
-        local small = Pick(pool("small"), function(r) return effSmall(r) >= SMALL_EFF and r.heal >= heavy.heal * SMALL_MIN_SIZE end,
+        local small = Pick(pool("small"), function(r) return effSmall(r) >= SMALL_EFF end,
             function(a, b)
                 if a.heal ~= b.heal then return a.heal < b.heal end
                 return (a.cost or 0) < (b.cost or 0)
@@ -1795,7 +1798,7 @@ CUI:RegisterPage("Heal Advisor", function(page)
         { "Scan", "saves your bonus healing, Intellect, Spirit, mana and healing talents. The advice keeps using that scan, so changing gear does not move it until you press Scan. Healing from world buffs (Rallying Cry of the Dragonslayer, Fengus' Ferocity) is left out: they make your heals bigger, but never change which ranks to use." },
         { "Talents", "each healing talent you have points in is read from its own tooltip in the talent tree. Healing-bonus talents change the numbers; cast times come straight from the game, so cast-time talents are already in them; mana-cost talents are already in the game's mana costs; crit and chance talents are listed but not counted." },
         { "Numbers", "Heals, mana costs, bonus healing shares and learn levels are WoW Forever's, the same as the ForeverChanges downrank calculator. Bonus healing: a rank gets all of it for 17 levels after you learn it, then 5% less each level, down to 10%. Your real mana costs and cast times (with talents) come from the game." },
-        { "How it picks", "Heavy damage is your biggest heal that is still within 10% of your best heal per mana. General healing is the next size down that is also within 10%, which is faster and wastes less on normal tank damage. Topping off is the smallest rank within 20% of your best that still heals at least a fifth of your heavy heal. Emergency is the biggest rank of your fast heal (like Flash Heal or Lesser Healing Wave); before you learn one, it is the rank that heals the most per second of casting. It never needs a health number, and only spells you know are named." },
+        { "How it picks", "Each row first drops the ranks that heal too little for the job: under 70% of your biggest heal for Heavy damage, under 40% for General healing, under 20% for Topping off. Of the rest, Heavy damage is the biggest one within 10% of the best heal per mana, General healing is the next size down that is also within 10%, and Topping off is the smallest one within 20%. Emergency is the biggest rank of your fast heal (like Flash Heal or Lesser Healing Wave); before you learn one, it is the rank that heals the most per second of casting. It never needs a health number, and only spells you know are named." },
         { "Over time", "Rejuvenation and Renew have their own rows. Over time is the rank that heals the most in total. Over time, saving mana is the rank with the most healing per mana that still heals at least half as much; it only shows when it is at least 10% better for the mana. They are never compared with your direct heals, so those picks stay the same." },
         { "Popup", "when you learn a spell or level up and the advice would be different, a small popup shows what changed." },
         { "Classes", "Shaman, Priest, Druid and Paladin heals. Riptide, Holy Shock and Penance (cooldowns) and Binding Heal (heals your target and you) are listed with their numbers but never picked for a row. Priest, Druid and Paladin are still unchecked in game, so send a report if a number looks off." },
