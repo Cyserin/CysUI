@@ -17,17 +17,18 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.77", -- shown on the page and the pop-up
+    version = "0.58.78", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "World buffs don't change your heal ranks", since = "0.58.78", page = "Heal Advisor", module = "healadvisor",
+          class = { "DRUID", "PALADIN", "PRIEST", "SHAMAN" },
+          icon = "Interface\\Icons\\INV_Misc_Head_Dragon_01",
+          text = "The Heal Advisor leaves out the healing from world buffs like Rallying Cry of the Dragonslayer. They make your heals bigger, and your ranks stay as they are.",
+          where = "On already. If you last scanned with such a buff on, press Scan once." },
         { title = "Sleeping bag XP counts", since = "0.58.77", page = "XP Bar", module = "xpbar",
           icon = "Interface\\Icons\\INV_Misc_Note_01",
           text = "With the Cozy Sleeping Bag buff on, the turn-in XP on the XP bar and the Quest Tracker has its 1, 2 or 3% in it. Point at the XP bar to see how much it adds.",
           where = "On already." },
-        { title = "Turn-in XP in full", since = "0.58.75", page = "Quest Tracker",
-          icon = "Interface\\Icons\\INV_Misc_Note_01",
-          text = "The XP at the bottom of the Quest Tracker has two lines now: the XP waiting for you, and under it how much of a level that is.",
-          where = "On already, when you use the Quest Tracker." },
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do

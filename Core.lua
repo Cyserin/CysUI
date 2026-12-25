@@ -598,9 +598,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.77",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.78",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.78", date = "2026-12-25",
+              improved = {
+                  "Heal Advisor: healing from world buffs (Rallying Cry of the Dragonslayer, Fengus' Ferocity) is left out of the scan, so your ranks stay the same with and without them. If you last scanned with such a buff on, press Scan once.",
+              },
+            },
             { version = "0.58.77", date = "2026-12-25",
               improved = {
                   "Turn-in XP on the Quest Tracker and the XP bar counts the Cozy Sleeping Bag buff: 1, 2 or 3% more, by its stacks. It changes the moment the buff does. Well Fed is left out, because it only gives more XP for kills.",

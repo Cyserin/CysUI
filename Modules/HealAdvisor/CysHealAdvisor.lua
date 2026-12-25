@@ -9,7 +9,7 @@
 -- Scan: pressing Scan (or opening the window the first time) takes a snapshot of your stats and talents (bonus
 -- healing, Intellect, Spirit, mana, and what each healing talent does). The advice keeps using that snapshot, so
 -- swapping gear does not change it until you press Scan again. When you learn a spell or level up and the advice
--- would be different, a small popup says so.
+-- would be different, a small popup says so. Bonus healing from a world buff is left out (see WorldBuffHealing).
 --
 -- Talents: every talent you have points in is read through the game's own tooltip, and the sentence is parsed:
 -- "reduces the casting time of your X by N sec" and "increases the healing / effectiveness by N%" change the
@@ -561,11 +561,55 @@ local function BonusHealing()
     return best
 end
 
+-- World buffs (Rallying Cry of the Dragonslayer, Fengus' Ferocity): their healing comes and goes, so the scan leaves it
+-- out and the ranks stay the ones for your gear. On Forever they all say "No effect while in a raid instance", so any
+-- buff with that line is read from its own text; WORLD_BUFFS is for when the game has no (English) text for them.
+local WORLD_BUFFS = { [22888] = 80, [22817] = 230 }
+local function HealingInText(desc)
+    desc = desc:lower():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub(",", "")
+    local gap, n, pct = desc:match("healing([^%d%.]*)(%d+)(%%?)") -- "spell damage and healing by up to 80"
+    if n and #gap <= 40 and gap:find("by") then return pct == "" and tonumber(n) or 0 end
+    n = desc:match("(%d+) spell damage and healing") or desc:match("(%d+) healing")
+    return tonumber(n) or 0
+end
+
+local buffHeal, buffNames = 0, nil -- from the last look outside a fight
+local function WorldBuffHealing()
+    local C = CysUICompat
+    local inRaid = IsInInstance and select(2, IsInInstance()) == "raid"
+    if inRaid then return 0 end -- no effect in there
+    if not (C and C.AuraData) or (InCombatLockdown and InCombatLockdown()) or (C.AurasLocked and C.AurasLocked()) then
+        return buffHeal, buffNames -- buffs can't be read in a fight
+    end
+    local getDesc = GetSpellDescription or (C_Spell and C_Spell.GetSpellDescription)
+    local sum, names = 0, {}
+    for i = 1, 60 do
+        local a = C.AuraData("player", i, "HELPFUL")
+        if not a then break end
+        local id = a.spellId
+        if id then
+            local ok, desc
+            if getDesc then ok, desc = pcall(getDesc, id) end
+            if not ok or type(desc) ~= "string" then desc = "" end
+            local n = 0
+            if WORLD_BUFFS[id] or desc:lower():find("no effect while in a raid", 1, true) then n = HealingInText(desc) end
+            if n == 0 then n = WORLD_BUFFS[id] or 0 end
+            if n > 0 then
+                sum = sum + n
+                names[#names + 1] = a.name .. " (+" .. n .. ")"
+            end
+        end
+    end
+    buffHeal, buffNames = sum, #names > 0 and table.concat(names, ", ") or nil
+    return buffHeal, buffNames
+end
+
 -- Some clients write bonus healing into the spell's own text. Compare two scans with different bonus healing:
 -- if the text numbers moved, the text already holds it (db.descBonus = true) and it must not be added again.
 local function CheckDescBonus(old, new)
     if not (old and old.desc and new.desc) then return end
-    if math.abs((new.bonus or 0) - (old.bonus or 0)) < 25 then return end
+    -- with world buffs in: the text would move with those too
+    if math.abs((new.rawBonus or new.bonus or 0) - (old.rawBonus or old.bonus or 0)) < 25 then return end
     local same, moved = 0, 0
     for id, v in pairs(new.desc) do
         local o = old.desc[id]
@@ -579,9 +623,11 @@ end
 
 local function TakeSnapshot()
     local talents = ReadTalents()
+    local raw = BonusHealing()
+    local buff, buffName = WorldBuffHealing()
     local snap = {
         time = date and date("%b %d, %H:%M") or "",
-        bonus = BonusHealing(),
+        bonus = math.max(0, raw - buff), rawBonus = raw, buff = buffName,
         int = UnitStat and select(2, UnitStat("player", 4)) or 0,
         spirit = UnitStat and select(2, UnitStat("player", 5)) or 0,
         mana = UnitPowerMax("player", 0) or 0,
@@ -1126,6 +1172,7 @@ local function Refresh(fresh)
     local regen = snap.regenOut or snap.regenIn
     SetChip(win.chips[1], "Healing", Fmt(snap.bonus), "Bonus healing", {
         "From your last scan. A rank gets all of it for 17 levels after you learn it, then 5% less each level, down to 10% (see the Ranks tab).",
+        snap.buff and ("Not counted, so your ranks stay the same: " .. snap.buff .. ".") or "Healing from world buffs is never counted.",
         DB().descBonus and "The game's spell text already includes it, so it is not added again for spells read from their text." or nil,
     })
     SetChip(win.chips[2], "Mana", Fmt(snap.mana), "Mana", { { "Intellect", Fmt(snap.int) }, { "Spirit", Fmt(snap.spirit) } })
@@ -1458,6 +1505,7 @@ function CUI.HealAdvisorReport()
     add("Game " .. tostring(version) .. " (" .. tostring(build) .. "), " .. myClass .. ", level " .. UnitLevel("player"))
     local snap = TakeSnapshot()
     add(string.format("Bonus healing %s, Intellect %s, Spirit %s, Mana %s", Fmt(snap.bonus), Fmt(snap.int), Fmt(snap.spirit), Fmt(snap.mana)))
+    if snap.buff then add("World buffs left out: " .. snap.buff .. " (the game says " .. Fmt(snap.rawBonus) .. " bonus healing)") end
     local db = DB()
     add("Spell text already holds bonus healing: " .. (db.descBonus == true and "yes" or db.descBonus == false and "no" or "not known yet (scan, swap in healing gear, scan again)"))
     add("")
@@ -1585,6 +1633,12 @@ SlashCmdList["CYSRANK"] = function(msg)
     end
 end
 
+if MYFAM then -- a last look at your buffs as a fight starts, for a scan during it
+    local look = CreateFrame("Frame")
+    look:RegisterEvent("PLAYER_REGEN_DISABLED")
+    look:SetScript("OnEvent", function() pcall(WorldBuffHealing) end)
+end
+
 do
     local pending
     local ev = CreateFrame("Frame")
@@ -1666,7 +1720,7 @@ CUI:RegisterPage("Heal Advisor", function(page)
         { "Preview", "shows the window with a made-up level 40 healer of the class you pick, so you can see the layout without playing that class. The numbers are samples." },
         { "Copy report", "builds a plain-text list of your ranks, spell IDs, mana costs and talents. Paste it with /bug in the cysui-feedback channel on Discord if a number looks wrong." },
         { "/cuirank", "opens or closes the window; /cuirank scan takes a new scan. Advice shows which rank for what (hover a row for why), Ranks shows every rank with a heal-per-mana bar, Talents shows what your healing talents do." },
-        { "Scan", "saves your bonus healing, Intellect, Spirit, mana and healing talents. The advice keeps using that scan, so changing gear does not move it until you press Scan." },
+        { "Scan", "saves your bonus healing, Intellect, Spirit, mana and healing talents. The advice keeps using that scan, so changing gear does not move it until you press Scan. Healing from world buffs (Rallying Cry of the Dragonslayer, Fengus' Ferocity) is left out: they make your heals bigger, but never change which ranks to use." },
         { "Talents", "each healing talent you have points in is read from its own tooltip in the talent tree. Healing-bonus talents change the numbers; cast times come straight from the game, so cast-time talents are already in them; mana-cost talents are already in the game's mana costs; crit and chance talents are listed but not counted." },
         { "Numbers", "Heals, mana costs, bonus healing shares and learn levels are WoW Forever's, the same as the ForeverChanges downrank calculator. Bonus healing: a rank gets all of it for 17 levels after you learn it, then 5% less each level, down to 10%. Your real mana costs and cast times (with talents) come from the game." },
         { "How it picks", "Heavy damage is your biggest heal that is still within 10% of your best heal per mana. General healing is the next size down that is also within 10%, which is faster and wastes less on normal tank damage. Topping off is the smallest rank within 20% of your best that still heals at least a fifth of your heavy heal. Emergency is the biggest rank of your fast heal (like Flash Heal or Lesser Healing Wave); before you learn one, it is the rank that heals the most per second of casting. It never needs a health number, and only spells you know are named." },
