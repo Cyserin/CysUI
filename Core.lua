@@ -607,6 +607,7 @@ if CysChangelog then
                   "CysUI Home, Characters: the same under the name of each character below 60 it has learned a pace for.",
               },
               improved = {
+                  "Action bars: keybind text is bigger, white and no longer see-through, so it reads on bright icons too. It still turns red when your target is out of range. Pick a size from 8 to 18 on the Action Bars page, All bars.",
                   "Dungeon Runs: the summary after a run says how many runs like it are left to level 60.",
               },
             },

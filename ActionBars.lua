@@ -39,6 +39,7 @@ local function BarCfg(perRow, size, spacing)
 end
 
 local DEFAULTS = {
+    keySize = 11, -- keybind text on the buttons
     art = true,            -- hide Blizzard's gryphons / bar art
     shortKeys = true,      -- S1 instead of s-1, WU instead of Mouse Wheel Up
     hideNames = true,      -- hide macro names on the buttons
@@ -218,6 +219,33 @@ local function FlatStates(b)
     local highlight = b.GetHighlightTexture and b:GetHighlightTexture()
     if highlight then highlight:SetColorTexture(1, 1, 1, 0.18); highlight:ClearAllPoints(); highlight:SetAllPoints(b) end
 end
+-- Keybind text: white with a black outline and shadow, so it reads on any icon. The game colors it grey, or red when
+-- the target is out of range: the red stays, the grey becomes white.
+local keyTexts = {}
+local function SizeKey(hk)
+    local size = DB().keySize or 11
+    hk:SetFont(CysUICompat.Font(), CysUICompat.FontSize(size), "OUTLINE")
+    hk:SetHeight(size + 4) -- the game's own box is 10 high, too low for bigger letters
+end
+local function SkinKey(b, hk)
+    SizeKey(hk)
+    hk:SetJustifyV("TOP")
+    hk:SetAlpha(1)
+    hk:SetShadowColor(0, 0, 0, 1)
+    hk:SetShadowOffset(1, -1)
+    hk:ClearAllPoints()
+    hk:SetPoint("TOPRIGHT", b, "TOPRIGHT", -1, -2)
+    hk:SetVertexColor(1, 1, 1)
+    local own = false
+    hooksecurefunc(hk, "SetVertexColor", function(self, r, g)
+        if own or (CysUICompat.Secret and (CysUICompat.Secret(r) or CysUICompat.Secret(g))) then return end
+        if type(r) == "number" and type(g) == "number" and r > g + 0.3 then return end
+        own = true
+        self:SetVertexColor(1, 1, 1)
+        own = false
+    end)
+    keyTexts[#keyTexts + 1] = hk
+end
 local function SkinButton(b)
     if b.cysSkinned then return end
     b.cysSkinned = true
@@ -235,12 +263,7 @@ local function SkinButton(b)
 
     local hk = Part(b, "HotKey")
     if hk then
-        -- keybinds: small and a little see-through, so they don't fight the icon or its stack count
-        -- (the game still tints them red when the target is out of range)
-        hk:SetFont(CysUICompat.Font(), CysUICompat.FontSize(8), "OUTLINE")
-        hk:SetAlpha(0.7)
-        hk:ClearAllPoints()
-        hk:SetPoint("TOPRIGHT", b, "TOPRIGHT", -2, -2)
+        SkinKey(b, hk)
     end
     local count = Part(b, "Count")
     if count then
@@ -1025,6 +1048,11 @@ CUI:RegisterPage("Action Bars", function(page)
         y = y - 26
     end
     Check("Short key text (S1, C2, WU)", "shortKeys", function() AB:RefreshKeys() end)
+    W.Stepper(page, "Key text size", function() return db.keySize end, function(v)
+        db.keySize = v
+        for _, hk in ipairs(keyTexts) do SizeKey(hk) end
+    end, 8, 18, 1):SetPoint("TOPLEFT", 4, y)
+    y = y - 28
     Check("Show empty slots", "showEmpty", function() for key in pairs(AB.bars) do AB:LayoutBar(key) end end)
     Check("Gold borders", "goldBorders", function() for key in pairs(AB.bars) do AB:LayoutBar(key) end end)
     Check("Thin slot borders (1 pixel instead of 2)", "thinBorders", function() for key in pairs(AB.bars) do AB:LayoutBar(key) end end)
