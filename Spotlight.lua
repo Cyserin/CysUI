@@ -17,18 +17,19 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.78", -- shown on the page and the pop-up
+    version = "0.58.79", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Prowl and Stealth on the stance icon", since = "0.58.79", page = "Cooldown Manager", module = "cooldowns",
+          class = { "DRUID", "ROGUE" },
+          icon = "Interface\\Icons\\Ability_Ambush",
+          text = "While you are stealthed, the stance icon beside your player frame shows Prowl instead of Cat Form. On a Rogue it shows Stealth.",
+          where = "On already, when you use the stance icon." },
         { title = "World buffs don't change your heal ranks", since = "0.58.78", page = "Heal Advisor", module = "healadvisor",
           class = { "DRUID", "PALADIN", "PRIEST", "SHAMAN" },
           icon = "Interface\\Icons\\INV_Misc_Head_Dragon_01",
           text = "The Heal Advisor leaves out the healing from world buffs like Rallying Cry of the Dragonslayer. They make your heals bigger, and your ranks stay as they are.",
           where = "On already. If you last scanned with such a buff on, press Scan once." },
-        { title = "Sleeping bag XP counts", since = "0.58.77", page = "XP Bar", module = "xpbar",
-          icon = "Interface\\Icons\\INV_Misc_Note_01",
-          text = "With the Cozy Sleeping Bag buff on, the turn-in XP on the XP bar and the Quest Tracker has its 1, 2 or 3% in it. Point at the XP bar to see how much it adds.",
-          where = "On already." },
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do

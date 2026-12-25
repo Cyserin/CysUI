@@ -598,9 +598,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.78",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.79",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.79", date = "2026-12-25",
+              improved = {
+                  "Stance icon: a Druid's Cat Form icon turns into Prowl while you are stealthed, and back to Cat Form when you come out. On a Rogue it shows Stealth.",
+              },
+            },
             { version = "0.58.78", date = "2026-12-25",
               improved = {
                   "Heal Advisor: healing from world buffs (Rallying Cry of the Dragonslayer, Fengus' Ferocity) is left out of the scan, so your ranks stay the same with and without them. If you last scanned with such a buff on, press Scan once.",

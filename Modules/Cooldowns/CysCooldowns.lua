@@ -1722,15 +1722,47 @@ end
 -- addons read, in or out of combat.
 --------------------------------------------------------------------------------
 local stanceBar
+-- Prowl's / Stealth's own icon, shown while you are stealthed. Like the forms, the game may swap the art while it is
+-- up, so it is remembered from outside stealth; the listed art is for the first time.
+local STEALTH = {
+    DRUID = { id = 5215, art = "Interface\\Icons\\Ability_Ambush" }, -- Prowl
+    ROGUE = { id = 1784, art = "Interface\\Icons\\Ability_Stealth" },
+}
+STEALTH.mine = STEALTH[select(2, UnitClass("player"))]
+function STEALTH.On()
+    if not (STEALTH.mine and IsStealthed) then return false end
+    local on = IsStealthed()
+    return not Secret(on) and on and true or false
+end
+function STEALTH.Icon(on)
+    local s = STEALTH.mine
+    local get = (C_Spell and C_Spell.GetSpellTexture) or GetSpellTexture
+    if not on and get then
+        local ok, icon = pcall(get, s.id)
+        if ok and icon and not Secret(icon) then db.formArt[s.id] = icon end
+    end
+    return db.formArt[s.id] or s.art
+end
 local function LayoutStance()
     if not stanceBar then return end
     local size, gap = db.stanceSize, db.gap or 0
     local count = GetNumShapeshiftForms and GetNumShapeshiftForms() or 0
     local current = GetShapeshiftForm and GetShapeshiftForm() or 0
     if type(current) ~= "number" or Secret(current) then current = 0 end
+    local stealthed, stealthIcon = STEALTH.On(), nil
+    if STEALTH.mine then stealthIcon = STEALTH.Icon(stealthed) end
+    if stealthed then
+        if STEALTH.mine == STEALTH.ROGUE then -- also when the game doesn't list Stealth as a stance
+            count = max(count, 1)
+            if current == 0 then current = 1 end
+        elseif StanceKey(current) ~= 768 then
+            stealthed = false -- Prowl is Cat Form only
+        end
+    end
     local shown = 0
     for i = 1, count do
         local icon = FormIcon(i) -- asked for every form, so each one's art is learned while it is not up
+        if stealthed and i == current then icon = stealthIcon end
         if db.stanceAll or i == current then
             shown = shown + 1
             local f = stanceBar.icons[shown]
@@ -1764,7 +1796,7 @@ local function LayoutStance()
 end
 local function StartStance()
     if stanceBar or not db.stance or OtherManager() then return end
-    if not (GetNumShapeshiftForms and GetNumShapeshiftForms() > 0) then return end -- this class has none (checked again later)
+    if STEALTH.mine ~= STEALTH.ROGUE and not (GetNumShapeshiftForms and GetNumShapeshiftForms() > 0) then return end -- this class has none (checked again later)
     local holder = CreateFrame("Frame", "CysCooldownBar_stance", UIParent)
     holder:SetSize(db.stanceSize, db.stanceSize)
     holder:SetPoint("CENTER", UIParent, "CENTER", -260, -60)
@@ -1775,7 +1807,11 @@ local function StartStance()
     for _, event in ipairs({ "UPDATE_SHAPESHIFT_FORM", "UPDATE_SHAPESHIFT_FORMS", "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED" }) do
         pcall(se.RegisterEvent, se, event)
     end
-    se:SetScript("OnEvent", LayoutStance)
+    if STEALTH.mine then pcall(se.RegisterEvent, se, "UPDATE_STEALTH") end
+    se:SetScript("OnEvent", function(_, event)
+        LayoutStance()
+        if event == "UPDATE_STEALTH" then C_Timer.After(0.1, LayoutStance) end -- form and stealth can change a moment apart
+    end)
     LayoutStance()
 end
 
@@ -2734,7 +2770,7 @@ CUI:RegisterPage("Cooldown Manager", function(page)
     y = y - 6
     local ownNote = W.Notes(body, 4, y, width, "", {
         { "Moving them", "open Layout mode (top of this window) and drag Cooldowns: main, utility, buffs and buff bars, and Stance." },
-        { "Stance icon", "for classes with stances or forms. With it on you can take the stance out of the game's Tracked Buffs (Choose spells) so it is not shown twice." },
+        { "Stance icon", "for classes with stances or forms. With it on you can take the stance out of the game's Tracked Buffs (Choose spells) so it is not shown twice. While you are stealthed it shows Prowl (Druid, in Cat Form) or Stealth (Rogue)." },
         { "The game's rows", "the cooldown and utility rows are faded out while Cys's bars are on. The tracked buffs and buff bars stay the game's own icons (addons can't read buffs in combat); the second switch only lets you place them in Layout mode. Their icon size is still in Edit Mode." },
         { "Tracked buffs", "to place them, tick the second switch above and drag Cooldowns: buffs in Layout mode. Which buffs are tracked, and their order, is set in the game's own window (Choose spells, Tracked Buffs) - they are the game's icons, so they can't be edited here." },
         { "Bars of your own", "New bar (under Your bars) adds an empty bar: fill it from its + box, set its size beside it, and drag it in Layout mode like the others. Rename it by typing over its name. A spell can go on several bars (once per bar): its cooldown on one, its buff on another." },
