@@ -17,9 +17,13 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.84", -- shown on the page and the pop-up
+    version = "0.58.85", -- shown on the page and the pop-up
     also = { ["Unit Frames"] = { "Show target of target when alone too" } }, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Best Dungeons without grey dungeons", since = "0.58.85", page = "Modules",
+          icon = "Interface\\Icons\\INV_Misc_Map_01",
+          text = "Dungeons where most enemies are grey for you are no longer suggested. Point at a dungeon to see its enemy levels.",
+          where = "Type /cysbest. The last list at the top, set to Any level, still shows every dungeon." },
         { title = "Keybind mode", since = "0.58.84", page = "Action Bars", module = "actionbars",
           icon = "Interface\\Icons\\INV_Misc_Key_03", lines = { "Set keys with the mouse" },
           text = "Point at an action bar slot and press the key you want on it. No more searching the game's keybinding list.",

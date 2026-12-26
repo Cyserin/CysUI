@@ -600,9 +600,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.84",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.85",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.85", date = "2026-12-26",
+              improved = {
+                  "Best Dungeons: dungeons you have outleveled are gone from Right for my level. A dungeon leaves the list, and your Favorites in CysUI Home, once most of its enemies are grey for you. Point at a dungeon to see its enemy levels. Any level still shows them all.",
+              },
+            },
             { version = "0.58.84", date = "2026-12-25",
               added = {
                   "Keybind mode: point at an action bar slot and press the key you want on it. Shift, Ctrl, Alt, mouse buttons and the wheel all work, right-click clears a slot, and slots without a key are darker so you spot them. If the key did something else before, the window tells you what. Open it with /ckb, the Keybinds button at the bottom of CysUI Home, or on the Action Bars page.",

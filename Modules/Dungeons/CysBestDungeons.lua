@@ -95,6 +95,16 @@ local WINGS = {
     ["Blackrock Spire: Lower"]       = { 55, 60, 59, 60, 56, 58, 57, 59 },
     ["Blackrock Spire: Upper"]       = { 58, 60, 60, 60, 58, 60, 58, 60, melee = 59 },
 }
+-- Levels of the ordinary enemies inside. The old dungeons: Classic's levels; the new ones: Blizzard's own range for
+-- them, until somebody writes down the real ones. Only used to see when a place has gone grey for you.
+local ENEMIES = {
+    [16919] = { 13, 18 }, [1581] = { 18, 21 }, [719] = { 23, 28 }, [717] = { 23, 29 }, [16732] = { 26, 31 }, [16544] = { 28, 33 },
+    [721] = { 25, 34 }, [16550] = { 35, 40 }, [16842] = { 40, 45 }, [1176] = { 43, 48 }, [2100] = { 43, 51 }, [16620] = { 48, 53 },
+    [1477] = { 49, 55 }, [1584] = { 51, 59 }, [2437] = { 13, 16 }, [16611] = { 15, 20 }, [718] = { 17, 22 }, [209] = { 20, 26 },
+    [491] = { 28, 33 }, [722] = { 39, 41 }, [1337] = { 37, 47 }, [796] = { 32, 42 },
+    ["Scarlet Monastery: Graveyard"] = { 29, 34 }, ["Scarlet Monastery: Library"] = { 33, 37 },
+    ["Scarlet Monastery: Armory"] = { 36, 40 }, ["Scarlet Monastery: Cathedral"] = { 38, 42 },
+}
 -- the roles a class can play; everyone can deal damage
 local TANKS = { WARRIOR = true, PALADIN = true, DRUID = true, SHAMAN = true }
 local HEALERS = { PRIEST = true, PALADIN = true, DRUID = true, SHAMAN = true }
@@ -105,6 +115,18 @@ local EARLY, LATE, SOON = 1, 5, 3 -- a level early is fine, 5 levels past it sti
 local function MyLevel()
     local l = UnitLevel("player")
     return type(l) == "number" and not (issecretvalue and issecretvalue(l)) and l > 0 and l or 60
+end
+-- the highest enemy level that is grey for you
+local function GreyLevel(me)
+    if me < 6 then return 0 elseif me < 40 then return me - floor(me / 10) - 5 elseif me < 60 then return me - floor(me / 5) - 1 end
+    return me - 9
+end
+-- "none" | "some" | "most": how much of a place is grey for you, and its enemy levels
+local function Grey(z)
+    local e = not z.raid and (ENEMIES[z.name] or ENEMIES[z.id])
+    if not e then return "none" end
+    local grey = GreyLevel(MyLevel())
+    return grey >= (e[1] + e[2]) / 2 and "most" or grey >= e[1] and "some" or "none", e[1], e[2]
 end
 local function Levels(z)
     if z.raid then return 60, 60 end
@@ -143,7 +165,7 @@ local function ForMe(z)
     if DB().level == "all" then return true end
     local from, to = Levels(z)
     local me = MyLevel()
-    return me >= from - EARLY and me <= to + LATE
+    return me >= from - EARLY and me <= to + LATE and Grey(z) ~= "most" -- grey enemies give nothing
 end
 BD.Levels, BD.ForMe = Levels, ForMe
 
@@ -225,7 +247,8 @@ local function Rate(z, gains, needs)
     local total = 0
     for _, v in pairs(best) do total = total + v end
     local from, to = Levels(z)
-    return { name = z.name, from = from, to = to, spots = Spots(z), raid = z.raid, ups = ups, count = #ups, total = total }
+    local grey, low, high = Grey(z)
+    return { name = z.name, grey = grey, low = low, high = high, from = from, to = to, spots = Spots(z), raid = z.raid, ups = ups, count = #ups, total = total }
 end
 
 local worker = CreateFrame("Frame")
@@ -379,7 +402,7 @@ local SHOW = { { "dungeon", "Dungeons" }, { "raid", "Raids" }, { "all", "Dungeon
 local SORT = { { "count", "Most upgrades" }, { "total", "Biggest gain" } }
 local LEVEL = { { "mine", "Right for my level" }, { "all", "Any level" } }
 local LEVEL_TIP = {
-    { "Right for my level", "dungeons you can run now, quests you can take, and drops you can wear within " .. SOON .. " levels" },
+    { "Right for my level", "dungeons you can run now where most enemies aren't grey for you, quests you can take, and drops you can wear within " .. SOON .. " levels" },
     { "Any level", "every dungeon, also far above or below you" },
 }
 local SORT_TIP = {
@@ -449,6 +472,11 @@ local function LeftRow(i)
         GameTooltip:SetOwner(s, "ANCHOR_LEFT")
         GameTooltip:AddLine(e.name, 1, 0.82, 0)
         GameTooltip:AddDoubleLine("Levels", Range(e.from, e.to), 0.7, 0.7, 0.7, 1, 1, 1)
+        if e.low then
+            local bad = e.grey ~= "none"
+            GameTooltip:AddDoubleLine("Enemies", Range(e.low, e.high) .. (e.grey == "most" and " (mostly grey for you)" or bad and " (some grey for you)" or ""),
+                0.7, 0.7, 0.7, bad and 0.65 or 1, bad and 0.65 or 1, bad and 0.65 or 1)
+        end
         for _, sp in ipairs(e.spots) do
             local hit = MyLevel() >= sp[2] and MyLevel() <= sp[3]
             GameTooltip:AddDoubleLine(sp[1] .. " sweet spot", Range(sp[2], sp[3]) .. (hit and " (you)" or ""), 0.7, 0.7, 0.7, hit and 0.31 or 1, hit and 0.84 or 1, hit and 0.42 or 1)
