@@ -13,6 +13,8 @@
 -- Guild levels: how many members sit in each level bracket (from the same roster snapshot), so thin brackets
 -- stand out (with their share of the guild in %); click a bracket to recruit those levels.
 -- Also recruiting: guildies running this recruiter right now, and their levels (guild addon channel).
+-- Joined: new members and who recruited them. Whispers and invites are shared between the guild's recruiters, so
+-- nobody is whispered by two of them.
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
     key = "recruit", name = "Guild Recruiter",
@@ -285,7 +287,7 @@ end
 
 local function Recent(name)
     local t = Contacted()[Key(name)]
-    return t and (time() - t) < db.days * 86400
+    return t and (time() - t) < db.days * 86400 or R.ReachedByOther(name)
 end
 
 local function InBox(name)
@@ -387,6 +389,280 @@ function R.RemovedText(r, sure)
     end
     if sure then return "Removed from the guild before: " .. when end
     return "Someone named " .. (r.n or "?") .. " was removed before: " .. when
+end
+
+--------------------------------------------------------------------------------
+-- Shared with the guild's other recruiters (this recruiter on its own or the one in Cys's UI, same channel):
+-- who whispered whom, who invited whom, and who joined. So nobody gets a whisper from two officers, and the
+-- Joined tab can say who brought someone in. Everything goes over the hidden guild addon channel:
+--   C:name                          I whispered this player just now
+--   I:name                          I invited this player just now
+--   J:t:recruiter:inviter:lvl:CLASS:name   this player joined
+--   H:t                             I just logged in: what did I miss since t?
+--   A:name                          I am answering name's H (everyone else stays quiet)
+--   c:t:recruiter:name,name,...     part of an answer: whispered around t
+-- Recruiters go by first name (that is all the game tells about who sent a message).
+--------------------------------------------------------------------------------
+if db.share == nil then db.share = true end
+if db.joinShow == nil then db.joinShow = true end
+db.joinDays = db.joinDays or 30
+db.who = db.who or {}           -- [realm-faction|guild] = { [Norm(name)] = { n, t, r = who whispered, it, i = who invited } }
+db.joins = db.joins or {}       -- [realm-faction|guild] = { [Norm(name)] = { n, t, r, i, l, c, away } }
+db.whoReset = db.whoReset or {} -- [realm-faction|guild] = time(): history cleared, earlier whispers no longer hold anyone back
+db.caughtUp = db.caughtUp or {} -- [realm-faction|guild] = time(): up to here nothing was missed
+R.WHO_DAYS, R.JOIN_DAYS, R.SYNC_DAYS = 30, 90, 14
+
+function R.FirstName(name)
+    return type(name) == "string" and not Secret(name) and name:match("^[^%s%-:,|]+") or nil
+end
+function R.Me() return R.FirstName(UnitName("player")) or "?" end
+-- a name that came over the channel: nothing that could draw or link something in our window
+function R.CleanName(name)
+    if type(name) ~= "string" or #name < 2 or #name > 60 or name:find("[|:,%c]") then return nil end
+    return name
+end
+function R.CleanTime(t, days)
+    t = tonumber(t)
+    if not t or t ~= t then return nil end
+    t = floor(t)
+    return t > time() - days * 86400 and t < time() + 600 and min(t, time()) or nil
+end
+function R.Shared(kind)
+    local k = GuildKey()
+    if not k then return {} end
+    db[kind][k] = db[kind][k] or {}
+    return db[kind][k]
+end
+function R.PruneShared()
+    local old = time() - R.WHO_DAYS * 86400
+    for _, list in pairs(db.who) do
+        for k, e in pairs(list) do if max(e.t or 0, e.it or 0) < old then list[k] = nil end end
+    end
+    old = time() - R.JOIN_DAYS * 86400
+    for _, list in pairs(db.joins) do
+        for k, e in pairs(list) do if (e.t or 0) < old then list[k] = nil end end
+    end
+end
+R.PruneShared()
+
+-- Outgoing messages, one every 1.2 seconds: the game drops an addon's messages when they come faster
+R.out = {}
+function R.Post(msg, urgent)
+    if not db.share then return end
+    if urgent then table.insert(R.out, 1, { m = msg }) else R.out[#R.out + 1] = { m = msg } end
+    if not R.posting then R.posting = true; C_Timer.After(0.1, R.PostNext) end
+end
+function R.PostNext()
+    local p = R.out[1]
+    if not p or not IsInGuild() or not db.share then wipe(R.out); R.posting = false; return end
+    table.remove(R.out, 1)
+    local ok, res = pcall(C_ChatInfo.SendAddonMessage, PREFIX, p.m, "GUILD")
+    -- 3, 8: sent too fast, 11: no addon messages right now (boss fight). Later again.
+    local wait = 1.2
+    if ok and (res == 3 or res == 8 or res == 11) then
+        p.tries = (p.tries or 0) + 1
+        if p.tries <= 20 then table.insert(R.out, 1, p); wait = res == 11 and 15 or 3 end
+    end
+    C_Timer.After(wait, R.PostNext)
+end
+
+-- somebody whispered (or invited) this player
+function R.NoteReach(name, by, t, invited)
+    name = R.CleanName(name)
+    if not name or not by then return end
+    local list, k = R.Shared("who"), Norm(name)
+    local e = list[k] or { n = name }
+    list[k] = e
+    if invited then
+        if t >= (e.it or 0) then e.i, e.it = by, t end
+    elseif t >= (e.t or 0) then e.r, e.t = by, t end
+end
+function R.Whispered(name)
+    R.NoteReach(name, R.Me(), time())
+    if R.CleanName(name) then R.Post("C:" .. name, true) end
+end
+function R.Invited(name)
+    R.NoteReach(name, R.Me(), time(), true)
+    if R.CleanName(name) then R.Post("I:" .. name, true) end
+end
+-- another recruiter whispered them within the days you picked
+function R.ReachedByOther(name)
+    if not db.share then return false end
+    local gk = GuildKey()
+    local e = gk and db.who[gk] and db.who[gk][Norm(name)]
+    local t = e and max(e.t or 0, e.it or 0) or 0
+    return t > 0 and time() - t < db.days * 86400 and t > (db.whoReset[gk] or 0)
+end
+function R.ClearHistory()
+    wipe(Contacted())
+    local gk = GuildKey()
+    if gk then db.whoReset[gk] = time() end
+    Print("Guild Recruiter: whisper history cleared for this realm.")
+end
+-- what we know about how a new member was reached. The join line can hold the first name only: then it has to be the
+-- only one with that first name.
+function R.ReachOf(name)
+    local list = R.Shared("who")
+    local e = list[Norm(name)]
+    if e or FullName(name) then return e end
+    local key, found = BaseKey(name), nil
+    for _, o in pairs(list) do
+        if BaseKey(o.n) == key then
+            if found then return nil end
+            found = o
+        end
+    end
+    return found
+end
+function R.JoinOf(name)
+    local list = R.Shared("joins")
+    local k = Norm(name)
+    if list[k] then return list[k], k end
+    local key, full = BaseKey(name), FullName(name)
+    -- the same player, once by first name and once by whole name
+    for ok, o in pairs(list) do
+        if BaseKey(o.n) == key and (not full or not FullName(o.n)) then return o, ok end
+    end
+end
+-- Write a join down, or fill in what an earlier note about the same join didn't know. away = only seen in the roster,
+-- so the time is when we noticed.
+function R.PutJoin(j)
+    local list = R.Shared("joins")
+    local e, k = R.JoinOf(j.n)
+    if e and not e.away and not j.away and math.abs(e.t - j.t) > 3600 then
+        if j.t < e.t then return e end -- an older join of someone who came back
+        e = nil
+    end
+    if not e then
+        if k then list[k] = nil end
+        e = { n = j.n, t = j.t, away = j.away or nil, seen = j.seen }
+    else
+        if e.away and not j.away then e.t, e.away = j.t, nil end
+        if FullName(j.n) and not FullName(e.n) then e.n = j.n end
+        list[k] = nil
+    end
+    list[Norm(e.n)] = e
+    e.r, e.i, e.l, e.c = e.r or j.r, e.i or j.i, e.l or j.l, e.c or j.c
+    return e
+end
+-- away: found in the roster, joined while we were gone
+function R.NoteJoin(name, away, lvl, class)
+    name = R.CleanName((Short(name):gsub("%-", " ")))
+    if not name then return end
+    local me, box, reach = R.Me(), InBox(name), R.ReachOf(name)
+    if reach and not FullName(name) then name = reach.n end -- the join line gave the first name only
+    local j = { n = name, t = time(), away = away or nil, l = lvl, c = class }
+    if reach then
+        -- not from months ago, and not a whisper from after they joined
+        if reach.r and time() - (reach.t or 0) < R.WHO_DAYS * 86400 then j.r = reach.r end
+        if reach.i and time() - (reach.it or 0) < R.WHO_DAYS * 86400 then j.i = reach.i end
+    end
+    if box and R.Ours(box) then
+        j.r = j.r or me -- answered us: whispered before this version kept track
+        j.l, j.c = j.l or box.lvl, j.c or box.class
+    end
+    local e = R.PutJoin(j)
+    if not away and (e.r == me or e.i == me) then
+        C_Timer.After(1 + math.random() * 2, function() R.PostJoin(e) end)
+    end
+end
+function R.PostJoin(e)
+    R.Post(table.concat({ "J", floor(e.t), e.r or "", e.i or "", tostring(e.l or ""), e.c or "", e.n }, ":"))
+end
+
+-- the Joined tab: newest first, within the days you picked, and how many each recruiter brought in
+function R.JoinList()
+    local out, by, tally = {}, {}, {}
+    if not db.joinShow then return out, tally end
+    local from = time() - db.joinDays * 86400
+    for _, e in pairs(R.Shared("joins")) do
+        if e.t >= from then
+            out[#out + 1] = e
+            local who = e.r or e.i
+            if who then by[who] = (by[who] or 0) + 1 end
+        end
+    end
+    table.sort(out, function(a, b) if a.t ~= b.t then return a.t > b.t end return a.n < b.n end)
+    for n, c in pairs(by) do tally[#tally + 1] = { n = n, c = c } end
+    table.sort(tally, function(a, b) if a.c ~= b.c then return a.c > b.c end return a.n < b.n end)
+    return out, tally
+end
+
+-- After login: ask what was missed. The recruiter who knows most answers first, the others then stay quiet.
+function R.AskMissed()
+    local gk = GuildKey()
+    if not gk or not db.share then return end
+    local since = max(db.caughtUp[gk] or 0, time() - R.SYNC_DAYS * 86400)
+    R.asked = gk
+    R.Post("H:" .. floor(since))
+end
+function R.Missed(since) -- joins and whispers we know about since then, newest first
+    local joins, who = {}, {}
+    for _, e in pairs(R.Shared("joins")) do if e.t >= since and not e.away then joins[#joins + 1] = e end end
+    for _, e in pairs(R.Shared("who")) do if e.r and (e.t or 0) >= since then who[#who + 1] = e end end
+    local function Newest(a, b) if a.t ~= b.t then return a.t > b.t end return a.n < b.n end
+    table.sort(joins, Newest); table.sort(who, Newest)
+    return joins, who
+end
+R.answers = {} -- [first name] = token: about to answer them
+function R.AnswerSoon(asker, since)
+    local joins, who = R.Missed(since)
+    if #joins + #who == 0 then return end
+    local token = {}
+    R.answers[asker] = token
+    C_Timer.After(1 + math.random() * 2 + max(0, 8 - (#joins * 3 + #who) / 10), function()
+        if R.answers[asker] ~= token then return end
+        R.answers[asker] = nil
+        R.Answer(asker, since)
+    end)
+end
+function R.Answer(asker, since)
+    local joins, who = R.Missed(since)
+    R.Post("A:" .. asker)
+    for i = 1, min(#joins, 40) do R.PostJoin(joins[i]) end
+    -- whispers: names of one recruiter within six hours share a line; the 400 newest at most
+    local open = {}
+    for i = 1, min(#who, 400) do
+        local e = who[i]
+        local o = open[e.r]
+        if o and (o.t - e.t > 21600 or #o.m + #e.n + 1 > 250) then R.Post(o.m); o = nil end
+        if o then o.m = o.m .. "," .. e.n
+        else open[e.r] = { t = e.t, m = "c:" .. floor(e.t) .. ":" .. e.r .. ":" .. e.n } end
+    end
+    for _, o in pairs(open) do R.Post(o.m) end
+end
+-- one of the messages above came in; from = the sender's first name
+function R.Heard(msg, from)
+    if not db.share or not from or not GuildKey() then return end
+    local kind, rest = msg:match("^([CIJHAc]):(.+)$")
+    if not kind then return end
+    if kind == "C" or kind == "I" then
+        R.NoteReach(rest, from, time(), kind == "I")
+    elseif kind == "J" then
+        local t, r, i, l, c, n = rest:match("^(%d+):([^:]*):([^:]*):(%d*):(%u*):(.+)$")
+        t, n = R.CleanTime(t, R.JOIN_DAYS), R.CleanName(n)
+        if not (t and n) then return end
+        local known = false
+        for _, class in ipairs(CLASSES) do if class == c then known = true end end
+        R.PutJoin({ n = n, t = t, r = R.CleanName(r), i = R.CleanName(i), l = tonumber(l), c = known and c or nil })
+        if R.Refresh then R.Refresh() end
+    elseif kind == "c" then
+        local t, r, names = rest:match("^(%d+):([^:]+):(.+)$")
+        t, r = R.CleanTime(t, R.WHO_DAYS), R.CleanName(r)
+        if not (t and r) then return end
+        for n in names:gmatch("[^,]+") do R.NoteReach(n, r, t) end
+    elseif kind == "H" then
+        local since = tonumber(rest)
+        if since then R.AnswerSoon(from, max(since, time() - R.SYNC_DAYS * 86400)) end
+    elseif kind == "A" then
+        R.answers[rest] = nil -- somebody else has it
+        if rest == R.Me() and R.asked then R.caught = R.asked end
+    end
+end
+-- at logout: from here on we miss things. Nobody answered this time: ask for the same stretch again next time.
+function R.Leaving()
+    local gk = GuildKey() or R.asked
+    if gk and (R.caught == gk) then db.caughtUp[gk] = time() end
 end
 
 local function PruneBox()
@@ -625,6 +901,7 @@ function R.Step()
         end
         if ok then
             Contacted()[Key(p.name)] = time()
+            R.Whispered(p.name)
             sentText[Key(p.name)] = { text = text, t = now }
             R.known[Norm(p.name)] = { text = text, t = time(), lvl = p.lvl, class = p.class }
             session.whispered = session.whispered + 1
@@ -680,6 +957,7 @@ function R.OnWhisperSent(target)
     if not awaiting or Secret(target) then return end
     if Norm(target) ~= Norm(awaiting.name) and Norm(Short(target)) ~= Norm(awaiting.name) then return end
     Contacted()[awaiting.key] = time()
+    R.Whispered(awaiting.name)
     session.whispered = session.whispered + 1
     lastNote = "Whispered " .. awaiting.name
     awaiting = nil
@@ -1033,7 +1311,7 @@ local function ReadRoster()
     local total = GetNumGuildMembers and GetNumGuildMembers() or 0
     if Secret(total) or type(total) ~= "number" or total <= 0 then return end
     local m, count = {}, 0
-    local full, first = {}, {}
+    local full, first, whole = {}, {}, {}
     for i = 1, total do
         local ok, name, rank, _, level, _, _, _, _, online, _, class = pcall(GetGuildRosterInfo, i)
         if not ok or Secret(name) then return end
@@ -1049,6 +1327,7 @@ local function ReadRoster()
             if FullName(name) then full[FullName(name)] = true end
             first[key] = class or true
             m[key] = { n = name:match("^[^%s%-]+"), l = level, c = class, r = rank, o = days }
+            whole[key] = name
             count = count + 1
         end
     end
@@ -1067,8 +1346,20 @@ local function ReadRoster()
         if #gone > 10 and #gone > (snap.n or 0) * 0.25 then return end
         table.sort(gone)
         for _, n in ipairs(gone) do AddLeft(n, nil, true) end
+        -- new since the last look: joined while we were away (the ones we saw join are noted already)
+        local new = {}
+        for key in pairs(m) do if not snap.m[key] then new[#new + 1] = key end end
+        if #new <= 10 or #new <= count * 0.25 then
+            for _, key in ipairs(new) do
+                if not R.JoinOf(whole[key]) then R.NoteJoin(whole[key], true, m[key].l, m[key].c) end
+            end
+        end
     end
     db.roster[rk] = { guild = gname, n = count, m = m }
+    for _, e in pairs(R.Shared("joins")) do -- level and class of someone we only saw the join line of
+        local o = (not e.l or not e.c) and m[BaseKey(e.n)]
+        if o then e.l, e.c = e.l or o.l, e.c or o.c end
+    end
     if R.Refresh and frame and frame:IsShown() then R.Refresh() end
 end
 
@@ -1167,12 +1458,13 @@ local function OnSystem(msg)
         return
     end
     local who = INVITED and msg:match(INVITED)
-    if who then pendingInvite[Key(who)] = nil; local e = InBox(who); if e then e.invited = time() end; if R.Refresh then R.Refresh() end; return end
+    if who then pendingInvite[Key(who)] = nil; R.Invited(who); local e = InBox(who); if e then e.invited = time() end; if R.Refresh then R.Refresh() end; return end
     who = JOINED and msg:match(JOINED)
     if who then
         if InBox(who) or Contacted()[Key(who)] then session.joined = session.joined + 1 end
         local bk = BaseKey(who)
         if bk then R.RemoveLeft(bk) end
+        R.NoteJoin(who) -- before their reply goes: it knows their level and class
         R.Remove(who)
         local was, sure = R.RemovedBefore(who)
         if was and not was.ban and CanGuildInvite and CanGuildInvite() then Print("|cFFFF7373" .. Short(who) .. " joined. " .. R.RemovedText(was, sure) .. ".|r") end
@@ -1198,15 +1490,17 @@ local CLASS_ART = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES
 local rows, leftRows, lvRows, followRows = {}, {}, {}, {}
 local offsets = {}                                -- [tab] = rows scrolled down
 
--- the four lists, one tab each; unread or new things put a gold dot on their tab
+-- the five lists, one tab each; unread or new things put a gold dot on their tab
 R.TABS = {
     { key = "replies", label = "Replies" },
     { key = "follow",  label = "Follow up" },
+    { key = "joined",  label = "Joined" },
     { key = "left",    label = "Left" },
     { key = "levels",  label = "Levels" },
 }
 function R.TabShown(key)
     if key == "follow" then return db.followShow end
+    if key == "joined" then return db.joinShow end
     if key == "left" then return db.leftShow end
     if key == "levels" then return db.levelsShow end
     return true
@@ -1214,7 +1508,7 @@ end
 function R.Tab() return db.tab and R.TabShown(db.tab) and db.tab or "replies" end
 function R.SetTab(key)
     db.tab = key
-    if key == "left" then db.leftSeen = time() end
+    if key == "left" then db.leftSeen = time() elseif key == "joined" then db.joinSeen = time() end
     R.Refresh()
 end
 
@@ -2026,7 +2320,83 @@ function R.PaintFollow(r, e)
     r.age:SetText(Ago(t))
 end
 
+R.joinRows = {}
+-- the Joined tab: one row per new member, under a line with how many each recruiter brought in
+function R.MakeJoinRow(i)
+    local r = BaseRow("Frame", LEFT_ROW, i + 1)
+    r.icon = ClassIcon(r, 22)
+    r.icon:SetPoint("LEFT", 12, 0)
+    r.age = W.Text(r, 11, T.dim, "RIGHT")
+    r.age:SetPoint("RIGHT", -12, 0)
+    r.by = W.Text(r, 11, T.desc, "RIGHT")
+    r.by:SetPoint("RIGHT", r.age, "LEFT", -10, 0)
+    r.name = W.Text(r, 12, { 1, 1, 1 })
+    r.name:SetPoint("LEFT", r.icon, "RIGHT", 10, 0)
+    r.name:SetPoint("RIGHT", r.by, "LEFT", -8, 0)
+    r.name:SetWordWrap(false)
+    r:SetScript("OnEnter", function(s)
+        s.hl:Show()
+        local e = s.entry
+        if not e then return end
+        GameTooltip:SetOwner(s, "ANCHOR_LEFT")
+        GameTooltip:AddLine(ClassColored(e.n, e.c))
+        if e.l then GameTooltip:AddLine("Level " .. e.l .. " when they joined", 1, 1, 1) end
+        if e.r then GameTooltip:AddLine("Whispered by " .. e.r, 0.2, 1, 0.4) end
+        if e.i then GameTooltip:AddLine("Invited by " .. e.i, 0.2, 1, 0.4) end
+        if not (e.r or e.i) then
+            GameTooltip:AddLine("No recruiter known. Only whispers and invites of guildies running this recruiter or Cys's UI count.", T.desc[1], T.desc[2], T.desc[3], true)
+        end
+        if e.away then GameTooltip:AddLine("Joined while you were offline (noticed " .. AgoText(e.t) .. ")", T.dim[1], T.dim[2], T.dim[3], true)
+        else GameTooltip:AddLine("Joined " .. AgoText(e.t), T.dim[1], T.dim[2], T.dim[3]) end
+        GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", function(s) s.hl:Hide(); GameTooltip:Hide() end)
+    R.joinRows[i] = r
+    return r
+end
+function R.PaintJoin(r, e)
+    r.icon:Set(e.c)
+    r.name:SetText(ClassColored(e.n, e.c) .. (e.l and ("  |cFF999999" .. e.l .. "|r") or ""))
+    r.by:SetText(e.r and ("|cFF999999by|r " .. e.r) or e.i and ("|cFF999999invited by|r " .. e.i) or "")
+    r.age:SetText(Ago(e.t))
+end
+function R.PaintTally(tally, total)
+    local h = frame.tally
+    if not h then
+        h = CreateFrame("Frame", nil, frame.body)
+        frame.tally = h
+        h:SetPoint("TOPLEFT"); h:SetPoint("TOPRIGHT"); h:SetHeight(LEFT_ROW)
+        h:EnableMouse(true)
+        W.Texture(h, "BACKGROUND", T.card):SetAllPoints()
+        h.line = W.Texture(h, "BORDER", T.line)
+        h.line:SetPoint("BOTTOMLEFT"); h.line:SetPoint("BOTTOMRIGHT"); h.line:SetHeight(1)
+        h.text = W.Text(h, 12, T.desc)
+        h.text:SetPoint("LEFT", 12, 0); h.text:SetPoint("RIGHT", -12, 0)
+        h.text:SetWordWrap(false)
+        h:SetScript("OnEnter", function(s)
+            GameTooltip:SetOwner(s, "ANCHOR_LEFT")
+            GameTooltip:AddLine("Recruited in the last " .. db.joinDays .. (db.joinDays == 1 and " day" or " days"), 1, 0.82, 0)
+            local known = 0
+            for k, t in ipairs(s.list) do
+                known = known + t.c
+                if k <= 20 then GameTooltip:AddDoubleLine(t.n, tostring(t.c), 1, 1, 1, 1, 1, 1) end
+            end
+            if s.total > known then GameTooltip:AddDoubleLine("No recruiter known", tostring(s.total - known), 0.6, 0.6, 0.6, 0.6, 0.6, 0.6) end
+            GameTooltip:AddLine("Counts for the one who whispered them, or else the one who invited them.", 0.6, 0.6, 0.6, true)
+            GameTooltip:Show()
+        end)
+        h:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    h.list, h.total = tally, total
+    h:SetShown(R.Tab() == "joined" and total > 0)
+    local parts = {}
+    for i = 1, min(#tally, 5) do parts[i] = "|cFFFFFFFF" .. tally[i].n .. "|r |cFFFFD100" .. tally[i].c .. "|r" end
+    h.text:SetText("|cFF999999" .. db.joinDays .. (db.joinDays == 1 and " day:|r  " or " days:|r  ")
+        .. (#parts > 0 and table.concat(parts, "   ") or "no recruiter known yet"))
+end
+
 local EMPTY = {
+    joined = "Nobody joined lately.\nNew members show up here with who recruited them.",
     replies = "Nobody waiting for an answer.\nPlayers who reply to your message show up here.",
     follow = "Nobody to follow up.\nPlayers who said yes but aren't in the guild yet land here.",
     left = "Nobody left the guild lately.",
@@ -2072,18 +2442,23 @@ function R.Refresh(show)
     local left = db.leftShow and Left() or {}
     if R.Tab() == "left" then db.leftSeen = time() end
     for _, e in ipairs(left) do if (e.t or 0) > (db.leftSeen or 0) then news.left = true end end
+    local joined, tally = R.JoinList()
+    if R.Tab() == "joined" then db.joinSeen = time() end
+    if joined[1] and joined[1].t > (db.joinSeen or 0) then news.joined = true end
     local levels, total = R.Levels()
     if total == 0 then levels = {} end
 
     if not db.compact then
         frame.more:SetText("")
-        R.PaintTabs({ replies = #replies, follow = #follow, left = #left, levels = total }, news)
+        R.PaintTabs({ replies = #replies, follow = #follow, joined = #joined, left = #left, levels = total }, news)
         local canInvite = CanGuildInvite and CanGuildInvite()
         FillList(rows, "replies", replies, MAX_ROWS, MakeRow, function(r, e) R.PaintReply(r, e, canInvite) end)
         FillList(followRows, "follow", follow, MAX_ROWS, R.MakeFollowRow, R.PaintFollow)
+        FillList(R.joinRows, "joined", joined, MAX_LEFT - 1, R.MakeJoinRow, R.PaintJoin)
+        R.PaintTally(tally, #joined)
         FillList(leftRows, "left", left, MAX_LEFT, MakeLeftRow, R.PaintLeft)
         R.PaintLevels(levels, total)
-        local n = ({ replies = #replies, follow = #follow, left = #left, levels = #levels })[R.Tab()]
+        local n = ({ replies = #replies, follow = #follow, joined = #joined, left = #left, levels = #levels })[R.Tab()]
         frame.empty:SetShown(n == 0)
         if n == 0 then frame.empty:SetText(EMPTY[R.Tab()]) end
         R.PaintOthers()
@@ -2226,6 +2601,7 @@ ev:RegisterEvent("CHAT_MSG_WHISPER_INFORM")
 ev:RegisterEvent("CHAT_MSG_SYSTEM")
 ev:RegisterEvent("CHAT_MSG_ADDON")
 ev:RegisterEvent("PLAYER_GUILD_UPDATE")
+ev:RegisterEvent("PLAYER_LOGOUT")
 ev:RegisterEvent("GUILD_ROSTER_UPDATE")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("ADDON_ACTION_FORBIDDEN")
@@ -2256,6 +2632,8 @@ ev:SetScript("OnEvent", function(_, e, a1, a2, a3, a4)
                     if R.Refresh then R.Refresh() end
                 elseif a2 == "Q" and R.running then
                     C_Timer.After(math.random() * 3, Announce)
+                else
+                    pcall(R.Heard, a2, R.FirstName(who))
                 end
             end
         end
@@ -2267,8 +2645,11 @@ ev:SetScript("OnEvent", function(_, e, a1, a2, a3, a4)
                 if IsInGuild() and C_GuildInfo and C_GuildInfo.GuildRoster then pcall(C_GuildInfo.GuildRoster) end
                 RosterSoon()
                 Send("Q") -- who else is recruiting right now?
+                C_Timer.After(4, R.AskMissed)
             end)
         end
+    elseif e == "PLAYER_LOGOUT" then
+        R.Leaving()
     elseif e == "PLAYER_GUILD_UPDATE" then
         if R.running and not IsInGuild() then R.Stop("You left your guild") end
     elseif e == "ADDON_ACTION_FORBIDDEN" or e == "ADDON_ACTION_BLOCKED" then
@@ -2285,7 +2666,7 @@ SlashCmdList.CYSRECRUIT = function(msg)
     if msg == "start" then R.Start()
     elseif msg == "stop" then R.Stop()
     elseif msg == "next" then R.Step()
-    elseif msg == "reset" then wipe(Contacted()); Print("Guild Recruiter: whisper history cleared for this realm.")
+    elseif msg == "reset" then R.ClearHistory()
     elseif msg == "left" then
         PruneLeft()
         local list = Left()
@@ -2302,6 +2683,14 @@ SlashCmdList.CYSRECRUIT = function(msg)
             end
         end
         if n == 0 then Print("Guild Recruiter: nobody to follow up.") end
+    elseif msg == "joined" then
+        local list, tally = R.JoinList()
+        if #list == 0 then Print("Guild Recruiter: nobody joined in the last " .. db.joinDays .. " days.") end
+        for i = 1, min(#list, 15) do
+            local e = list[i]
+            Print(ClassColored(e.n, e.c) .. (e.r and ("  recruited by " .. e.r) or e.i and ("  invited by " .. e.i) or "") .. "  |cFF999999" .. AgoText(e.t) .. "|r")
+        end
+        for _, t in ipairs(tally) do Print("  " .. t.n .. ": " .. t.c) end
     elseif msg == "levels" then
         local list, total = R.Levels()
         if total == 0 then Print("Guild Recruiter: no guild roster read yet (open the guild window once).") return end
@@ -2392,7 +2781,7 @@ CUI:RegisterPage("Guild Recruiter", function(page)
     end)
     local reset = W.Button(page, 170, 22, "Clear whisper history")
     reset:SetPoint("LEFT", open, "RIGHT", 8, 0)
-    reset:SetScript("OnClick", function() wipe(Contacted()); Print("Guild Recruiter: whisper history cleared for this realm.") end)
+    reset:SetScript("OnClick", function() R.ClearHistory() end)
 
     y = y - 66
     W.Header(page, "Who to find", width):SetPoint("TOPLEFT", 0, y)
@@ -2498,6 +2887,15 @@ CUI:RegisterPage("Guild Recruiter", function(page)
         function(v) db.followDays = v; if R.Refresh then R.Refresh() end end, 1, 60, 1, " days"):SetPoint("TOPLEFT", 4, y - 52)
 
     y = y - 88
+    W.Header(page, "Joined and other recruiters", width):SetPoint("TOPLEFT", 0, y)
+    W.Checkbox(page, "Share whispers and joins with guildies who recruit", function() return db.share end,
+        function(v) db.share = v; if v then R.AskMissed() end end):SetPoint("TOPLEFT", 4, y - 26)
+    W.Checkbox(page, "Show who joined and who recruited them", function() return db.joinShow end,
+        function(v) db.joinShow = v; if R.Refresh then R.Refresh() end end):SetPoint("TOPLEFT", 4, y - 50)
+    W.Stepper(page, "Keep them on the list for", function() return db.joinDays end,
+        function(v) db.joinDays = v; if R.Refresh then R.Refresh() end end, 1, R.JOIN_DAYS, 1, " days"):SetPoint("TOPLEFT", 4, y - 76)
+
+    y = y - 112
     W.Header(page, "Left the guild", width):SetPoint("TOPLEFT", 0, y)
     W.Checkbox(page, "Show players who left the guild in the window", function() return db.leftShow end,
         function(v) db.leftShow = v; if R.Refresh then R.Refresh() end end):SetPoint("TOPLEFT", 4, y - 26)
@@ -2523,12 +2921,14 @@ CUI:RegisterPage("Guild Recruiter", function(page)
         { "Invites", "The game only lets you invite yourself, never an addon. Click Invite, or the /ginvite line in the chat beside the window: Ctrl+C, then Enter, Ctrl+V, Enter (your guild rank must be allowed to invite)." },
         { "Chat", "Click a player in the window to read and answer beside it. Ready answers puts one of your texts in the box, so you can change it first; Enter or Send sends it. A gold line on the left means you haven't read their last message." },
         { "Follow up", "Players who said yes move here once they're invited, turned the invite down, or an hour went by. They leave the list when they join, after the days above, or with x. Remind only types your reminder; you send it. In the guild? means someone with the same first name is in it." },
+        { "Joined", "New members with who whispered them, or else who invited them, and a count per recruiter on top. It knows the whispers and invites of guildies running Cys's UI's recruiter or Cys's Guild Recruiter on its own. Members who joined while you were offline show after your next login." },
+        { "Shared", "Whispers go around between those recruiters over a hidden channel, so a player one of you whispered isn't whispered by the others within the days above. After login you get what you missed from a recruiter who is online. Clear whisper history only counts for you." },
         { "Left the guild", "Players who leave or are removed show under the replies in the window, with who removed them. Players who left while you were offline show after your next login. Each name clears by itself after the days above; x takes it off sooner." },
         { "Removed before", "Removals this account saw are remembered after the name clears. Those players get no whisper, and a red note shows when they answer, leave again or join. A ? means only the first name matches. Shift-click x on the Left the guild list forgets one." },
         { "Welcome", "Sent by itself a few seconds after someone joins, also while you are away. When several guildies run Cys's UI, only one of them welcomes each new member." },
         { "Guild levels", "Members per level bracket, from the guild roster (alts count too; members not seen within the days above are left out). Each bracket shows its share of the guild in %. Thin brackets are gold and marked few. Click a bracket to recruit those levels; hover it to see who is in it." },
         { "Also recruiting", "Guildies running Cys's UI's recruiter right now show under the replies with their levels (and next to a bracket when they recruit exactly those levels), so you can pick other levels." },
-        "/cuirecruit opens the window; /cuirecruit start, stop, next, follow, left or levels. A key press with the chat box open doesn't count.",
+        "/cuirecruit opens the window; /cuirecruit start, stop, next, follow, joined, left or levels. A key press with the chat box open doesn't count.",
     })
 end, function() end)
 

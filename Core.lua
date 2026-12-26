@@ -608,6 +608,8 @@ if CysChangelog then
                   "Ready Check Window: your own consumables at the bottom. It shows what you carry whose buff is missing or runs out within 10 minutes: food, flask, elixirs, weapon stones and oils. Click one to use it, right-click to choose another item. If you don't lead the group, a small window with only those opens on a ready check, and only when there is something to use. Settings: Warnings page.",
                   "Spell Ranks and Spell Scout go by your talents: the guide is the one for the tree with the most points and switches when you change talents or spec. Pick another in the box at the top right of Spell Ranks. Feral Druids and Enhancement Shamans choose there between damage and tank.",
                   "Bags, One bag: choose where Sort puts your equipment sets, in the last slots (bottom) or the first ones (top). Bags page, Sort sets to.",
+                  "Guild Recruiter: a Joined tab shows who joined the guild, who whispered or invited them, and how many each recruiter brought in.",
+                  "Guild Recruiter: recruiters in your guild share who they whispered, so nobody gets a whisper from two of you. Works between Cys's UI and the standalone Cys's Guild Recruiter, and can be switched off on the Guild Recruiter page.",
               },
               improved = {
                   "Bags, One bag: equipment set items now stay in their slots with the color strip under them, so nothing slides around when you put a set on or take it off. The old block below the slots is still there: Bags page, Equipment sets.",

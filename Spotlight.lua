@@ -20,6 +20,10 @@ local SPOTLIGHT = {
     version = "0.58.87", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "See who recruited whom", since = "0.58.87", page = "Guild Recruiter", module = "recruit",
+          icon = "Interface\\Icons\\INV_Misc_GroupLooking", lines = { "Joined and other recruiters", "Share whispers and joins with guildies who recruit", "Show who joined and who recruited them" },
+          text = "A Joined tab in the recruiter, and nobody gets a whisper from two of your recruiters anymore.",
+          where = "/cuirecruit, Joined. Settings on the Guild Recruiter page." },
         { title = "Set items stay in their slots", since = "0.58.87", page = "Bags",
           icon = "Interface\\Icons\\INV_Chest_Plate06", lines = { "Equipment sets", "Sort sets to" },
           text = "In One bag nothing slides around anymore when you change sets. Sort puts them together at the bottom or the top.",

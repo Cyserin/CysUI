@@ -36,6 +36,7 @@ Cys's UI runs on its own: none of these are required. One feature gets its infor
 | **Auctionator** or **TradeSkillMaster** | Auction prices in the disenchant window: what the materials are worth, and which gear is worth more sold | Vendor prices only |
 | **Auctionator** or **TradeSkillMaster** | Crate Tracker: price estimates while the Auction House is closed | Prices only at the Auction House |
 | **Cys's Guild Hall**, **Cys's Audit** | Get their own entry in CysUI Home | CysUI Home leaves them out |
+| **Cys's Guild Recruiter** | Guildies who use the standalone recruiter share whispers and joins with yours | Only recruiters on Cys's UI share |
 | **Cys's Guild Hall** | The Guild Recruiter skips players on your guild's do not invite list | The recruiter only knows the removals it saw itself |
 | **BigWigs** | Cys's UI leaves the "fixated on you" sound to BigWigs, so it doesn't play twice | Cys's UI plays the sound |
 
