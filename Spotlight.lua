@@ -17,18 +17,13 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.82", -- shown on the page and the pop-up
+    version = "0.58.83", -- shown on the page and the pop-up
     also = { ["Warnings"] = { "Ask your Warrior for Battle Shout (other classes)" } }, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
         { title = "Ping people on your frames", since = "0.58.82", page = "Raid Frames", module = "raidframes",
           icon = "Interface\\Icons\\Ability_Hunter_SniperShot",
-          text = "Put the mouse on a target, party or raid frame and press the game's ping key. Whoever gets pinged has the ping's icon on their frame while it lasts.",
+          text = "Put the mouse on a target, party or raid frame and press the game's ping key to ping that person.",
           where = "On already. The key is in the game's own Keybindings, under Ping System." },
-        { title = "Heal ranks that heal enough", since = "0.58.81", page = "Heal Advisor", module = "healadvisor",
-          class = { "DRUID", "PALADIN", "PRIEST", "SHAMAN" },
-          icon = "Interface\\Icons\\Spell_Nature_HealingTouch",
-          text = "The Heal Advisor no longer picks tiny ranks just because they are cheap. Each row now wants a heal that is big enough for its job.",
-          where = "Type /cuirank to see your new picks." },
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do

@@ -598,9 +598,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.82",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.83",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.83", date = "2026-12-25",
+              fixed = {
+                  "Login error: 0.58.82 caused a 'CysUI was not allowed to call the protected function' error every time you logged in or reloaded. It came from showing a ping's icon on the unit frames, which the game doesn't let addons do, so the icon is out. Pinging somebody through their frame is still there.",
+              },
+            },
             { version = "0.58.82", date = "2026-12-25",
               added = {
                   "Pings: the game's ping key now works on the raid frames too, like on the player, target and party frames. A ping on somebody shows its icon in the middle of their frame while it lasts.",

@@ -737,74 +737,12 @@ local function RegisterWithClique(f)
 end
 
 --------------------------------------------------------------------------------
--- Pings: the game's ping key works with the mouse on a frame (pings the unit it shows), and a ping on that unit
--- shows its icon in the middle of the frame for as long as it lasts. The game's own icon template is closed to
--- addons, so this one is ours. Raid cells call UF.Pingable too (RaidFrames.lua; their attribute is in RaidTemplates.xml).
+-- Pings: the game's ping key works with the mouse on a frame (pings the unit it shows). Raid cells call UF.Pingable
+-- too (RaidFrames.lua; their attribute is in RaidTemplates.xml). Showing the ping's icon on our frames is not possible:
+-- UNIT_PING_PIN_ADDED / _REMOVED are restricted, and an addon that registers them gets a blocked-action error (0.58.82).
 --------------------------------------------------------------------------------
-local pingFrames, pings = {}, {} -- pings[guid] = the game's name for the icon
-
-local function PingAtlas(tex, name, scale)
-    local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name)
-    if not info then tex:Hide() return end
-    tex:SetAtlas(name)
-    tex:SetSize(info.width * scale, info.height * scale)
-    tex:Show()
-end
-
-local function ShowPing(f, kit)
-    local p = f.cysPing
-    if not kit then if p then p:Hide() end return end
-    if not p then
-        p = CreateFrame("Frame", nil, f)
-        p:SetPoint("CENTER", f, "CENTER", 0, 0)
-        p:SetSize(1, 1)
-        p:SetFrameLevel(f:GetFrameLevel() + 12)
-        p.bg = p:CreateTexture(nil, "BACKGROUND"); p.bg:SetPoint("CENTER")
-        p.icon = p:CreateTexture(nil, "ARTWORK"); p.icon:SetPoint("CENTER")
-        f.cysPing = p
-    end
-    local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("Ping_Frame_" .. kit)
-    if not info or not info.height or info.height <= 0 then p:Hide() return end
-    local scale = min(30, max(18, f:GetHeight() - 6)) / info.height
-    PingAtlas(p.bg, "Ping_Frame_BG_" .. kit, scale)
-    PingAtlas(p.icon, "Ping_Frame_" .. kit, scale)
-    p:Show()
-end
-
-local function PingFor(f)
-    if not next(pings) or not f.unit or f.cysFake then return end
-    if f.cysCell == "raid" and GetCVarBool and GetCVarBool("showPingsOnRaidFrames") == false then return end -- the game's own option
-    local guid = UnitGUID(f.unit)
-    if guid == nil or Secret(guid) then return end -- the game keeps some names to itself in a fight
-    return pings[guid]
-end
-local function RefreshPings()
-    for _, f in ipairs(pingFrames) do
-        local ok, kit = pcall(PingFor, f)
-        ShowPing(f, ok and kit or nil)
-    end
-end
-
-local pingEv
 function UF.Pingable(f)
-    if not (PingableType_UnitFrameMixin and Mixin) then return end
-    Mixin(f, PingableType_UnitFrameMixin)
-    pingFrames[#pingFrames + 1] = f
-    if pingEv then return end
-    pingEv = CreateFrame("Frame")
-    for _, e in ipairs({ "UNIT_PING_PIN_ADDED", "UNIT_PING_PIN_REMOVED", "PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED",
-                         "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD" }) do pcall(pingEv.RegisterEvent, pingEv, e) end
-    pingEv:SetScript("OnEvent", function(_, event, guid, kit)
-        if event == "UNIT_PING_PIN_ADDED" or event == "UNIT_PING_PIN_REMOVED" then
-            if guid == nil or Secret(guid) or Secret(kit) then return end
-            pings[guid] = event == "UNIT_PING_PIN_ADDED" and kit or nil
-        elseif event == "PLAYER_ENTERING_WORLD" then
-            wipe(pings)
-        elseif not next(pings) then
-            return
-        end
-        RefreshPings()
-    end)
+    if PingableType_UnitFrameMixin and Mixin then Mixin(f, PingableType_UnitFrameMixin) end
 end
 
 local function CreateUnitFrame(def)
