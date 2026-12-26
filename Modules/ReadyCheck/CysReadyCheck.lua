@@ -6,6 +6,8 @@
 --   * opens for the leader and assistants (or everybody, or never), goes away by itself, and at once when a fight starts
 --   * /cysready opens it at any time, without a ready check
 --   * which buffs count: the switches of the Missing list (Warnings page)
+--   * at the bottom: your own consumables that are missing or about to run out, each a button that uses it. When the
+--     window isn't yours to open (you don't lead), a small one with only those opens, if there is anything to use
 -- A buff the game won't let us read is a grey "?", never "missing".
 --------------------------------------------------------------------------------
 local CUI = CysUI
@@ -31,6 +33,8 @@ local function DB()
     local db = CysUIDB.readyWindow
     if db.who == nil then db.who = "lead" end   -- lead | all | off
     if db.show == nil then db.show = "all" end  -- all | problems
+    if db.mine == nil then db.mine = "check" end -- check: on every ready check | window: only in the big window | off
+    db.soon = db.soon or 10                      -- minutes: a buff with less left than this is listed too
     return db
 end
 RC.DB = DB
@@ -272,8 +276,154 @@ local function Cell(r, i)
     return c
 end
 
+--------------------------------------------------------------------------------
+-- Your own consumables: what you carry, like the Consumable Bar, that is missing or about to run out. Click = use it.
+-- The buttons are secure, so the frame they are in would lock the window (and CysUI Home around it) in a fight:
+-- the strip is taken off the window the moment a fight starts and put back with the next painting.
+--------------------------------------------------------------------------------
+local SIZE, STEP, CELL_H = 30, 44, 46
+local strip, slots = nil, {}
+local listed = {}    -- [category] = true: shown since the window opened. It keeps its place (with a check) once it is up
+local only = false   -- the window shows nothing but your consumables
+
+local function Mine() -- the list to show, and how many still want a click
+    local list, need = {}, 0
+    if DB().mine == "off" or not (CUI.ConsumeBar and CUI.ConsumeBar.Status) then return list, need end
+    for _, e in ipairs(CUI.ConsumeBar.Status(DB().soon * 60)) do
+        local wants = e.state ~= "up" and e.pickId ~= nil
+        if wants then need = need + 1; listed[e.key] = true end
+        if listed[e.key] then list[#list + 1] = e end
+    end
+    return list, need
+end
+
+local function SlotEnter(b)
+    W.SetBorder(b.edges, T.glow)
+    local e = b.e
+    if not e then return end
+    GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+    local bag, slot
+    if e.pickId then bag, slot = CUI.ConsumeBar.FindInBags(e.pickId) end
+    if bag and slot then GameTooltip:SetBagItem(bag, slot) else GameTooltip:SetText(e.cat.label, 1, 1, 1) end
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine(e.cat.label, T.accent[1], T.accent[2], T.accent[3])
+    if e.state == "missing" then GameTooltip:AddLine("Missing", RED[1], RED[2], RED[3])
+    elseif e.state == "?" then GameTooltip:AddLine("The game keeps this buff hidden right now", GREY[1], GREY[2], GREY[3], true)
+    elseif e.left then GameTooltip:AddLine(CUI.ConsumeBar.TimeText(e.left) .. " left", 1, 1, 1)
+    else GameTooltip:AddLine("Up", T.green[1], T.green[2], T.green[3]) end
+    if e.pickId then GameTooltip:AddLine("Left-click: use it", GREY[1], GREY[2], GREY[3]) end
+    GameTooltip:AddLine("Right-click: choose the item", GREY[1], GREY[2], GREY[3])
+    GameTooltip:Show()
+end
+
+local function Slot(i)
+    local b = slots[i]
+    if b then return b end
+    b = CreateFrame("Button", "CysReadyConsumable" .. i, strip, "SecureActionButtonTemplate")
+    b:RegisterForClicks("AnyUp")
+    b:SetAttribute("useOnKeyDown", false)
+    b:SetSize(SIZE, SIZE)
+    W.Texture(b, "BACKGROUND", T.field):SetAllPoints()
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetPoint("TOPLEFT", 1, -1)
+    b.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+    b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    b.edges = W.Border(b, 1, T.line, "OVERLAY")
+    b.count = b:CreateFontString(nil, "OVERLAY")
+    b.count:SetFont(Compat.Font(), Compat.FontSize(10), "OUTLINE")
+    b.count:SetPoint("BOTTOMRIGHT", -2, 2)
+    b.done = b:CreateTexture(nil, "OVERLAY")
+    b.done:SetSize(16, 16)
+    b.done:SetPoint("CENTER")
+    b.done:SetTexture(ART.ready)
+    b.text = W.Text(b, 10, T.text, "CENTER")
+    b.text:SetPoint("TOP", b, "BOTTOM", 0, -2)
+    b:SetScript("OnEnter", SlotEnter)
+    b:SetScript("OnLeave", function(self) W.SetBorder(self.edges, self.wants and T.glow or T.line); GameTooltip:Hide() end)
+    b:HookScript("OnClick", function(self, mouse)
+        if mouse == "RightButton" and self.cat then CUI.ConsumeBar.ToggleMenu(self) end
+    end)
+    slots[i] = b
+    return b
+end
+
+local function DropStrip()
+    if not strip or InCombatLockdown() then return end
+    strip:Hide()
+    strip:ClearAllPoints()
+    strip:SetParent(UIParent)
+end
+
+-- draws the strip at y inside the window; returns its height (0 = nothing to show)
+local function PaintStrip(list, width, y)
+    if InCombatLockdown() then return 0 end
+    if #list == 0 then DropStrip() return 0 end
+    if not strip then
+        strip = CreateFrame("Frame", "CysReadyConsumables", UIParent)
+        strip.line = W.Texture(strip, "ARTWORK", T.line)
+        strip.line:SetHeight(1)
+        strip.line:SetPoint("TOPLEFT")
+        strip.line:SetPoint("TOPRIGHT")
+        strip.head = W.Text(strip, 12, T.accent)
+        strip.head:SetPoint("TOPLEFT", 0, -7)
+        strip.head:SetText("Your consumables")
+    end
+    strip:SetParent(frame)
+    strip:SetFrameStrata(frame:GetFrameStrata())
+    strip:SetFrameLevel(frame:GetFrameLevel() + 3)
+    strip:ClearAllPoints()
+    strip:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -y)
+    strip.line:SetShown(not only)
+    strip.head:SetShown(not only)
+    local top = only and 2 or 26
+    local per = max(1, floor((width - 20) / STEP))
+    for i, e in ipairs(list) do
+        local b = Slot(i)
+        b.e, b.cat, b.pickItem = e, e.cat, e.pickItem
+        b.wants = e.state ~= "up" and e.pickId ~= nil
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", ((i - 1) % per) * STEP + (STEP - SIZE) / 2, -top - floor((i - 1) / per) * CELL_H)
+        b:SetAttribute("*type1", e.pickId and "macro" or nil)
+        b:SetAttribute("*macrotext1", e.pickId and CUI.ConsumeBar.Macro(e.pickId, e.cat) or nil)
+        b.icon:SetTexture(e.icon)
+        b.icon:SetAlpha(b.wants and 1 or 0.35)
+        b.count:SetText(e.count > 0 and tostring(e.count) or "")
+        b.done:SetShown(e.state == "up")
+        local c = e.state == "missing" and RED or e.state == "soon" and T.accent or GREY
+        b.text:SetText(e.state == "missing" and "Missing" or e.state == "?" and "?" or e.left and CUI.ConsumeBar.TimeText(e.left)
+            .. (e.left < 60 and "s" or "") or "")
+        b.text:SetTextColor(c[1], c[2], c[3])
+        W.SetBorder(b.edges, (b.wants or b:IsMouseOver()) and T.glow or T.line)
+        b:Show()
+    end
+    for i = #list + 1, #slots do slots[i]:Hide(); slots[i].e = nil end
+    local h = top + ceil(#list / per) * CELL_H + 2
+    strip:SetSize(width - 20, h)
+    strip:Show()
+    return h
+end
+
+local CloseLater, closing
+
+-- the small window: only your consumables, for a ready check you don't lead
+local function PaintOnly(list, need)
+    frame.title:SetText("Your consumables")
+    frame.count:SetText("")
+    frame.dd:Hide(); frame.again:Hide(); frame.none:Hide()
+    frame.foot:SetText("")
+    for _, t in ipairs(heads) do t:Hide() end
+    for _, r in ipairs(rows) do r:Hide(); r.e = nil end
+    local width = max(190, min(#list, 6) * STEP + 20)
+    frame:SetSize(width, 34 + max(PaintStrip(list, width, 32), 10))
+    if need == 0 and not closing then closing = true; CloseLater(3) end
+end
+
 local function Paint()
     if not (frame and frame:IsShown()) then return end
+    local mine, need = Mine()
+    RC.need = need
+    if only then return PaintOnly(mine, need) end
+    frame.dd:Show()
     local all, cols = Collect()
     local list, lack, ready = {}, {}, 0
     local problems = DB().show == "problems"
@@ -364,7 +514,8 @@ local function Paint()
     frame.foot:SetWidth(width - 20)
     frame.foot:SetText(#parts > 0 and ("Missing: " .. table.concat(parts, ", ")) or "")
     local footH = #parts > 0 and (frame.foot:GetStringHeight() or 12) + 12 or 6
-    frame:SetSize(width, top + max(#list > 0 and per or 1, 1) * ROW + 4 + footH)
+    local bodyH = top + max(#list > 0 and per or 1, 1) * ROW + 4
+    frame:SetSize(width, bodyH + PaintStrip(mine, width, bodyH + 2) + footH)
 end
 Paint = Compat.Guard("Ready check window", Paint)
 RC.Paint = Paint
@@ -380,15 +531,22 @@ local function Soon()
 end
 
 local round = 0 -- a newer check, or opening it by hand, cancels an older "close later"
-function RC.Open()
+local ticker
+function RC.Open(small)
     if InCombatLockdown() then return end
     round = round + 1
+    only, closing = small == true, false
+    wipe(listed)
     Build()
     frame:Show()
     Paint()
+    -- the time left on your buffs counts down
+    ticker = ticker or C_Timer.NewTicker(3, function()
+        if not frame:IsShown() then ticker:Cancel(); ticker = nil elseif not InCombatLockdown() then Soon() end
+    end)
 end
 
-local function CloseLater(wait)
+function CloseLater(wait)
     round = round + 1
     local mine = round
     local function Try()
@@ -414,7 +572,13 @@ local function Enable()
             wipe(answers)
             checking = true
             local who = DB().who
-            if who == "all" or (who == "lead" and CanCheck()) then RC.Open() else Paint() end
+            if who == "all" or (who == "lead" and CanCheck()) then RC.Open()
+            elseif frame and frame:IsShown() and not only then Paint()
+            elseif DB().mine == "check" and not InCombatLockdown() then
+                wipe(listed)
+                local _, need = Mine()
+                if need > 0 then RC.Open(true) end
+            end
         elseif event == "READY_CHECK_CONFIRM" then
             local name = type(Plain(a1)) == "string" and Plain((UnitName(a1)))
             if name then answers[name] = Flag(a2) and "ready" or "notready" end
@@ -424,7 +588,7 @@ local function Enable()
             checking = false
             if frame and frame:IsShown() then
                 Paint()
-                CloseLater(RC.allReady and 6 or 25) -- time to read who is missing what
+                if not closing then CloseLater(RC.allReady and not only and (RC.need or 0) == 0 and 6 or 25) end -- time to read who is missing what
             end
         elseif event == "GROUP_ROSTER_UPDATE" then
             if not IsInGroup() then wipe(answers); checking = false end
@@ -432,6 +596,7 @@ local function Enable()
         elseif event == "PLAYER_REGEN_DISABLED" then
             checking = false
             wipe(answers)
+            DropStrip()
             if frame then frame:Hide() end
         end
     end)
@@ -441,14 +606,14 @@ SLASH_CYSREADY1 = "/cysready"
 SlashCmdList.CYSREADY = function()
     if not ev then CUI:Print("The Ready Check Window is switched off (/cui > Settings > Modules).") return end
     if InCombatLockdown() then CUI:Print("Not during a fight.") return end
-    if frame and frame:IsShown() then frame:Hide() else RC.Open() end
+    if frame and frame:IsShown() and not only then frame:Hide() else RC.Open() end
 end
 
 CUI:RegisterModule({
     key = "readycheck",
     name = "Ready Check Window",
     addon = "CysUI",
-    desc = "On a ready check, one row per player: ready or not, group buffs, flask or elixirs, and buff food. For the leader and assistants, or everyone. /cysready opens it any time.",
+    desc = "On a ready check, one row per player: ready or not, group buffs, flask or elixirs, and buff food. Your own missing consumables are listed below it, click one to use it. For the leader and assistants, or everyone. /cysready opens it any time.",
     onEnable = Enable,
     open = function() CUI:OpenConfig("Warnings") end,
 })

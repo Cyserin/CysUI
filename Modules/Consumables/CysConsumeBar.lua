@@ -348,11 +348,12 @@ end
 -- Your buffs
 --------------------------------------------------------------------------------
 local byName, byId = {}, {} -- buff name / spell ID -> expiration time (0 = no end)
+local lasts = {}            -- expiration time -> how long that buff lasts in all
 local auraRead = false
 local auraShut = false     -- the last look found locked buffs: what is up can't be told for sure
 
 local function ReadAuras()
-    local names, ids, locked = {}, {}, false
+    local names, ids, full, locked = {}, {}, {}, false
     if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex and CysUICompat and CysUICompat.AuraEntry then
         for i = 1, 40 do
             local a, refused = CysUICompat.AuraEntry("player", i, "HELPFUL")
@@ -360,6 +361,7 @@ local function ReadAuras()
             if a.locked then locked = true
             else
                 names[a.name] = a.expirationTime or 0
+                full[a.expirationTime or 0] = a.duration
                 if a.spellId then ids[a.spellId] = a.expirationTime or 0 end
             end
         end
@@ -374,7 +376,7 @@ local function ReadAuras()
     -- Forever can lock your buffs, in combat and in raids: keep the last good read (times keep counting down)
     auraShut = locked
     if locked and auraRead then return end
-    byName, byId, auraRead = names, ids, not locked
+    byName, byId, lasts, auraRead = names, ids, full, not locked
 end
 
 local function Live(exp)
@@ -526,6 +528,61 @@ function CB.Missing(key)
     return true, cat.icon, false
 end
 
+function CB.Macro(id, cat)
+    local macro = "/use item:" .. id
+    if cat.weapon then macro = macro .. "\n/use " .. cat.weapon end
+    return macro
+end
+CB.FindInBags = FindInBags
+
+-- For the Ready Check Window (works with the bar switched off): every buff button the bar would have for this
+-- character, in the bar's order, with its item and how its buff stands. soon = seconds.
+--   state: "missing" | "soon" (runs out within `soon`, or half of a short buff's time) | "up" | "?" (the game won't say)
+--   pickItem / pickId = nil when you carry nothing for it
+function CB.Status(soon)
+    local out = {}
+    if InCombatLockdown() then return out end
+    Cats()
+    ScanBags(); AutoSort(); Learn(); ReadAuras()
+    local _, class = UnitClass("player")
+    local role = ROLE[class]
+    for _, cat in ipairs(Cats()) do
+        if cat.row == "buff" and Applies(cat, role) then
+            local it = Pick(cat, role)
+            local c = it and carried[it.name]
+            local up, exp
+            if cat.mode == "each" then exp = it and ItemUp(it); up = exp ~= nil
+            else up, exp = CategoryUp(cat) end
+            local e = { key = cat.key, cat = cat, pickItem = it, pickId = c and c.id, count = c and c.count or 0,
+                        icon = (c and ItemIcon and ItemIcon(c.id)) or cat.icon }
+            if up then
+                e.left = exp and exp > 0 and exp - GetTime() or nil
+                local full = not cat.weapon and lasts[exp or 0] or 0
+                local limit = full > 0 and min(soon, full / 2) or soon
+                e.state = e.left and e.left < limit and "soon" or "up"
+            else
+                e.state = "missing"
+                if auraShut and not cat.weapon then
+                    -- the list is locked: ask for these buffs one by one
+                    local names, ids = {}, {}
+                    if cat.mode ~= "each" then for _, n in ipairs(cat.auras or {}) do names[#names + 1] = n end end
+                    for _, o in ipairs(cat.mode == "each" and { it } or cat.list) do
+                        names[#names + 1] = o.aura or o.name
+                        local L = DB().learned[o.name]
+                        if L then names[#names + 1] = L.n; if L.id then ids[#ids + 1] = L.id end end
+                    end
+                    local has = CysUICompat.HasBuff("player", names, ids)
+                    -- "no" needs a spell ID to go by: without one a locked buff looks the same as none
+                    e.state = has and "up" or "?"
+                    if has == false and #ids > 0 then e.state = "missing" end
+                end
+            end
+            out[#out + 1] = e
+        end
+    end
+    return out
+end
+
 --------------------------------------------------------------------------------
 -- Buttons
 --------------------------------------------------------------------------------
@@ -669,6 +726,7 @@ local function BuildMenu()
         Pins()[menu.cat.key] = nil
         menu:Hide()
         CB.Rebuild()
+        if CUI.ReadyCheck then CUI.ReadyCheck.Paint() end
     end)
     menu.empty = W.Text(menu, 11, T.dim)
     menu.empty:SetText("Nothing else in your bags for this")
@@ -697,6 +755,7 @@ local function MenuButton(i)
         menu:Hide()
         if InCombatLockdown() then UIErrorsFrame:AddMessage("Consumable bar: changes after the fight", 1, 0.82, 0) end
         CB.Rebuild()
+        if CUI.ReadyCheck then CUI.ReadyCheck.Paint() end
     end)
     b:SetScript("OnEnter", function(self)
         W.SetBorder(self.edges, T.glow)
@@ -755,6 +814,12 @@ local function OpenMenu(owner)
     menu:Show()
 end
 
+-- right-click on a consumable: the list opens, or closes when it is open there. owner has .cat and .pickItem
+function CB.ToggleMenu(owner)
+    if menu and menu:IsShown() and menu.owner == owner then menu:Hide() else OpenMenu(owner) end
+end
+CB.TimeText = TimeText
+
 local function MakeButton(cat)
     local b = CreateFrame("Button", "CysConsumeBarButton_" .. cat.key, bar, "SecureActionButtonTemplate")
     b:RegisterForClicks("AnyUp")
@@ -798,9 +863,7 @@ local function MakeButton(cat)
         GameTooltip:Hide()
     end)
     b:HookScript("OnClick", function(self, mouse)
-        if mouse == "RightButton" then
-            if menu and menu:IsShown() and menu.owner == self then menu:Hide() else OpenMenu(self) end
-        end
+        if mouse == "RightButton" then CB.ToggleMenu(self) end
     end)
     buttons[cat.key] = b
     return b
@@ -998,10 +1061,8 @@ function CB.Rebuild()
             local c = it and carried[it.name]
             b.pickItem, b.pickId = it, c and c.id
             if b.pickId then
-                local macro = "/use item:" .. b.pickId
-                if cat.weapon then macro = macro .. "\n/use " .. cat.weapon end
                 b:SetAttribute("*type1", "macro")
-                b:SetAttribute("*macrotext1", macro)
+                b:SetAttribute("*macrotext1", CB.Macro(b.pickId, cat))
             else
                 b:SetAttribute("*type1", nil)
                 b:SetAttribute("*macrotext1", nil)

@@ -2,8 +2,8 @@
 -- Cys's UI - level-up spell guides: Druid (WoW Forever)
 --
 -- Built from Wowhead's WoW Forever leveling guides (patch 1.60.1): Feral DPS, Feral Tank, Balance and
--- Restoration. Feral, Bear and Restoration have spell tables on Wowhead; the Balance guide only gives a
--- talent order, so its list is the Restoration table turned toward damage.
+-- Restoration. All four have spell tables on Wowhead (checked again 26 Dec 2026: Balance has one now, and neither
+-- Feral guide mentions Moonfire, Insect Swarm or Nature's Grasp).
 -- Same fields as GuideShaman.lua:
 --   level    = the level the rank can be trained
 --   buyAt    = (optional) the level it is actually worth buying, when later than `level`
@@ -48,6 +48,7 @@ local RANKS = {
     ["Prowl"]             = { 20, 40, 60 },
     ["Primal Bite"]       = { 40, 50, 60 },
     ["Insect Swarm"]      = { 20, 30, 40, 50, 60 },
+    ["Nature's Grasp"]    = { 10, 18, 28, 38, 48, 58 },
 }
 
 -- every rank (opts.from / opts.to limit the range; the note goes on the first rank listed)
@@ -112,6 +113,7 @@ local function FeralCore(g)
     Add(g, "Faerie Fire", { note = "Pull with it; lowers armor" })
     Add(g, "Bash", { note = "Stun for when a fight goes wrong" })
     One(g, "Entangling Roots", 8, 1, "First rank only: the later ranks aren't needed")
+    Skip(g, 4, "Moonfire", "a Balance spell; pull with Faerie Fire from 18")
     Skip(g, 18, "Entangling Roots", "first rank is enough", 2)
     Skip(g, 20, "Starfire", "Feral doesn't cast it; use Wrath")
     Skip(g, 22, "Soothe Animal", "rarely needed, especially with Prowl")
@@ -129,7 +131,6 @@ do
     FeralCore(g)
     Add(g, "Wrath", { to = 3, note = "Your damage before Cat Form (wear spell power gear)" })
     Add(g, "Wrath", { from = 4, optional = true, note = "Only if you still pull with it" })
-    Add(g, "Moonfire", { to = 3, note = "Damage before Cat Form" })
     Add(g, "Maul", { to = 2, note = "Bear damage from 10 until Cat Form at 20" })
     Add(g, "Demoralizing Roar", { to = 1, note = "Bear Form until 20" })
     One(g, "Growl", 10, nil, "Bear Form until 20")
@@ -150,7 +151,6 @@ do
     Shared(g)
     FeralCore(g)
     Add(g, "Wrath", { to = 3, note = "Damage before your forms take over" })
-    Add(g, "Moonfire", { to = 3, note = "Damage before your forms take over" })
     One(g, "Growl", 10, nil, "Taunt")
     One(g, "Enrage", 12, nil, "Rage to open a pull")
     Add(g, "Maul", { note = "Main single-target Rage spender" })
@@ -158,6 +158,7 @@ do
     Talent(g, "Primal Bite", "Bear damage and threat: use it when ready")
     One(g, "Dire Bear Form", 40, nil, "Bear survivability")
     Add(g, "Dash", { to = 1, note = "Escape button" })
+    Add(g, "Prowl", { optional = true, note = "Sneak past fights in Cat Form" })
     One(g, "Hibernate", 18, 1, "First rank only: crowd control for Beasts and Dragonkin", true)
     Skip(g, 38, "Hibernate", "first rank is enough", 2)
     Skip(g, 30, "Tranquility", "you're rarely free to channel it while tanking")
@@ -166,8 +167,8 @@ do
 end
 
 --------------------------------------------------------------------------------
--- Balance: Wrath and DoTs, Moonkin Form at 40. Wowhead gives no spell list, so this is the
--- Restoration table pointed at damage.
+-- Balance: Wrath and DoTs, Moonkin Form at 40. The bear spells are only for getting mana back in Bear Form
+-- before 40.
 --------------------------------------------------------------------------------
 do
     local g = New("balance", "Balance", "Balance")
@@ -179,8 +180,15 @@ do
     Add(g, "Entangling Roots", { note = "Root and nuke; Improved Entangling Roots holds up to three" })
     One(g, "Innervate", 40, nil, "Mana back")
     One(g, "Barkskin", 44, nil, "Defensive cooldown")
-    Add(g, "Faerie Fire", { optional = true, note = "Mostly for groups" })
-    Add(g, "Hurricane", { optional = true, note = "AoE for packs" })
+    Add(g, "Faerie Fire", { note = "Lowers armor" })
+    Add(g, "Hurricane", { note = "AoE for packs" })
+    Add(g, "Tranquility", { optional = true, note = "Group heal for emergencies" })
+    local BEAR = "Only if you fight in Bear Form while your mana comes back; not needed once you have Moonkin Form"
+    One(g, "Enrage", 12, nil, BEAR, true)
+    Add(g, "Demoralizing Roar", { to = 3, optional = true, note = BEAR })
+    Add(g, "Swipe", { to = 3, optional = true, note = BEAR })
+    Add(g, "Bash", { to = 2, optional = true, note = BEAR })
+    Add(g, "Dash", { to = 1, optional = true, note = "Run speed in Cat Form" })
     Add(g, "Hibernate", { optional = true, note = "Crowd control for Beasts and Dragonkin" })
     Add(g, "Revive", { optional = true, note = "Out-of-combat resurrection" })
     One(g, "Abolish Poison", 26, nil, "Skip to save gold: Cure Poison does the job", true)
@@ -209,6 +217,7 @@ do
     Add(g, "Bash", { optional = true, note = "Skip to save gold" })
     Add(g, "Dash", { optional = true, note = "Skip to save gold" })
     Add(g, "Hibernate", { optional = true, note = "Skip to save gold" })
+    Add(g, "Nature's Grasp", { optional = true, note = "Skip to save gold" })
     Add(g, "Tranquility", { optional = true, note = "Optional, but used when the whole group takes heavy damage" })
     Add(g, "Hurricane", { optional = true, note = "Dungeon DPS on Clearcasting procs" })
     table.insert(CUI.LevelGuides.DRUID, g)
@@ -219,7 +228,7 @@ end
 --------------------------------------------------------------------------------
 local TIPS = {
     feral = {
-        { "Before 20", "Wear spell power gear and use Wrath and Moonfire; Bear Form from 10. Thorns stays useful for a long time." },
+        { "Before 20", "Wear spell power gear and use Wrath; Bear Form from 10. Thorns stays useful for a long time." },
         { "Single target", "Rake if the mob lives 6+ seconds, then a 5-point Rip. Shred on Clearcasting (Claw if you can't get behind). Ferocious Bite with 3+ points if the mob dies within 3 seconds. Shifting Power when no Energy would be wasted; pool Energy for Rake and Rip." },
         { "AoE", "Shifting Power below 50 Energy. 5-point Rip on priority targets, Rake on as many as you can, then Shred or Claw." },
         { "Talents", "Feral Swiftness at 20. Wowhead gives no full order for Feral DPS." },

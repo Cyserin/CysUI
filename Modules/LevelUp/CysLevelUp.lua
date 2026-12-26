@@ -15,7 +15,7 @@ local CUI = CysUI
 local W = CUI.W
 local T = W.T
 
-local DEFAULTS = { onLevel = true, onTrainer = false, hold = 5, popSize = "medium", showNotes = false, char = {}, asked = {}, askedDual = {} } -- char / asked / askedDual: per character
+local DEFAULTS = { onLevel = true, onTrainer = false, hold = 5, popSize = "medium", showNotes = false, char = {}, follow = {}, asked = {}, askedDual = {} } -- char / follow / asked / askedDual: per character
 
 local function DB()
     CysUIDB = CysUIDB or {}
@@ -88,15 +88,156 @@ local function GuideLabel(g)
     return g.name .. (g.role and (" (" .. g.role .. ")") or "")
 end
 
--- the guide this character follows (chosen at level 10, changeable in settings); the first one until then
+-- The talent tree with the most points in it, as the guides name it ("Feral"); nil = no points, a tie, or the game
+-- doesn't say. With two talent specs this is the active one. Read once per frame at most.
+local SPECS = { -- the trees in order, for a game language where their names don't match ours
+    DRUID = { "Balance", "Feral", "Restoration" }, HUNTER = { "Beast Mastery", "Marksmanship", "Survival" },
+    MAGE = { "Arcane", "Fire", "Frost" }, PALADIN = { "Holy", "Protection", "Retribution" },
+    PRIEST = { "Discipline", "Holy", "Shadow" }, ROGUE = { "Assassination", "Combat", "Subtlety" },
+    SHAMAN = { "Elemental", "Enhancement", "Restoration" }, WARLOCK = { "Affliction", "Demonology", "Destruction" },
+    WARRIOR = { "Arms", "Fury", "Protection" },
+}
+local function ReadLead(cls)
+    local specs = SPECS[cls]
+    local cfg = C_ClassTalents and C_ClassTalents.GetActiveConfigID and C_ClassTalents.GetActiveConfigID()
+    local ci = specs and cfg and C_Traits.GetConfigInfo(cfg)
+    local tree = ci and ci.treeIDs and ci.treeIDs[1]
+    if not tree then return end
+    local groups, byID = {}, {}
+    for _, d in ipairs(C_Traits.GetGroupDisplayInfoByTreeID(tree) or {}) do
+        local t = { name = (d.displayName or ""):lower(), order = d.orderIndex or 0, points = 0 }
+        groups[#groups + 1] = t
+        byID[d.groupID] = t
+    end
+    table.sort(groups, function(a, b) return a.order < b.order end)
+    for _, id in ipairs(C_Traits.GetTreeNodes(tree) or {}) do
+        local n = C_Traits.GetNodeInfo(cfg, id)
+        if n and (n.ranksPurchased or 0) > 0 then
+            for _, gid in ipairs(n.groupIDs or {}) do
+                if byID[gid] then byID[gid].points = byID[gid].points + n.ranksPurchased break end
+            end
+        end
+    end
+    local best, second = nil, 0
+    for i, t in ipairs(groups) do
+        t.index = i
+        if not best or t.points > best.points then
+            second = best and best.points or 0
+            best = t
+        elseif t.points > second then second = t.points end
+    end
+    if not best or best.points <= second then return end
+    for _, s in ipairs(specs) do
+        if best.name:find(s:lower(), 1, true) then return s end -- "Feral Combat" is Feral
+    end
+    return #groups == #specs and specs[best.index] or nil
+end
+local leadAt, leadIs
+local function LeadSpec(cls)
+    local now = GetTime()
+    if leadAt ~= now then
+        local ok, s = pcall(ReadLead, cls)
+        leadAt, leadIs = now, ok and s or nil
+    end
+    return leadIs
+end
+
+-- the guide for a talent tree: the one you picked when a tree has two (Feral: cat or bear), else the plain one
+local function GuideFor(list, spec, pick)
+    local plain, any
+    for _, g in ipairs(list) do
+        if g.spec == spec then
+            if g.key == pick then return g end
+            if not g.role then plain = plain or g end
+            any = any or g
+        end
+    end
+    return plain or any
+end
+
+-- Does the guide go by your talents? `follow` = "talents" or "fixed". A pick from before this existed stays fixed
+-- only if it differs from your talents (a Shadow Priest who starts in Discipline picked Shadow for a reason).
+local function ByTalents(list, cls)
+    local db, key = DB(), CharKey()
+    if list[1].generated then return false end
+    if not db.follow[key] then
+        local pick, lead = db.char[key], LeadSpec(cls)
+        if not lead then return pick == nil end -- can't tell yet: decide once the talents are there
+        local fixed = false
+        for _, g in ipairs(list) do if g.key == pick and g.spec ~= lead then fixed = true end end
+        db.follow[key] = fixed and "fixed" or "talents"
+    end
+    return db.follow[key] == "talents"
+end
+
+-- the guide this character follows: by its talents, or always the one picked; the first one until then
 local function CurrentGuide()
     local list, cls = ClassGuides()
     if #list == 0 then return nil, cls end
     local want = DB().char[CharKey()]
+    if ByTalents(list, cls) then
+        local lead = LeadSpec(cls)
+        local g = lead and GuideFor(list, lead, want)
+        if g then return g, cls end
+    end
     for _, g in ipairs(list) do
         if g.key == want then return g, cls end
     end
     return list[1], cls
+end
+
+-- The choices for the dropdown (Level-Up Spells page and the Spell Ranks window), as { value, text }: "talents" or
+-- "talents:<guide>" when a tree has two guides, then "always this guide".
+CUI.GuideChoice = {}
+local GC = CUI.GuideChoice
+local function Twins(list) -- the guides that share a talent tree
+    local twins = {}
+    for _, g in ipairs(list) do
+        for _, o in ipairs(list) do
+            if o ~= g and o.spec == g.spec then twins[#twins + 1] = g break end
+        end
+    end
+    return twins
+end
+function GC.Options()
+    local list = ClassGuides()
+    local opts = {}
+    if #list == 0 or list[1].generated then
+        for _, g in ipairs(list) do opts[#opts + 1] = { g.key, GuideLabel(g) } end
+        return opts
+    end
+    local twins = Twins(list)
+    if #twins == 0 then opts[1] = { "talents", "By my talents" } end
+    for _, g in ipairs(twins) do
+        opts[#opts + 1] = { "talents:" .. g.key, "By my talents (" .. g.spec .. " tree = " .. GuideLabel(g) .. ")" }
+    end
+    for _, g in ipairs(list) do opts[#opts + 1] = { g.key, "Always " .. GuideLabel(g) } end
+    return opts
+end
+function GC.Get()
+    local list, cls = ClassGuides()
+    if #list == 0 then return end
+    if not ByTalents(list, cls) then local g = CurrentGuide() return g and g.key end
+    local twins = Twins(list)
+    if #twins == 0 then return "talents" end
+    return "talents:" .. GuideFor(list, twins[1].spec, DB().char[CharKey()]).key
+end
+function GC.Set(v)
+    local db, key = DB(), CharKey()
+    local twin = v:match("^talents:(.+)$")
+    if twin or v == "talents" then
+        db.follow[key] = "talents"
+        if twin then db.char[key] = twin end
+    else
+        db.follow[key], db.char[key] = "fixed", v
+    end
+end
+-- short, for a small box: what is in use now
+function GC.Short()
+    local list, cls = ClassGuides()
+    local g = CurrentGuide()
+    if not g or g.generated then return end
+    return (ByTalents(list, cls) and "My talents: " or "Always: ") .. g.name
 end
 
 -- name -> highest rank you have (rankless spells count as 1)
@@ -145,30 +286,65 @@ local function TrainerLevels()
     return saved and saved.rows or {}
 end
 
--- What your guide says about one rank, for Spell Ranks beside the spellbook. Returns a tag ("optional" / "skip" /
--- "wait" / nil), the reason, and the level to wait for. nil, nil = the guide says nothing about it.
+-- What your guide says about one rank, for Spell Ranks beside the spellbook. Returns a tag ("optional" / "wait" /
+-- "unlisted" / "skip", nil = buy it), the reason, and the level to wait for.
 function CUI.SpellAdvice(name, rank)
     local guide = CurrentGuide()
     if not guide or guide.generated then return end
     rank = rank or 1
-    local mine, first, higher
+    local lv = UnitLevel("player")
+    local mine, first, higher, top
     for _, e in ipairs(guide.spells) do
         if e.spell == name then
             local r = e.rank or 1
             first = first or e
-            if r == rank then mine = e elseif r > rank then higher = true end
+            if r == rank then mine = e
+            elseif r > rank then
+                -- the rank above that wants this one first: one to buy beats an optional one, then the earliest
+                if not higher or (higher.optional and not e.optional)
+                    or (not higher.optional == not e.optional and EffLevel(e) < EffLevel(higher)) then higher = e end
+            else top = math.max(top or 0, r) end
         end
     end
     if mine then
-        if mine.optional then return "optional", mine.note or first.note end
-        local lv = UnitLevel("player")
-        if mine.buyAt and mine.buyAt > lv then return "wait", mine.note or first.note, mine.buyAt end
-        return nil, mine.note or first.note
+        -- its own note, else the one of the closest rank below it (notes sit on the first rank they are about)
+        local why, from = mine.note, 0
+        for _, e in ipairs(guide.spells) do
+            local r = e.rank or 1
+            if not mine.note and e.spell == name and e.note and r < rank and r > from then why, from = e.note, r end
+        end
+        if mine.optional then return "optional", why end
+        if mine.buyAt and mine.buyAt > lv then return "wait", why, mine.buyAt end
+        return nil, why
     end
-    if higher then return nil, "The trainer wants this rank before the next one." end
+    if higher then
+        local why = "The trainer wants this rank before Rank " .. (higher.rank or rank + 1) .. "."
+        if higher.optional then return "optional", why end
+        if EffLevel(higher) > lv then return "wait", why, EffLevel(higher) end
+        return nil, why
+    end
     for _, sk in ipairs(guide.skips or {}) do
         if sk.spell == name and rank >= (sk.rank or 1) then return "skip", sk.why end
     end
+    -- the guide doesn't name it: do the other guides of your class?
+    local others = {}
+    for _, g in ipairs((ClassGuides())) do
+        if g ~= guide then
+            for _, e in ipairs(g.spells) do
+                if e.spell == name and (not top or (e.rank or 1) == rank) then others[#others + 1] = g.name break end
+            end
+        end
+    end
+    if top then
+        -- lower ranks are in it. No guide knows this rank = our list is behind the game: keep the spell up to date
+        if #others == 0 then
+            if first.optional then return "optional", first.note end
+            return nil, first.note
+        end
+        return "skip", "The " .. guide.name .. " guide stops at Rank " .. top .. "."
+    end
+    if #others == 0 then return "unlisted", "No guide for your class mentions it." end
+    return "unlisted", "It is in the " .. table.concat(others, " and ") .. " guide" .. (#others > 1 and "s" or "") .. ", not in yours."
 end
 -- the guide's name, when your class has one
 function CUI.SpellGuideName()
@@ -998,8 +1174,8 @@ local function BuildChooser()
     return chooser
 end
 
-local function Choose(key)
-    DB().char[CharKey()] = key
+local function Choose(v)
+    GC.Set(v)
     if chooser then chooser:Hide() end
     local g = CurrentGuide()
     if g then CUI:Print("Spell Scout will follow: " .. GuideLabel(g) .. ". Change it any time under /cui -> Settings -> Level-Up Spells.") end
@@ -1024,7 +1200,7 @@ end
 
 -- kind: "level" (reached 10) or "dual" (a second talent spec exists)
 local function AskNow(kind)
-    local list = ClassGuides()
+    local list = GC.Options()
     BuildChooser()
     if kind == "level" then
         chooser.title:SetText("Which are you leveling as?")
@@ -1047,8 +1223,8 @@ local function AskNow(kind)
         end
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", chooser, "TOPLEFT", 10, y)
-        b:SetLabel(GuideLabel(g))
-        b:SetScript("OnClick", function() Choose(g.key) end)
+        b:SetLabel(g[2])
+        b:SetScript("OnClick", function() Choose(g[1]) end)
         b:Show()
         y = y - 28
     end
@@ -1068,9 +1244,15 @@ end
 
 -- asks once at level 10, and once more when the character gets a second talent spec; true when the question is up
 local function MaybeAsk(level)
-    if #ClassGuides() < 2 then return false end
+    local list, cls = ClassGuides()
+    if #list < 2 then return false end
     local db = DB()
     local key = CharKey()
+    -- a second spec is no question when the guide goes by your talents: it switches with them
+    if ByTalents(list, cls) and LeadSpec(cls) then
+        if DualSpec() then db.askedDual[key] = true end
+        if (level or 0) >= 40 then db.asked[key] = 40 end
+    end
     if DualSpec() and not db.askedDual[key] then
         db.askedDual[key] = true
         db.asked[key] = math.max(db.asked[key] or 0, 10) -- no need for the level-10 question after this one
@@ -1282,13 +1464,11 @@ CUI:RegisterPage("Level-Up Spells", function(page)
     local gl = W.Text(page, 12, T.accent)
     gl:SetPoint("TOPLEFT", 4, y - 6)
     gl:SetText("Guide this character follows")
-    local opts = {}
-    for _, g in ipairs(list) do opts[#opts + 1] = { g.key, GuideLabel(g) } end
+    local opts = GC.Options()
     local tipsHolder, tipsY
     local function BuildTips() end -- filled in below
     if #opts > 0 then
-        local gb = W.Dropdown(page, 300, opts, function() local g = CurrentGuide(); return g and g.key end,
-            function(v) db.char[CharKey()] = v; BuildTips() end)
+        local gb = W.Dropdown(page, 300, opts, GC.Get, function(v) GC.Set(v); BuildTips() end)
         gb:SetPoint("TOPLEFT", 4, y - 26)
     else
         local none = W.Text(page, 12, T.desc)
@@ -1322,7 +1502,7 @@ CUI:RegisterPage("Level-Up Spells", function(page)
         { "/cuilevel pop", "an example of the level-up pop-up. Move it in Layout mode (Level-up pop-up)" },
         { "/cuilevel", "show the box now; /cuilevel 30 previews level 30; /cuilevel 24 restoration previews another guide (yours is not changed); /cuilevel list names the guides" },
         { "/cuiscan", "at your class trainer: saves the trainer's spells and checks the guide's levels (helps fix the guides)" },
-        "Earth Warden is a community tank build; the other guides follow Wowhead's leveling guides for each spec. At level 10, and again when you get a second talent spec (or reach level 40 on a client that can't say), Spell Scout asks which guide to follow, once per character.",
+        "Earth Warden is a community tank build; the other guides follow Wowhead's leveling guides for each spec. By my talents picks the guide of the talent tree with the most points and switches when you change talents. Spell Scout asks once at level 10.",
         "Once you have visited your class trainer, the levels it showed are used over the guide's.",
         "Every class has its own guides now.",
     }

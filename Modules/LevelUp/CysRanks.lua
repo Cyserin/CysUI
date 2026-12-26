@@ -36,7 +36,7 @@ CLASS = CLASS or "?"
 local WIDTH, HEIGHT, ROW_H, ROWS = 370, 560, 24, 18
 local LIST_TOP = -104
 local QUESTION = 134400
-local TAG_ORDER = { [""] = 0, optional = 1, wait = 2, skip = 3 }
+local TAG_ORDER = { [""] = 0, optional = 1, wait = 2, unlisted = 3, skip = 4 }
 
 --------------------------------------------------------------------------------
 -- Small helpers
@@ -478,7 +478,7 @@ local function Hex(c)
     return string.format("|cFF%02X%02X%02X", math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5))
 end
 local GREY = { 0.50, 0.50, 0.50 }
-local TAG_COLOR = { optional = { 0.56, 0.78, 1 }, wait = { 1, 0.65, 0.35 }, skip = { 0.62, 0.62, 0.62 } }
+local TAG_COLOR = { optional = { 0.56, 0.78, 1 }, wait = { 1, 0.65, 0.35 }, unlisted = { 0.62, 0.62, 0.62 }, skip = { 0.62, 0.62, 0.62 } }
 local TICK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:14:14|t"
 local CROSS = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:14:14|t"
 
@@ -674,7 +674,7 @@ local function PaintRows()
             local head, note = v.kind == "head", v.kind == "note" or v.kind == "line"
             row.rule:SetShown(head)
             local tc = v.tag and TAG_COLOR[v.tag]
-            row.tag:SetText(tc and (v.tag == "wait" and ("wait for " .. v.e.wait) or v.tag) or "")
+            row.tag:SetText(tc and (v.tag == "wait" and ("wait for " .. v.e.wait) or v.tag == "unlisted" and "not in guide" or v.tag) or "")
             if tc then row.tag:SetTextColor(tc[1], tc[2], tc[3], v.dim and 0.6 or 1) end
             row.mark:SetShown(v.mark and true or false)
             row.icon:SetShown(not head and not note)
@@ -756,6 +756,7 @@ local function RowTip(self)
             local c = TAG_COLOR[v.e.tag or ""]
             local head = v.e.tag == "optional" and "Optional: buy it if you have gold to spare."
                 or v.e.tag == "skip" and "Skip it for now."
+                or v.e.tag == "unlisted" and ("Not in the " .. (CUI.SpellGuideName and CUI.SpellGuideName() or "") .. " guide.")
                 or v.e.tag == "wait" and ("Wait until level " .. v.e.wait .. ".")
             if head then GameTooltip:AddLine(head, c[1], c[2], c[3], true) end
             local why = v.e.why and v.e.why:gsub("^Optional:%s*", ""):gsub("^%l", string.upper)
@@ -801,12 +802,18 @@ function Refresh()
     local a, b = Summary()
     win.sum1:SetText(a or "")
     win.sum2:SetText(b or "")
+    -- whose guide the tags come from, only where there are tags
+    local pick = db.tab == "train" and win.guide and CUI.GuideChoice.Short()
+    if win.guide then
+        win.guide:SetShown(pick and true or false)
+        if pick then win.guide:Refresh() end
+    end
+    win.sum2:SetPoint("TOPRIGHT", pick and -196 or -14, -84)
     local rec = db.trainer[CLASS]
     if live then
         win.foot:SetText("Reading your trainer now.")
     elseif rec and rec.level then
-        local g = db.tab == "train" and CUI.SpellGuideName and CUI.SpellGuideName()
-        win.foot:SetText("Trainer list last read at level " .. rec.level .. "." .. (g and ("  Tags: " .. g .. " guide.") or ""))
+        win.foot:SetText("Trainer list last read at level " .. rec.level .. ".")
     else
         win.foot:SetText("Open your class trainer once to fill in levels and prices.")
     end
@@ -856,8 +863,14 @@ local function BuildWindow()
     win.sum1:SetWordWrap(false)
     win.sum2 = W.Text(win, 11, T.desc)
     win.sum2:SetPoint("TOPLEFT", 14, -84)
-    win.sum2:SetPoint("RIGHT", -14, 0)
     win.sum2:SetWordWrap(false)
+    if CUI.GuideChoice then
+        local gd = W.Dropdown(win, 178, CUI.GuideChoice.Options, CUI.GuideChoice.Get,
+            function(v) CUI.GuideChoice.Set(v); offset = 0; Refresh() end)
+        gd:SetPoint("TOPRIGHT", -12, -79)
+        hooksecurefunc(gd, "Refresh", function(self) self:SetLabel(CUI.GuideChoice.Short() or "") end)
+        win.guide = gd
+    end
 
     for i = 1, ROWS do
         local row = CreateFrame("Button", nil, win)
@@ -985,7 +998,8 @@ end
 
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "ADDON_LOADED", "TRAINER_SHOW", "TRAINER_UPDATE", "TRAINER_CLOSED", "SPELLS_CHANGED",
-                     "PLAYER_LEVEL_UP", "PLAYER_MONEY", "SPELL_TEXT_UPDATE", "LEARNED_SPELL_IN_SKILL_LINE" }) do
+                     "PLAYER_LEVEL_UP", "PLAYER_MONEY", "SPELL_TEXT_UPDATE", "LEARNED_SPELL_IN_SKILL_LINE",
+                     "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED", "TRAIT_CONFIG_UPDATED" }) do
     pcall(ev.RegisterEvent, ev, e)
 end
 ev:SetScript("OnEvent", function(_, event, a1)
@@ -1065,6 +1079,7 @@ CUI:RegisterPage("Spell Ranks", function(page)
     W.Notes(page, 4, -130, width, "", {
         "Levels and prices are read from your class trainer. Open it once and the whole list fills in; it is read again on every visit.",
         "Point at a spell for every rank, the level it comes at and its price.",
+        "The orange bar marks what the guide for your spec wants. The box at the top right says which guide that is: By my talents follows the tree with the most points, or pick one that always counts.",
         "The Trainers tab lists the cities that train your class, where in the city, and who. Weapon masters are at the bottom of the Weapons tab.",
         "Off by default: the spellbook shows a Spell ranks button that opens the window for that visit.",
         { "/cuiranks", "open or close the window; /cuiranks check prints what was read" },

@@ -600,9 +600,24 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.86",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.87",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.87", date = "2026-12-26",
+              added = {
+                  "Ready Check Window: your own consumables at the bottom. It shows what you carry whose buff is missing or runs out within 10 minutes: food, flask, elixirs, weapon stones and oils. Click one to use it, right-click to choose another item. If you don't lead the group, a small window with only those opens on a ready check, and only when there is something to use. Settings: Warnings page.",
+                  "Spell Ranks and Spell Scout go by your talents: the guide is the one for the tree with the most points and switches when you change talents or spec. Pick another in the box at the top right of Spell Ranks. Feral Druids and Enhancement Shamans choose there between damage and tank.",
+                  "Bags, One bag: choose where Sort puts your equipment sets, in the last slots (bottom) or the first ones (top). Bags page, Sort sets to.",
+              },
+              improved = {
+                  "Bags, One bag: equipment set items now stay in their slots with the color strip under them, so nothing slides around when you put a set on or take it off. The old block below the slots is still there: Bags page, Equipment sets.",
+                  "Druid guides: Balance follows Wowhead's new spell list, and Moonfire is out of both Feral guides.",
+              },
+              fixed = {
+                  "Spell Ranks: spells your guide never mentions were marked as worth buying. They now say 'not in guide', with the guides that do have them on hover, and no longer count in Worth it now. Ranks you only need for a later one say which level to wait for.",
+                  "Bags: the window closed when you put a new bag on the bag bar.",
+              },
+            },
             { version = "0.58.86", date = "2026-12-26",
               fixed = {
                   "Minimap Button: with Open the panel set to Above / below, the panel opened behind the quest tracker. It now opens on the other side of the button when the tracker is in the way, and always shows in front of it.",

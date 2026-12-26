@@ -17,21 +17,25 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.86", -- shown on the page and the pop-up
-    also = { ["Unit Frames"] = { "Show target of target when alone too" } }, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
+    version = "0.58.87", -- shown on the page and the pop-up
+    also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Set items stay in their slots", since = "0.58.87", page = "Bags",
+          icon = "Interface\\Icons\\INV_Chest_Plate06", lines = { "Equipment sets", "Sort sets to" },
+          text = "In One bag nothing slides around anymore when you change sets. Sort puts them together at the bottom or the top.",
+          where = "Bags page, Bag layout." },
+        { title = "Spell Ranks knows your spec", since = "0.58.87", page = "Spell Ranks", module = "ranks",
+          icon = "Interface\\Icons\\INV_Misc_Book_09",
+          text = "The spells worth buying go by your talents and switch when you change them. Spells your guide doesn't mention say so.",
+          where = "Beside the spellbook, To Train. The box at the top right picks another guide." },
+        { title = "Your consumables on a ready check", since = "0.58.87", page = "Warnings", module = "readycheck",
+          icon = "Interface\\Icons\\INV_Potion_62", lines = { "Your consumables", "Running out" },
+          text = "Food, flask, elixirs and weapon stones you carry that are missing or about to run out. Click one to use it.",
+          where = "Shows on a ready check, or type /cysready. Settings on the Warnings page, under Ready Check Window." },
         { title = "Minimap Button avoids the quest tracker", since = "0.58.86", page = "Minimap Button", module = "mmbuttons",
           icon = "Interface\\Icons\\INV_Misc_Map_01",
           text = "Set to Above / below, the addon button panel opens on the side where the quest tracker isn't in the way.",
           where = "Minimap Button page, Open the panel." },
-        { title = "Best Dungeons without grey dungeons", since = "0.58.85", page = "Modules",
-          icon = "Interface\\Icons\\INV_Misc_Map_01",
-          text = "Dungeons where most enemies are grey for you are no longer suggested. Point at a dungeon to see its enemy levels.",
-          where = "Type /cysbest. The last list at the top, set to Any level, still shows every dungeon." },
-        { title = "Keybind mode", since = "0.58.84", page = "Action Bars", module = "actionbars",
-          icon = "Interface\\Icons\\INV_Misc_Key_03", lines = { "Set keys with the mouse" },
-          text = "Point at an action bar slot and press the key you want on it. No more searching the game's keybinding list.",
-          where = "Type /ckb, or press Keybinds at the bottom of CysUI Home." },
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do

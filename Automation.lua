@@ -47,7 +47,8 @@ local DEFAULTS = {
     bagBoEText = true,       -- Cys's Bags: small BoE tag on Bind on Equip gear
     bagStyle = "cats",       -- Cys's Bags: cats (sidebar and sections) / one (every slot in one grid)
     bagCols = 12,            -- One bag: slots per row
-    bagSetStyle = "block",   -- One bag: equipment sets together under the grid / marks (where they are); a color strip either way
+    bagSetStyle = "marks",   -- One bag: equipment sets marked where they are / block (taken out, under the grid); a color strip either way
+    bagSetSort = "bottom",   -- One bag: sorting puts the sets in the last slots (bottom) / the first ones (top)
     bagEmpty = "all",        -- One bag: every empty slot / one (a single slot with the number of free ones)
     bagSplitBags = false,    -- One bag: a heading and a grid per bag
     bagNewMark = true,       -- One bag: gold dot on items that came in since you last closed the bags
@@ -66,6 +67,7 @@ local function DB()
     CysUIDB = CysUIDB or {}
     CysUIDB.automation = CysUIDB.automation or {}
     local db = CysUIDB.automation
+    if not db.bagSetLook then db.bagSetLook, db.bagSetStyle = 1, "marks" end -- once (0.58.87): "block" was the old default
     for k, v in pairs(DEFAULTS) do
         if db[k] == nil then db[k] = v end
     end
@@ -926,7 +928,9 @@ CUI:RegisterPage("Bags", function(page)
     oneOnly.cols = Choose("Columns", "bagCols", cols, Style)
     oneOnly[#oneOnly + 1] = oneOnly.cols
     oneOnly[#oneOnly + 1] = Choose("Equipment sets", "bagSetStyle",
-        { { "block", "Together, under the other slots" }, { "marks", "Stay in their slots" } }, BagsRefresh)
+        { { "marks", "Stay in their slots" }, { "block", "Taken out, in a block below" } }, BagsRefresh)
+    oneOnly[#oneOnly + 1] = Choose("Sort sets to", "bagSetSort",
+        { { "bottom", "Bottom, the last slots" }, { "top", "Top, the first slots" } }, function() end)
     oneOnly[#oneOnly + 1] = Choose("Empty slots", "bagEmpty",
         { { "all", "Show all" }, { "one", "One slot with the number free" } }, BagsRefresh)
     y = y - 4

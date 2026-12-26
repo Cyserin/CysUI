@@ -570,6 +570,7 @@ ONE.sets = {}                -- itemID -> { every set it is in }, in the Equipme
 ONE.order = {}               -- setKey -> 1, 2, 3... (its color, and its place in One bag)
 -- A set is one exact copy per slot, and the game says where that copy is. A second copy you loot is just an item.
 ONE.spots = {}               -- bag * 1000 + slot -> { [setKey] = true }: the set's own copy sits here
+ONE.TAIL = 1000             -- sorting: from this rank on an item belongs in the last slots (sets at the bottom)
 ONE.any = {}                 -- itemID -> { [setKey] = true }: the game can't find that set's copy, so every copy counts
 ONE.memo = {}                -- bag * 1000 + slot -> the list ONE.Of made for it
 
@@ -1328,7 +1329,8 @@ end
 -- One bag: every slot in one grid, like a single big bag (Bags page: Bag style)
 --   Never scrolls and stays small: the window is always exactly as tall as its slots, there are no headings (only a
 --   small gap between groups), and it adds columns by itself before it would get taller than the screen allows.
---   Order: pinned items, the slots, equipment sets (or marked where they are), the reagent bag, the keys (key button).
+--   Order: pinned items, the slots (equipment sets marked where they are, or in a block after them), the reagent bag,
+--   the keys (key button).
 --------------------------------------------------------------------------------
 ONE.GAP, ONE.LINE = 8, 18 -- px between two groups; height of a line of text (bag name, set names)
 -- a bag's name (Split by bag): gold on the left, free slots on the right
@@ -1388,7 +1390,7 @@ function ONE.Chip(i)
 end
 
 function CysBags:LayoutOne()
-    local marks = ONE.Choice("bagSetStyle", "block") == "marks"
+    local marks = ONE.Choice("bagSetStyle", "marks") == "marks" -- set items stay in their slots, with the color strip
     local packed = ONE.Choice("bagEmpty", "all") == "one" -- the empty slots as one slot with a number
     local split = ONE.Choice("bagSplitBags", false)
     local bagFilter = self.bagFilter
@@ -1452,6 +1454,8 @@ function CysBags:LayoutOne()
     for _, list in pairs(slotEntries) do
         for _, e in pairs(list) do for _, k in ipairs(ONE.Of(e) or {}) do have[k] = true end end
     end
+    -- in their slots: the line names every set, worn or not, so putting a set on or off never moves what is under it
+    if marks then for k in pairs(ONE.order) do have[k] = true end end
     local names = {}
     for k in pairs(have) do names[#names + 1] = k end
     sort(names, function(a, b) return (ONE.order[a] or 0) < (ONE.order[b] or 0) end)
@@ -2208,8 +2212,11 @@ do
         -- category order = the order of your sidebar; each equipment set stays together
         local cat = {}
         for i, s in ipairs(SECTIONS) do cat[s.key] = i end
-        for key, at in pairs(ONE.order) do cat[key] = (cat.SETS or 1) + at / 1000 end
-        if cat.SETS then cat.SETS = cat.SETS + 0.9 end
+        -- One bag: the sets get a place of their own, before everything else or in the very last slots (ONE.TAIL and up)
+        local base = cat.SETS or 1
+        if CysBags.one then base = ONE.Choice("bagSetSort", "bottom") == "top" and -1 or ONE.TAIL end
+        for key, at in pairs(ONE.order) do cat[key] = base + at / 1000 end
+        if cat.SETS then cat.SETS = base + 0.9 end
         self.cat = cat
         if CysBags.sortCover then CysBags.sortCover:Show() end
         if header then CysBags:UpdateHeader() end
@@ -2378,6 +2385,13 @@ do
         local want, m = {}, 0
         for i = 1, n do if cur[i] then m = m + 1; want[m] = cur[i] end end
         sort(want, before)
+        if before == SortBefore then -- sets at the bottom: they fill the last slots, the empty ones stay in front of them
+            local to = n
+            while m > 0 and to > m and want[m].rank >= ONE.TAIL do
+                want[to], want[m] = want[m], nil
+                to, m = to - 1, m - 1
+            end
+        end
         local wrong, spare = {}, {}
         for i = 1, n do
             local c, w = cur[i], want[i]
@@ -2515,7 +2529,7 @@ local GUIDE_LINES = {
     "All your bags in one window, split into sections with a filter sidebar. Inside each section items are ordered by quality, then name.",
     "",
     GOLD .. "Equipment Sets|r",
-    "Items saved in Blizzard's Equipment Manager sets are grouped into the Equipment Sets section at the top.",
+    "Items saved in Blizzard's Equipment Manager sets are grouped into the Equipment Sets section at the top. In One bag they stay in their slots with a color strip per set; Sort puts them together in the first or the last slots (Bags page, Sort sets to).",
     "",
     GOLD .. "Moving items between categories|r",
     "Pick an item up and drop it on a category in the sidebar to move it there for good. Drop it on All Items to go back to automatic sorting.",
@@ -3521,15 +3535,19 @@ local function InstallBagHooks()
     -- A toggle (the bag key) flips ours, whatever Blizzard's hidden bags think; an open or close (bank,
     -- mailbox, vendor, Escape...) makes ours match Blizzard's. Calls in the same frame are handled once,
     -- because Blizzard's toggle runs its own open and close calls inside.
-    local pending, toggled, keys = false, false, false
+    -- Only a real "close the bags" may close ours. Putting on or swapping a bag makes Blizzard close and open that one
+    -- bag (CloseBag / OpenBag), so CloseBag isn't followed at all and an open call never closes anything.
+    local pending, toggled, keys, closing = false, false, false, false
     local function Sync()
         pending = false
+        local close = closing
+        closing = false
         if toggled then
             toggled = false
             if keys then keys = false; CysBags:ToggleKeyring() else CysBags:Toggle() end
         elseif BlizzardOpen() then
             CysBags:Open()
-        else
+        elseif close then
             CysBags:Close()
         end
     end
@@ -3538,8 +3556,11 @@ local function InstallBagHooks()
         pending = true
         C_Timer.After(0, Sync)
     end
-    for _, name in ipairs({ "OpenBackpack", "CloseBackpack", "OpenAllBags", "CloseAllBags", "OpenBag", "CloseBag" }) do
-        if _G[name] then hooksecurefunc(name, Later) end
+    for _, name in ipairs({ "OpenBackpack", "OpenAllBags", "OpenBag" }) do
+        if _G[name] then hooksecurefunc(name, function() Later() end) end
+    end
+    for _, name in ipairs({ "CloseBackpack", "CloseAllBags" }) do
+        if _G[name] then hooksecurefunc(name, function() closing = true; Later() end) end
     end
     local function Toggled(id)
         if id ~= nil and not IsOurBag(id) then return end

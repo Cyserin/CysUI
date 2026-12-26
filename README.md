@@ -70,7 +70,7 @@ By hand:
 | `/cysmob` | Give your target's name its own nameplate color |
 | `/cysfish` | Fishing mode on or off: pole on, one key to cast and reel in, weapons back after |
 | `/cysav` | Alterac Valley reputation: what each battle gave you, and about how many are left to Exalted |
-| `/cysready` | Ready check window |
+| `/cysready` | Ready check window, with your own missing consumables to click |
 | `/cuicrates` | Crate Tracker: the cheapest pack for each Waylaid crate, bought and filled a click at a time |
 | `/cuirecruit` | Guild Recruiter |
 | `/crt` | Roll tracker |
@@ -154,7 +154,7 @@ Modules that depend on your class or spec.
 
 | Module | Class / spec |
 | --- | --- |
-| Spell Scout (level-up spells) | Shaman: Earth Warden (tank), Enhancement, Elemental, Restoration. Other classes list every spell their trainer teaches until their guides are added |
+| Spell Scout (level-up spells) | Every class and spec, picked by your talents. Druid also has Bear, Shaman also has Earth Warden (tank) |
 | Totem bar | Shaman |
 | Heal Advisor | Shaman, Priest, Druid, Paladin |
 | Battle Shout alert | Warrior |

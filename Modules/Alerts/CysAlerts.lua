@@ -1546,6 +1546,11 @@ CUI:RegisterPage("Warnings", function(page)
             function() return rc.who end, function(v) rc.who = v end)
         Pick("Rows", 260, { { "all", "Everyone" }, { "problems", "Only problems" } }, function() return rc.show end,
             function(v) rc.show = v; CUI.ReadyCheck.Paint() end)
+        Pick("Your consumables", 260, { { "check", "On every ready check" }, { "window", "Only when the window opens" }, { "off", "Off" } },
+            function() return rc.mine end, function(v) rc.mine = v; CUI.ReadyCheck.Paint() end)
+        Pick("Running out", 260, { { 5, "Under 5 minutes" }, { 10, "Under 10 minutes" }, { 15, "Under 15 minutes" },
+            { 20, "Under 20 minutes" }, { 30, "Under 30 minutes" } }, function() return rc.soon end,
+            function(v) rc.soon = v; CUI.ReadyCheck.Paint() end)
         local open = W.Button(page, 150, 24, "Open it now")
         open:SetPoint("TOPLEFT", 4, y)
         open:SetScript("OnClick", function() if not CysUI.Home.Tool("ready") then SlashCmdList.CYSREADY() end end)
