@@ -582,12 +582,14 @@ SlashCmdList["CYSUI"] = function(msg)
         if CUI.ShowWelcome then CUI:ShowWelcome() end
     elseif msg == "layout" or msg == "move" or msg == "unlock" then
         if CUI.ToggleLayout then CUI:ToggleLayout() end
+    elseif msg == "keys" or msg == "keybinds" or msg == "bind" then
+        CUI.KeybindMode.Toggle()
     elseif msg == "" or msg == "home" then
         if CUI.ToggleConfig then CUI:ToggleConfig() end -- CysUI Home
     elseif msg == "settings" or msg == "config" or msg == "options" then
         if CUI.OpenConfig then CUI:OpenConfig("General") end
     else
-        CUI:Print("Commands: /cui (CysUI Home)  /cui settings  /cui layout (move and resize)  /cui debug  /cui reload")
+        CUI:Print("Commands: /cui (CysUI Home)  /cui settings  /cui layout (move and resize)  /ckb (keybinds)  /cui debug  /cui reload")
         CUI:Print("More: /cfriends (friends)  /cysbags  /crt (rolls)  /cystotems  /cysraid  /way (waypoint)  /cuilevel (Spell Scout)  /cuiscan (trainer scan)  /cuirank (Heal Advisor)  /cuibugs (caught errors)")
     end
 end
@@ -598,9 +600,17 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.83",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.84",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.84", date = "2026-12-25",
+              added = {
+                  "Keybind mode: point at an action bar slot and press the key you want on it. Shift, Ctrl, Alt, mouse buttons and the wheel all work, right-click clears a slot, and slots without a key are darker so you spot them. If the key did something else before, the window tells you what. Open it with /ckb, the Keybinds button at the bottom of CysUI Home, or on the Action Bars page.",
+              },
+              fixed = {
+                  "Action bars: after changing a keybind, the key text on the button kept the game's own size and long form until a /reload.",
+              },
+            },
             { version = "0.58.83", date = "2026-12-25",
               fixed = {
                   "Login error: 0.58.82 caused a 'CysUI was not allowed to call the protected function' error every time you logged in or reloaded. It came from showing a ping's icon on the unit frames, which the game doesn't let addons do, so the icon is out. Pinging somebody through their frame is still there.",

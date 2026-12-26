@@ -55,6 +55,7 @@ By hand:
 | `/cui` | CysUI Home: every command, your favorites, all your characters and the settings in one window. What you open from it stays inside it |
 | `/cui settings` | Straight to the settings: a page per module, every feature has a switch |
 | `/cui layout` | Layout mode: drag and resize every HUD piece, snap to the grid |
+| `/ckb` | Keybind mode: point at an action bar slot and press the key you want on it |
 | `/cui debug` | Prints client version and feature checks (include this in bug reports) |
 | `/cfriends` | Friends window |
 | `/cysbags` | Bags |

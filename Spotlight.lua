@@ -17,13 +17,13 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.83", -- shown on the page and the pop-up
-    also = { ["Warnings"] = { "Ask your Warrior for Battle Shout (other classes)" } }, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
+    version = "0.58.84", -- shown on the page and the pop-up
+    also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
-        { title = "Ping people on your frames", since = "0.58.82", page = "Raid Frames", module = "raidframes",
-          icon = "Interface\\Icons\\Ability_Hunter_SniperShot",
-          text = "Put the mouse on a target, party or raid frame and press the game's ping key to ping that person.",
-          where = "On already. The key is in the game's own Keybindings, under Ping System." },
+        { title = "Keybind mode", since = "0.58.84", page = "Action Bars", module = "actionbars",
+          icon = "Interface\\Icons\\INV_Misc_Key_03", lines = { "Set keys with the mouse" },
+          text = "Point at an action bar slot and press the key you want on it. No more searching the game's keybinding list.",
+          where = "Type /ckb, or press Keybinds at the bottom of CysUI Home." },
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do

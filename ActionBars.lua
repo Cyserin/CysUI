@@ -339,6 +339,17 @@ local function SkinButton(b)
         if name then name:Hide() end
     end
     if DB().shortKeys then UpdateKeyText(b) end
+    -- a changed keybind: the game writes the key anew in its own size and spot
+    for _, m in ipairs({ "UpdateHotkeys", "SetHotkeys" }) do
+        if hk and type(b[m]) == "function" then
+            hooksecurefunc(b, m, function()
+                SizeKey(hk)
+                hk:ClearAllPoints()
+                hk:SetPoint("TOPRIGHT", b, "TOPRIGHT", -1, -2)
+                if DB().shortKeys then UpdateKeyText(b) end
+            end)
+        end
+    end
 end
 
 --------------------------------------------------------------------------------
@@ -467,7 +478,7 @@ end
 
 local function FadeTick(bar)
     -- stay visible while the mouse is on the bar, or while you're carrying a spell / item / macro
-    local show = MouseIsOverBar(bar) or (GetCursorInfo and GetCursorInfo() ~= nil)
+    local show = MouseIsOverBar(bar) or (GetCursorInfo and GetCursorInfo() ~= nil) or CUI.KeybindMode.active
     local target = show and 1 or 0
     local current = bar.alpha or 1
     if math.abs(target - current) < 0.05 then current = target else current = current + (target - current) * 0.5 end
@@ -964,6 +975,324 @@ function AB.Enable()
     end)
 end
 
+--------------------------------------------------------------------------------
+-- Keybind mode (/ckb, or the Keybinds button in CysUI Home): point at a slot and press the key you want on it
+--   * our own see-through buttons lie over the slots while it is on, so nothing on the bars is cast or dragged and
+--     none of the game's buttons are touched; the keys themselves are the game's normal keybinds
+--   * a new key takes the place of the slot's first key (a second key set in the game's own window stays); if the key
+--     did something else before, the window says what
+--   * Done, Escape and a starting fight save. Undo all goes back to the last saved keys
+--------------------------------------------------------------------------------
+do
+    local KB = { covers = {} }
+    CUI.KeybindMode = KB
+    local COMMAND = { main = "ACTIONBUTTON", bl = "MULTIACTIONBAR1BUTTON", br = "MULTIACTIONBAR2BUTTON", right = "MULTIACTIONBAR3BUTTON",
+                      right2 = "MULTIACTIONBAR4BUTTON", bar6 = "MULTIACTIONBAR5BUTTON", bar7 = "MULTIACTIONBAR6BUTTON",
+                      bar8 = "MULTIACTIONBAR7BUTTON", pet = "BONUSACTIONBUTTON", stance = "SHAPESHIFTBUTTON" }
+    local MODIFIER = { LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true, LALT = true, RALT = true, LMETA = true, RMETA = true,
+                       SHIFT = true, CTRL = true, ALT = true, META = true, UNKNOWN = true }
+    local panel, over -- over = the slot under the mouse
+    local waiting     -- the fight started before the keys could be saved
+
+    -- the game keeps keys apart per "context"; the bars have none today, asked for anyway like its own window does
+    local function Context(action)
+        local C = C_KeyBindings
+        return C and C.GetBindingContextForAction and C.GetBindingContextForAction(action) or nil
+    end
+    local function Keys(action) return GetBindingKey(action, nil, Context(action)) end
+    local function Long(key) return key and (GetBindingText(key) or key) end
+    local function Short(key)
+        local text = GetBindingText(key, 1) or key
+        return DB().shortKeys and Shorten(text) or text
+    end
+    -- "Bar 2, slot 3" for one of the bars' own keybinds, else the game's name for it
+    local function ActionName(action)
+        for key, prefix in pairs(COMMAND) do
+            local i = action:match("^" .. prefix .. "(%d+)$")
+            if i then return DEFS[key].short .. ", slot " .. i end
+        end
+        return _G["BINDING_NAME_" .. action] or action
+    end
+
+    local function Say(text, bad)
+        panel.said:SetText(text or "")
+        local c = bad and { 1, 0.45, 0.4 } or T.accent
+        panel.said:SetTextColor(c[1], c[2], c[3])
+    end
+
+    local function Tip(c)
+        GameTooltip:SetOwner(c, "ANCHOR_TOP", 0, 6)
+        GameTooltip:SetText(ActionName(c.action), T.accent[1], T.accent[2], T.accent[3])
+        local k1, k2 = Keys(c.action)
+        if k1 then
+            GameTooltip:AddLine(Long(k1) .. (k2 and "  and  " .. Long(k2) or ""), 1, 1, 1)
+            GameTooltip:AddLine("Press a key to change it, right-click to clear it.", 0.63, 0.65, 0.69)
+        else
+            GameTooltip:AddLine("No key yet. Press the one you want.", 0.63, 0.65, 0.69)
+        end
+        GameTooltip:Show()
+    end
+
+    local function Paint(c)
+        local k1, k2 = Keys(c.action)
+        c.key:SetText(k1 and Short(k1) or "")
+        c.key2:SetText(k2 and Short(k2) or "")
+        local hot = c == over
+        W.SetBorder(c.edges, hot and T.accent or k1 and T.tint or T.line)
+        if hot then c.bg:SetColorTexture(T.accent[1], T.accent[2], T.accent[3], 0.35)
+        else c.bg:SetColorTexture(0, 0, 0, k1 and 0.2 or 0.6) end -- slots without a key are the dark ones
+    end
+
+    -- Put a key on a slot. Answers whether the game took it.
+    local function Bind(action, key)
+        local ctx = Context(action)
+        local k1, k2 = Keys(action)
+        local was = GetBindingAction(key, nil, ctx)
+        if was == action then Say(Long(key) .. " is already on " .. ActionName(action) .. ".") return true end
+        if was == "" then was = nil end
+        local w1, w2
+        if was then w1, w2 = GetBindingKey(was, nil, ctx) end
+        if k1 then SetBinding(k1, nil, ctx) end
+        if k2 then SetBinding(k2, nil, ctx) end
+        SetBinding(key, nil, ctx)
+        local ok = SetBinding(key, action, ctx)
+        if not ok then -- not a key this can have (some only work with the wheel): everything back as it was
+            if was then
+                for _, k in ipairs({ w1 or false, w2 or false }) do if k then SetBinding(k, was, ctx) end end
+            end
+            if k1 then SetBinding(k1, action, ctx) end
+        end
+        if k2 then SetBinding(k2, action, ctx) end
+        if not ok then
+            Say("The game doesn't allow " .. Long(key) .. " here.", true)
+        elseif was then
+            local left = GetBindingKey(was, nil, ctx)
+            Say(Long(key) .. " is now " .. ActionName(action) .. ". It was " .. ActionName(was)
+                .. (left and ", which still has " .. Long(left) or ", which has no key now") .. ".")
+        else
+            Say(Long(key) .. " is now " .. ActionName(action) .. ".")
+        end
+        return ok
+    end
+    local function Clear(action)
+        local ctx = Context(action)
+        local k1, k2 = Keys(action)
+        if not k1 then Say(ActionName(action) .. " has no key.") return end
+        SetBinding(k1, nil, ctx)
+        if k2 then SetBinding(k2, nil, ctx) end
+        Say(ActionName(action) .. " has no key now.")
+    end
+
+    -- a key, wheel step or mouse button while the mouse is on a slot
+    local function Press(c, key)
+        if InCombatLockdown() then return end
+        Bind(c.action, (IsAltKeyDown() and "ALT-" or "") .. (IsControlKeyDown() and "CTRL-" or "") .. (IsShiftKeyDown() and "SHIFT-" or "")
+            .. (IsMetaKeyDown and IsMetaKeyDown() and "META-" or "") .. key)
+        KB.Refresh()
+    end
+
+    local function Cover(i)
+        local c = KB.covers[i]
+        if c then return c end
+        c = CreateFrame("Button", nil, panel.slots)
+        c:SetFrameStrata("DIALOG")
+        c.bg = W.Texture(c, "BACKGROUND", { 0, 0, 0, 0.5 })
+        c.bg:SetAllPoints()
+        c.edges = W.Border(c, 1, T.line, "BORDER")
+        -- same size and spot as the button's own keybind text, so the two read as one
+        c.key = c:CreateFontString(nil, "OVERLAY")
+        c.key:SetPoint("TOPRIGHT", -1, -2)
+        c.key2 = c:CreateFontString(nil, "OVERLAY")
+        c.key2:SetFont(CysUICompat.Font(), CysUICompat.FontSize(9), "OUTLINE")
+        c.key2:SetPoint("BOTTOMLEFT", 2, 2)
+        c.key2:SetTextColor(0.75, 0.75, 0.75)
+        c:EnableMouseWheel(true)
+        c:SetScript("OnEnter", function(s)
+            local old = over
+            over = s
+            if old and old ~= s then Paint(old) end
+            Paint(s); Tip(s)
+        end)
+        c:SetScript("OnLeave", function(s)
+            if over == s then over = nil end
+            Paint(s)
+            GameTooltip:Hide()
+        end)
+        c:SetScript("OnMouseWheel", function(s, delta) Press(s, delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN") end)
+        c:SetScript("OnMouseDown", function(s, button)
+            if button == "LeftButton" then
+                Say("Keep the mouse there and press the key you want.")
+            elseif button == "RightButton" then
+                if not InCombatLockdown() then Clear(s.action); KB.Refresh() end
+            else
+                local n = button == "MiddleButton" and "3" or button:match("^Button(%d+)$")
+                if n then Press(s, "BUTTON" .. n) end
+            end
+        end)
+        KB.covers[i] = c
+        return c
+    end
+
+    -- lay a cover over every slot on screen
+    function KB.Refresh()
+        if not KB.active then return end
+        local n = 0
+        for _, key in ipairs(ORDER) do
+            local def, bar = DEFS[key], AB.bars[key]
+            local list = ButtonsFor(def)
+            for i, b in ipairs(list) do
+                if def.alt and i > (GetNumShapeshiftForms and GetNumShapeshiftForms() or i) then break end
+                local slot = bar and bar.slots[i] -- also there when the game hides an empty button
+                local on
+                if bar then on = DB().bars[key].enabled and bar.container:IsVisible() and slot ~= nil else on = b:IsVisible() end
+                if on then
+                    n = n + 1
+                    local c = Cover(n)
+                    c.action = COMMAND[key] .. i
+                    c:ClearAllPoints()
+                    c:SetAllPoints(slot or b)
+                    c.key:SetFont(CysUICompat.Font(), CysUICompat.FontSize(DB().keySize or 11), "OUTLINE")
+                    Paint(c)
+                    c:Show()
+                end
+            end
+        end
+        for i = n + 1, #KB.covers do
+            if over == KB.covers[i] then over = nil; GameTooltip:Hide() end
+            KB.covers[i]:Hide()
+        end
+        if over then Tip(over) end
+        return n
+    end
+
+    local function Save()
+        if InCombatLockdown() then waiting = true return end
+        waiting = nil
+        SaveBindings(GetCurrentBindingSet())
+    end
+
+    local function Build()
+        local f = CreateFrame("Frame", "CysUIKeybindPanel", UIParent)
+        f:SetSize(400, 166)
+        f:SetPoint("CENTER", UIParent, "CENTER", 0, 200)
+        f:SetFrameStrata("FULLSCREEN_DIALOG")
+        f:SetClampedToScreen(true)
+        f:SetMovable(true)
+        f:EnableMouse(true)
+        f:RegisterForDrag("LeftButton")
+        f:SetScript("OnDragStart", f.StartMoving)
+        f:SetScript("OnDragStop", f.StopMovingOrSizing)
+        f:Hide()
+        W.Texture(f, "BACKGROUND", T.bg, 1):SetAllPoints()
+        W.Border(f, 1, T.border, "BORDER")
+        f.slots = CreateFrame("Frame", nil, f)
+        f.slots:SetAllPoints(UIParent)
+
+        local title = W.Text(f, 13, T.accent)
+        title:SetPoint("TOPLEFT", 14, -12)
+        title:SetText("Keybind mode")
+        f.set = W.Text(f, 11, W.GREY, "RIGHT")
+        f.set:SetPoint("TOPRIGHT", -14, -14)
+        local help = W.Text(f, 11, T.desc)
+        help:SetPoint("TOPLEFT", 14, -34)
+        help:SetWidth(372)
+        help:SetText("Point at a slot and press the key you want, with Shift, Ctrl or Alt if you like. Mouse buttons and the wheel work too. Right-click a slot to clear it.")
+        f.said = W.Text(f, 12, T.accent)
+        f.said:SetPoint("TOPLEFT", help, "BOTTOMLEFT", 0, -10)
+        f.said:SetWidth(372)
+
+        local done = W.Button(f, 110, 24, "Done", true)
+        done:SetPoint("BOTTOMRIGHT", -14, 12)
+        done:SetScript("OnClick", function() KB.Stop() end)
+        local undo = W.Button(f, 110, 24, "Undo all")
+        undo:SetPoint("RIGHT", done, "LEFT", -8, 0)
+        undo:SetScript("OnClick", function()
+            if InCombatLockdown() then return end
+            LoadBindings(GetCurrentBindingSet())
+            Say("Everything is back to how it was when you opened this.")
+            KB.Refresh()
+        end)
+
+        f:EnableKeyboard(true)
+        f:SetPropagateKeyboardInput(true)
+        f:SetScript("OnKeyDown", function(self, key)
+            if InCombatLockdown() then return end -- the game guards the next line in a fight
+            local ours = false
+            if key == "ESCAPE" then ours = true
+            elseif over and not MODIFIER[key] and GetBindingAction(key) ~= "SCREENSHOT" then ours = true end
+            self:SetPropagateKeyboardInput(not ours) -- everything else still reaches the game: you can walk around
+            if not ours then return end
+            if key == "ESCAPE" then
+                self:SetPropagateKeyboardInput(false)
+                KB.Stop()
+            else
+                Press(over, key)
+            end
+        end)
+        f:SetScript("OnHide", function() KB.Stop() end)
+        return f
+    end
+
+    function KB.Start()
+        if KB.active then return end
+        if InCombatLockdown() then CUI:Print("Keybind mode has to wait until the fight is over.") return end
+        if CUI.layoutMode then CUI:Print("Close Layout mode first.") return end
+        EnsureDB()
+        panel = panel or Build()
+        KB.active = true
+        -- what this was opened from comes back with Done
+        KB.back = nil
+        if CUI.Home and CysUIHomeFrame and CysUIHomeFrame:IsShown() then KB.back = "home"
+        elseif CysUIConfigFrame and CysUIConfigFrame:IsShown() then KB.back = "settings" end
+        if CUI.Home then CUI.Home.Close() end
+        if CysUIConfigFrame then CysUIConfigFrame:Hide() end
+        Say("")
+        panel.set:SetText(GetCurrentBindingSet() == 2 and "Keys of this character only" or "Keys of all your characters")
+        panel:Show()
+        if KB.Refresh() == 0 then Say("No action bars on screen.", true) end
+    end
+
+    function KB.Stop(fight)
+        if not KB.active then return end
+        KB.active, over = false, nil
+        GameTooltip:Hide()
+        panel:Hide()
+        Save()
+        if fight then
+            CUI:Print("Keybind mode closed because a fight started. Your keys are saved.")
+        elseif KB.back == "home" then
+            CUI.Home.Open(CUI.Home.last or "home")
+        elseif KB.back == "settings" then
+            CysUIConfigFrame:Show()
+        end
+    end
+    function KB.Toggle() if KB.active then KB.Stop() else KB.Start() end end
+
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_LOGOUT", "UPDATE_BINDINGS", "PET_BAR_UPDATE",
+                         "UPDATE_SHAPESHIFT_FORMS" }) do pcall(ev.RegisterEvent, ev, e) end
+    local queued
+    ev:SetScript("OnEvent", function(_, e)
+        if e == "PLAYER_REGEN_ENABLED" then
+            if waiting then Save() end
+        elseif not KB.active then
+            return
+        elseif e == "PLAYER_REGEN_DISABLED" then
+            KB.Stop(true)
+        elseif e == "PLAYER_LOGOUT" then
+            Save() -- a /reload with the window still open
+        elseif not queued then -- after the bars have laid themselves out
+            queued = true
+            C_Timer.After(0.3, function() queued = nil; KB.Refresh() end)
+        end
+    end)
+    hooksecurefunc(CUI, "SetLayoutMode", function(_, on) if on then KB.back = nil; KB.Stop() end end)
+
+    SLASH_CYSKEYBIND1 = "/ckb"
+    SLASH_CYSKEYBIND2 = "/cuikeys"
+    SlashCmdList.CYSKEYBIND = function() KB.Toggle() end
+end
+
 CUI:RegisterModule({
     key = "actionbars",
     name = "Action Bars",
@@ -1047,6 +1376,13 @@ CUI:RegisterPage("Action Bars", function(page)
         cb:SetPoint("TOPLEFT", 4, y)
         y = y - 26
     end
+    local keysLabel = W.Text(page, 12, T.text)
+    keysLabel:SetPoint("TOPLEFT", 4, y - 4)
+    keysLabel:SetText("Set keys with the mouse")
+    local keys = W.Button(page, 130, 22, "Keybind mode")
+    keys:SetPoint("TOPLEFT", 320, y)
+    keys:SetScript("OnClick", function() CUI.KeybindMode.Start() end)
+    y = y - 30
     Check("Short key text (S1, C2, WU)", "shortKeys", function() AB:RefreshKeys() end)
     W.Stepper(page, "Key text size", function() return db.keySize end, function(v)
         db.keySize = v

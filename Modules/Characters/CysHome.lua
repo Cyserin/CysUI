@@ -1729,13 +1729,19 @@ local function Build()
     W.Texture(footer, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 1 }):SetAllPoints()
     local fline = W.Texture(footer, "BORDER", T.line)
     fline:SetPoint("TOPLEFT"); fline:SetPoint("TOPRIGHT"); fline:SetHeight(1)
-    f.hint = Text(footer, 13, GREY, "LEFT", 860)
+    f.hint = Text(footer, 13, GREY, "LEFT", 850)
     f.hint:SetPoint("LEFT", 14, 0)
     local layout = W.Button(footer, 100, 26, "Layout mode")
     layout:SetPoint("RIGHT", -14, 0)
     layout:SetScript("OnClick", function()
         if InCombatLockdown() then Home.Say("Layout mode has to wait until the fight is over.") return end
         CUI:SetLayoutMode(true) -- hides Home, and brings it back with Done
+    end)
+    local keys = W.Button(footer, 100, 26, "Keybinds")
+    keys:SetPoint("RIGHT", layout, "LEFT", -8, 0)
+    keys:SetScript("OnClick", function()
+        if InCombatLockdown() then Home.Say("Keybinds have to wait until the fight is over.") return end
+        CUI.KeybindMode.Start() -- hides Home too
     end)
 
     f.left = BuildLeft(f)
