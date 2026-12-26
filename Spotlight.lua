@@ -17,9 +17,13 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.85", -- shown on the page and the pop-up
+    version = "0.58.86", -- shown on the page and the pop-up
     also = { ["Unit Frames"] = { "Show target of target when alone too" } }, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Minimap Button avoids the quest tracker", since = "0.58.86", page = "Minimap Button", module = "mmbuttons",
+          icon = "Interface\\Icons\\INV_Misc_Map_01",
+          text = "Set to Above / below, the addon button panel opens on the side where the quest tracker isn't in the way.",
+          where = "Minimap Button page, Open the panel." },
         { title = "Best Dungeons without grey dungeons", since = "0.58.85", page = "Modules",
           icon = "Interface\\Icons\\INV_Misc_Map_01",
           text = "Dungeons where most enemies are grey for you are no longer suggested. Point at a dungeon to see its enemy levels.",

@@ -59,6 +59,7 @@ local panel = CreateFrame("Frame", nil, holder) -- background, sized to what is 
 panel:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
 panel:SetPoint("TOPRIGHT", holder, "TOPRIGHT", 0, 0)
 panel:SetHeight(30)
+holder.cysBody = panel -- the part that is really filled, for windows that keep clear of the tracker
 panel.bg = W.Texture(panel, "BACKGROUND", { T.bg[1], T.bg[2], T.bg[3], 0.82 })
 panel.bg:SetAllPoints()
 panel.edges = W.Border(panel, 1, T.border, "BORDER")

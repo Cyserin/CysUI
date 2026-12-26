@@ -600,9 +600,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.85",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.86",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.86", date = "2026-12-26",
+              fixed = {
+                  "Minimap Button: with Open the panel set to Above / below, the panel opened behind the quest tracker. It now opens on the other side of the button when the tracker is in the way, and always shows in front of it.",
+              },
+            },
             { version = "0.58.85", date = "2026-12-26",
               improved = {
                   "Best Dungeons: dungeons you have outleveled are gone from Right for my level. A dungeon leaves the list, and your Favorites in CysUI Home, once most of its enemies are grey for you. Point at a dungeon to see its enemy levels. Any level still shows them all.",

@@ -64,6 +64,20 @@ end
 -- Layout of the panel
 --------------------------------------------------------------------------------
 local PAD, GAP = 6, 4
+local LEVEL = 60 -- the panel's frame level: above the quest tracker (20 and up), its buttons above that
+
+-- LibDBIcon locks its buttons to a frame level of 8. The lock is taken off in e.raise; should a button stay low
+-- anyway, the whole panel goes down to where every button is sure to draw on top of it (behind the quest tracker)
+local function KeepOnTop(list)
+    for _, e in ipairs(list) do
+        if e.btn:GetFrameLevel() <= e.plate:GetFrameLevel() then
+            if panel:GetFrameLevel() <= 4 then return end
+            panel:SetFrameLevel(4)
+            for _, o in ipairs(MB.entries) do o.plate:SetFrameLevel(5); o.raise() end
+            return
+        end
+    end
+end
 
 function MB:Layout()
     if not panel then return end
@@ -108,12 +122,51 @@ function MB:Layout()
         end
         e.setPoint(e.btn, "CENTER", e.plate, "CENTER", -dx, -dy) -- offsets are in the button's own (scaled) units
     end
+    KeepOnTop(list)
     if n == 0 then
         panel.empty:Show()
         panel:SetSize(190, 40)
     else
         panel.empty:Hide()
     end
+end
+
+-- The space a frame takes on the screen, in UIParent units: left, right, bottom, top
+local function Box(f)
+    if not (f and f.IsVisible and f:IsVisible() and f.GetRect) then return end
+    local l, b, w, h = f:GetRect()
+    if not (l and w and h) or w < 2 or h < 2 then return end
+    local s = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    return l * s, (l + w) * s, b * s, (b + h) * s
+end
+
+-- What the panel should not open on top of: our quest tracker (its list, not the taller box it can grow in),
+-- or else the game's own tracker, piece by piece because its frame is taller than what it shows
+local function Trackers()
+    local own = _G.CysQuestTracker
+    if own and own:IsVisible() then return { own.cysBody or own } end
+    local ot, list = _G.ObjectiveTrackerFrame, {}
+    if ot and ot:IsVisible() and ot:GetAlpha() > 0 then
+        list[1] = ot.Header
+        for _, m in ipairs(ot.modules or {}) do list[#list + 1] = m end
+    end
+    return list
+end
+
+-- How much of the panel would lie over a tracker or off the screen, opened below or above the button
+local function Blocked(below, right)
+    local bl, br, bb, bt = Box(button)
+    if not bl then return 0 end
+    local w, h = panel:GetSize()
+    local l = right and br - w or bl
+    local t = below and bb - 4 or bt + 4 + h
+    local b = t - h
+    local bad = (max(0, -b) + max(0, t - UIParent:GetHeight())) * w
+    for _, f in ipairs(Trackers()) do
+        local fl, fr, fb, ft = Box(f)
+        if fl then bad = bad + max(0, min(l + w, fr) - max(l, fl)) * max(0, min(t, ft) - max(b, fb)) end
+    end
+    return bad
 end
 
 local function Reanchor()
@@ -133,6 +186,8 @@ local function Reanchor()
     end
     local below = by > sh / 2
     local right = bx > sw / 2
+    -- the quest tracker (or the edge of the screen) is in the way there: use the other side if that is freer
+    if Blocked(not below, right) < Blocked(below, right) then below = not below end
     local pt = (below and "TOP" or "BOTTOM") .. (right and "RIGHT" or "LEFT")
     local rel = (below and "BOTTOM" or "TOP") .. (right and "RIGHT" or "LEFT")
     panel:SetPoint(pt, button, rel, 0, below and -4 or 4)
@@ -192,9 +247,13 @@ local function Capture(name, btn)
         for _, c in ipairs({ f:GetChildren() }) do Raise(c, level + 1) end
     end
     e.raise = function()
+        local level = panel:GetFrameLevel() + 4
+        -- a locked button ignores a new level, so unlock it first
+        if base.SetFixedFrameStrata then base.SetFixedFrameStrata(btn, false) end
+        if base.SetFixedFrameLevel then base.SetFixedFrameLevel(btn, false) end
         e.setStrata(btn, panel:GetFrameStrata())
-        e.setLevel(btn, 8)
-        for _, c in ipairs({ btn:GetChildren() }) do Raise(c, 9) end
+        e.setLevel(btn, level)
+        for _, c in ipairs({ btn:GetChildren() }) do Raise(c, level + 1) end
     end
     e.raise()
     -- LibDBIcon puts its buttons back on the minimap's layer; keep them above the panel
@@ -283,10 +342,9 @@ function MB.Enable()
     CUI:RegisterMovable(button, "mmbutton", "Minimap Button", { point = "TOPRIGHT", x = -170, y = -174, scalable = false })
 
     panel = CreateFrame("Frame", "CysUIMinimapPanel", UIParent)
-    -- LibDBIcon pins its buttons to MEDIUM / level 8, so the panel sits just under that
-    -- and the buttons draw on top of it whatever the addons do
+    -- same layer as the quest tracker but in front of it; every button it takes is lifted above it (e.raise)
     panel:SetFrameStrata("MEDIUM")
-    panel:SetFrameLevel(4)
+    panel:SetFrameLevel(LEVEL)
     panel:SetClampedToScreen(true)
     panel:EnableMouse(true)
     panel:Hide()
