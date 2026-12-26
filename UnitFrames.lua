@@ -982,8 +982,8 @@ end
 
 UF.HideBlizzard = HideBlizzard
 
--- Target of target: alone without a pet, an enemy's target is always you, so the frame stays hidden then
--- (totSolo = true shows it anyway). The game runs the rule itself, so it works in combat.
+-- Target of target: there whenever your target has one. totSolo = false hides it while you are alone without a pet (off
+-- by default: a mob can be fighting somebody outside your group). The game runs the rule itself, so it works in combat.
 -- The game often says nothing when a mob turns to somebody outside your group, or says it before it knows who that
 -- is, so the frame is filled again when it comes up and four times a second while it is there (the game's own does so too).
 local AfterCombat
@@ -999,7 +999,7 @@ function UF.WatchToT()
     if InCombatLockdown() then AfterCombat(UF.WatchToT) return end
     if RegisterStateDriver and UnregisterStateDriver then
         local rule = "[@targettarget,exists] show; hide"
-        if not DB().totSolo then rule = "[nogroup,nopet,harm] hide; " .. rule end
+        if DB().totSolo == false then rule = "[nogroup,nopet,harm] hide; " .. rule end
         RegisterStateDriver(f, "visibility", rule)
     elseif RegisterUnitWatch then
         RegisterUnitWatch(f)
@@ -2009,7 +2009,7 @@ CUI:RegisterPage("Unit Frames", function(page)
         UF.DockToT()
         if CUI.RaidDebuffs and CUI.RaidDebuffs.Refresh then CUI.RaidDebuffs.Refresh() end
     end
-    local tot = W.Checkbox(page, "Show target of target when alone too", function() return db.totSolo end,
+    local tot = W.Checkbox(page, "Show target of target when alone too", function() return db.totSolo ~= false end,
         function(on) db.totSolo = on and true or false; UF.WatchToT() end)
     tot:SetPoint("TOPLEFT", 4, y - 4)
     y = y - 32

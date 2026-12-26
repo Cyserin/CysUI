@@ -18,7 +18,7 @@ local T = W.T
 
 local SPOTLIGHT = {
     version = "0.58.84", -- shown on the page and the pop-up
-    also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
+    also = { ["Unit Frames"] = { "Show target of target when alone too" } }, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
         { title = "Keybind mode", since = "0.58.84", page = "Action Bars", module = "actionbars",
           icon = "Interface\\Icons\\INV_Misc_Key_03", lines = { "Set keys with the mouse" },

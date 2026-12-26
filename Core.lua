@@ -609,6 +609,7 @@ if CysChangelog then
               },
               fixed = {
                   "Action bars: after changing a keybind, the key text on the button kept the game's own size and long form until a /reload.",
+                  "Target of target: it was hidden while you were alone without a pet, so you couldn't see who a mob was on when it fought somebody outside your group. It now shows whenever your target has a target. To hide it when alone, untick 'Show target of target when alone too' under Unit Frames.",
               },
             },
             { version = "0.58.83", date = "2026-12-25",
