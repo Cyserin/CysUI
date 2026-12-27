@@ -15,6 +15,11 @@ if CysTotemsDB.macros == nil then CysTotemsDB.macros = true end -- new setups ge
 if CysTotemsDB.alertExpiring == nil then CysTotemsDB.alertExpiring = true end
 if CysTotemsDB.alertGone == nil then CysTotemsDB.alertGone = true end
 local db = CysTotemsDB
+db.style = db.style or "strip"  -- strip | bars | list | classic
+db.edge = db.edge or "dark"     -- dark | color (the Border color, like the Cooldown Manager's icons)
+db.size = db.size or 34         -- height of the icons (not in Classic)
+local floor, max, min = math.floor, math.max, math.min
+local LOOK = { ORANGE = { 1, 0.62, 0.24 }, RED = { 1, 0.15, 0.12 }, LOW = 10 } -- the styles, filled in further down
 
 local f = CreateFrame("Frame", "CysTotemsFrame", UIParent)
 
@@ -46,12 +51,14 @@ local function ShowLockedTotem(box, slot)
     end
     pcall(box.liveIcon.SetTexture, box.liveIcon, icon)
     pcall(box.liveIcon.SetAlphaFromBoolean, box.liveIcon, have, 1, 0)
-    pcall(box.liveEdge.SetAlphaFromBoolean, box.liveEdge, have, 1, 0)
+    if LOOK.New() then box.liveEdge:SetAlpha(0) else pcall(box.liveEdge.SetAlphaFromBoolean, box.liveEdge, have, 1, 0) end
+    local timer
     if GetTotemDuration and box.cd.SetCooldownFromDurationObject then
         local okD, d = pcall(GetTotemDuration, slot)
         if okD and d then
+            timer = d
             if box.cd.SetHideCountdownNumbers then box.cd:SetHideCountdownNumbers(false) end
-            if CysUICompat and CysUICompat.SmallCooldownText and not box.cysCdText then
+            if CysUICompat and CysUICompat.SmallCooldownText and not box.cysCdText and not LOOK.New() then
                 box.cysCdText = true
                 CysUICompat.SmallCooldownText(box.cd, 26)
             end
@@ -59,10 +66,12 @@ local function ShowLockedTotem(box, slot)
         end
     end
     box.timer:SetText("")
+    LOOK.Live(box, have, timer)
 end
 local function HideLockedTotem(box)
     if box.liveIcon then box.liveIcon:SetAlpha(0); box.liveEdge:SetAlpha(0) end
-    if box.cysCdText and box.cd.SetHideCountdownNumbers then box.cd:SetHideCountdownNumbers(true) end
+    if box.live then box.live:SetAlpha(0); box.cd:SetAlpha(1) end
+    if (box.cysCdText or LOOK.New()) and box.cd.SetHideCountdownNumbers then box.cd:SetHideCountdownNumbers(true) end
 end
 
 local function TotemInfo(slot)
@@ -75,7 +84,7 @@ end
 f:SetSize(264, 42)
 f:SetPoint("CENTER", UIParent, "CENTER", 0, 65)
 -- position comes from layout mode (/cui layout)
-CysUI:RegisterMovable(f, "totems", "Totem Tracker", { point = "CENTER", x = 0, y = 65 })
+CysUI:RegisterMovable(f, "totems", "Totem Tracker", { point = "CENTER", x = 0, y = 65, pinOutOfCombat = true })
 
 -- Theme plate: black backing and the UI's border sit around each box, behind the colored status ring
 local W = CysUI.W
@@ -150,7 +159,7 @@ end
 local slots = {}
 local elementData = {
     { key = "earth", name = "Earth", elementID = 2, levelReq = 4,  defaultIcon = "Interface\\Icons\\Spell_Nature_StoneSkinTotem", color = { 0.2, 0.8, 0.2 },
-      isBuff = true, buffNames = { "Stoneskin", "Strength of Earth", "Stoneclaw" },
+      isBuff = true, buffNames = { "Stoneskin", "Strength of Earth" },
       totems = { "Stoneclaw Totem", "Stoneskin Totem", "Earthbind Totem", "Strength of Earth Totem", "Tremor Totem" },
       prefer = { "Strength of Earth Totem", "Stoneskin Totem", "Stoneclaw Totem", "Earthbind Totem" } },
     { key = "fire",  name = "Fire",  elementID = 1, levelReq = 10, defaultIcon = "Interface\\Icons\\Spell_Fire_SearingTotem",     color = { 1.0, 0.3, 0.2 },
@@ -161,7 +170,7 @@ local elementData = {
       totems = { "Healing Stream Totem", "Mana Spring Totem", "Poison Cleansing Totem", "Disease Cleansing Totem", "Fire Resistance Totem", "Mana Tide Totem" },
       prefer = { "Mana Spring Totem", "Healing Stream Totem", "Poison Cleansing Totem", "Disease Cleansing Totem" } },
     { key = "air",   name = "Air",   elementID = 4, levelReq = 30, defaultIcon = "Interface\\Icons\\Spell_Nature_InvisibilityTotem", color = { 0.8, 0.8, 1.0 },
-      isBuff = true, buffNames = { "Grace of Air", "Nature Resistance", "Tranq Air" },
+      isBuff = true, buffNames = { "Grace of Air", "Nature Resistance", "Tranquil Air" },
       totems = { "Grounding Totem", "Nature Resistance Totem", "Sentry Totem", "Windfury Totem", "Grace of Air Totem", "Tranquil Air Totem", "Windwall Totem" },
       prefer = { "Windfury Totem", "Grace of Air Totem", "Nature Resistance Totem", "Tranquil Air Totem" } },
 }
@@ -664,6 +673,334 @@ end)
 dropAll:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 --------------------------------------------------------------------------------
+-- The look: db.style = "strip" (joined icons, a line in the element's color runs down) | "bars" (the time in a slim
+-- bar under each icon) | "list" (small icon + name) | "classic" (single framed icons, the bar as it always was).
+-- The buttons are the same ones in every style and are secure, so they are only sized and moved out of a fight.
+--------------------------------------------------------------------------------
+local INK = { 0.043, 0.051, 0.063 }
+local BAR_H, GAP = 13, 4
+
+function LOOK.New() return db.style ~= "classic" end
+
+-- the status color of a button: the whole edge in Classic; the new styles only show it when something is wrong
+function LOOK.Edge(box, r, g, b, a, warn)
+    box.border:SetColorTexture(r, g, b, a)
+    if box.warn then
+        for _, t in ipairs(box.warn) do t:SetColorTexture(r, g, b, a) end
+        W.ShowBorder(box.warn, warn and true or false)
+    end
+end
+
+local function Bar(box)
+    local s = CreateFrame("StatusBar", nil, box.skin)
+    s:SetFrameLevel(box:GetFrameLevel() + 2)
+    s:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+    s:SetMinMaxValues(0, 1)
+    s:SetAlpha(0)
+    local track = s:CreateTexture(nil, "BACKGROUND")
+    track:SetAllPoints()
+    track:SetColorTexture(0, 0, 0, 0.65)
+    return s
+end
+
+function LOOK.Parts(box)
+    if box.skin then return end
+    box.skin = CreateFrame("Frame", nil, box)
+    box.skin:SetAllPoints()
+    box.skin:SetFrameLevel(box:GetFrameLevel() + 2)
+    box.edges = W.Border(box.skin, 1, W.T.border, "OVERLAY", 1)
+    box.warn = W.Border(box.skin, 2, { 1, 0.1, 0.1, 1 }, "OVERLAY", 2)
+    W.ShowBorder(box.warn, false)
+    box.line, box.live = Bar(box), Bar(box) -- live = runs off the game's own timer while totems are locked in a fight
+    box.name = box.skin:CreateFontString(nil, "OVERLAY")
+    box.name:SetJustifyH("LEFT")
+    box.name:SetWordWrap(false)
+    box.hover = box:CreateTexture(nil, "HIGHLIGHT")
+    box.hover:SetAllPoints()
+    box.hover:SetColorTexture(1, 1, 1, 0.1)
+end
+
+-- the time left runs down in the element's color, orange at the end, red when you are out of its range
+function LOOK.Line(box, left, full, low)
+    if not box.line then return end
+    if not (LOOK.New() and left and full and left > 0) then box.line:SetAlpha(0) return end
+    box.line:SetMinMaxValues(0, full)
+    box.line:SetValue(min(left, full))
+    local c = box.lineColor or { 1, 1, 1 }
+    if left <= low then c = LOOK.ORANGE elseif box.far then c = LOOK.RED end
+    local k = db.style == "bars" and 0.6 or 1 -- darker behind the white time
+    box.line:SetStatusBarColor(c[1] * k, c[2] * k, c[3] * k, 1)
+    box.line:SetAlpha(1)
+end
+
+function LOOK.LowColor() return unpack(LOOK.New() and LOOK.ORANGE or { 1, 0.3, 0.2 }) end
+
+-- locked totem (in a fight): the bar and the color of the time come from the game's duration object
+function LOOK.Live(box, have, d)
+    if not box.live then return end
+    box.line:SetAlpha(0)
+    if not LOOK.New() then box.live:SetAlpha(0) return end
+    local dirs = Enum and Enum.StatusBarTimerDirection or {}
+    local how = Enum and Enum.StatusBarInterpolation or {}
+    local ok = d and box.live.SetTimerDuration
+        and pcall(box.live.SetTimerDuration, box.live, d, how.Immediate or 0, dirs.RemainingTime or 1)
+    if not ok or not pcall(box.live.SetAlphaFromBoolean, box.live, have, 1, 0) then box.live:SetAlpha(0) end
+    if LOOK.curve == nil then
+        LOOK.curve = false
+        if C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor then
+            local okC, c = pcall(C_CurveUtil.CreateColorCurve)
+            if okC and c then
+                if c.SetType and Enum and Enum.LuaCurveType then pcall(c.SetType, c, Enum.LuaCurveType.Step) end
+                local o = LOOK.ORANGE
+                pcall(c.AddPoint, c, 0, CreateColor(o[1], o[2], o[3], 1))
+                pcall(c.AddPoint, c, LOOK.LOW, CreateColor(1, 1, 1, 1))
+                LOOK.curve = c
+            end
+        end
+    end
+    pcall(box.cd.SetAlphaFromBoolean, box.cd, have, 1, 0) -- no number on a slot with nothing down
+    local fs = box.cd.GetCountdownFontString and box.cd:GetCountdownFontString()
+    if fs and d and LOOK.curve and d.EvaluateRemainingDuration then
+        pcall(function() fs:SetTextColor(d:EvaluateRemainingDuration(LOOK.curve):GetRGB()) end)
+    end
+end
+
+-- names in the list: the totem that is down, or your pick. Short ones for the longest, so the time fits beside them
+local SHORT = { ["Strength of Earth"] = "Strength", ["Healing Stream"] = "Healing", ["Poison Cleansing"] = "Poison",
+    ["Disease Cleansing"] = "Disease", ["Fire Resistance"] = "Fire Res.", ["Frost Resistance"] = "Frost Res.",
+    ["Nature Resistance"] = "Nature Res.", ["Tranquil Air"] = "Tranquil" }
+function LOOK.Name(box, name)
+    if not (box.name and db.style == "list") then return end
+    if not name or name == "" then box.name:SetText(box.data and box.data.name or "") return end
+    name = name:gsub(" Totem.*$", ""):gsub(" Weapon$", "")
+    box.name:SetText(SHORT[name] or name)
+end
+-- in a fight the name of the totem that is down is locked, so your own casts tell which one it is
+function LOOK.Cast(spellID)
+    if IsSecret(spellID) or not spellID then return end
+    local ok, cast = pcall(GetSpellInfo, spellID)
+    if not ok or IsSecret(cast) or not cast then return end
+    for _, box in ipairs(slots) do
+        if spellID == CALL.ID then
+            if db.dropAll[box.data.key] ~= false then box.cast = box.chosen end
+        else
+            for _, t in ipairs(box.data.totems) do if t == cast then box.cast = cast end end
+        end
+    end
+end
+
+-- an icon cut to the shape of its button, never squeezed
+local function Crop(tex, w, h)
+    local u, v = 0.42, 0.42
+    if w > h then v = u * h / w else u = v * w / h end
+    tex:SetTexCoord(0.5 - u, 0.5 + u, 0.5 - v, 0.5 + v)
+end
+
+local function Font(fs, size) fs:SetFont(CysUICompat.Font(), CysUICompat.FontSize(size), "OUTLINE") end
+
+-- one button in the current style (w x h = its size)
+function LOOK.Dress(box, w, h)
+    LOOK.Parts(box)
+    local style, new = db.style, LOOK.New()
+    box:SetSize(w, h)
+    box.plate:SetShown(not new)
+    box.border:SetShown(not new)
+    box.skin:SetShown(new)
+    box.hover:SetAlpha(new and 1 or 0)
+    box.bg:SetColorTexture(new and INK[1] or 0, new and INK[2] or 0, new and INK[3] or 0, 1)
+    W.SetBorder(box.edges, db.edge == "color" and W.T.tint or W.T.border)
+
+    local list, bars = style == "list", style == "bars"
+    local iw, ih = w - 2, h - 2
+    if bars then ih = h - 2 - BAR_H elseif list then iw = h - 2 end
+    if not new then iw, ih = w - 4, h - 4 end
+    local inset = new and 1 or 2
+    box.icon:ClearAllPoints()
+    box.icon:SetPoint("TOPLEFT", inset, -inset)
+    box.icon:SetPoint("BOTTOMRIGHT", box, "TOPLEFT", inset + iw, -inset - ih)
+    Crop(box.icon, iw, ih)
+    if box.liveIcon then Crop(box.liveIcon, iw, ih) end
+    if box.quad then
+        for i, t in ipairs(box.quad) do
+            local col, row = (i - 1) % 2, floor((i - 1) / 2)
+            t:ClearAllPoints()
+            if new then
+                local qw, qh = iw / 2, ih / 2
+                t:SetSize(qw, qh)
+                t:SetPoint("TOPLEFT", box, "TOPLEFT", 1 + col * qw, -1 - row * qh)
+                Crop(t, qw, qh)
+            else
+                t:SetSize(14, 14)
+                t:SetPoint("TOPLEFT", box, "TOPLEFT", 3 + col * 15, -3 - row * 15)
+                Crop(t, 14, 14)
+            end
+        end
+    end
+
+    -- the line / the bar that runs down
+    for _, s in ipairs({ box.line, box.live }) do
+        s:ClearAllPoints()
+        s:SetPoint("BOTTOMLEFT", 1, 1)
+        s:SetPoint("BOTTOMRIGHT", -1, 1)
+        s:SetHeight(bars and BAR_H or (list and 2 or 3))
+    end
+    local c, k = box.lineColor or { 1, 1, 1 }, bars and 0.6 or 1
+    box.live:SetStatusBarColor(c[1] * k, c[2] * k, c[3] * k, 1)
+    if not new then box.line:SetAlpha(0); box.live:SetAlpha(0) end
+
+    -- the time: ours, and the game's own number that takes over in a fight, on the same spot
+    local clock = box.cd.GetCountdownFontString and box.cd:GetCountdownFontString()
+    for _, fs in ipairs({ box.timer, clock or nil }) do
+        fs:ClearAllPoints()
+        if bars then
+            fs:SetPoint("CENTER", box, "BOTTOM", 0, 1 + BAR_H / 2)
+        elseif list then
+            fs:SetPoint("RIGHT", box, "RIGHT", -5, 0)
+        elseif new then
+            fs:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -2, 5)
+        elseif fs == box.timer then
+            fs:SetPoint("CENTER", 0, 0)
+        else
+            fs:SetPoint("CENTER", box.cd, "CENTER", 0, 0)
+        end
+        if new then Font(fs, bars and 11 or 12) elseif fs == box.timer then Font(fs, 12) end
+        if fs ~= box.timer and not new then fs:SetTextColor(1, 1, 1) end
+    end
+    box.cysCdText = nil -- Classic sizes the game's number itself the next time it shows
+    box.cd:SetFrameLevel(box:GetFrameLevel() + (new and 4 or 1))
+    box.timer:GetParent():SetFrameLevel(box:GetFrameLevel() + (new and 5 or 3))
+    if box.cd.SetDrawSwipe then box.cd:SetDrawSwipe(not new) end
+    if box.cd.SetDrawBling then box.cd:SetDrawBling(not new) end
+
+    box.name:SetShown(list)
+    if list then
+        Font(box.name, 12)
+        box.name:ClearAllPoints()
+        box.name:SetPoint("LEFT", box, "LEFT", h + 4, 0)
+        if box.quad then box.name:SetText("Drop all") end
+        box.name:SetPoint("RIGHT", box, "RIGHT", box.quad and -4 or -36, 0)
+    end
+    box.label:SetShown(not new or (db.names and not list) or false)
+    box.label:ClearAllPoints()
+    box.label:SetPoint("TOP", box, "BOTTOM", 0, new and -3 or -7)
+end
+
+-- how wide the thing it is attached to is (only when it sits above or under it)
+function LOOK.MatchWidth()
+    if db.match == false or not LOOK.New() then return nil end
+    local key, spot = CysUI:GetAttach("totems")
+    local m = key ~= "none" and CysUI.movers[key]
+    if not m or m.disabled or not (spot:find("^above") or spot:find("^below")) then return nil end
+    local w = m.mover:GetWidth()
+    if not w or IsSecret(w) then return nil end
+    return floor(w / (f:GetScale() or 1) + 0.5)
+end
+
+local function Put(box, x, y, w, h)
+    LOOK.Dress(box, w, h)
+    box:ClearAllPoints()
+    box:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y)
+end
+
+-- sizes and places everything; runs every 0.3 s, does something only when something changed
+function LOOK.Place(vis)
+    if InCombatLockdown() then return end
+    local tail = {}
+    if #vis > 0 and db.showDrop ~= false then tail[1] = dropAll end
+    if db.showImbue ~= false then tail[#tail + 1] = imbueBox end
+    local size, wide = db.size, LOOK.MatchWidth()
+    local sig = strjoin("|", db.style, db.edge, tostring(db.names), size, wide or 0, #vis,
+        tostring(db.showDrop), tostring(db.showImbue), (CysUI:GetAttach("totems")), CysUICompat.Font(), CysUICompat.FontSize(12))
+    if sig == LOOK.sig then return end
+    LOOK.sig = sig
+    dropAll:SetShown(tail[1] == dropAll)
+    imbueBox:SetShown(tail[#tail] == imbueBox)
+
+    local W_, H_
+    if not LOOK.New() then
+        W_, H_ = 264, 42
+        local x = CysUI:GetAttach("totems") ~= "none" and 4 or 0 -- attached: its frames line up with the edge
+        for _, group in ipairs({ vis, tail }) do
+            for _, box in ipairs(group) do Put(box, x, 4, 34, 34); x = x + 44 end
+        end
+    elseif db.style == "list" then
+        H_ = max(20, floor(size * 0.72))
+        W_ = (wide and wide >= 180) and wide or 268
+        local y = 0
+        for _, group in ipairs({ vis, tail }) do -- two beside each other, a single one takes the whole line
+            for i = 1, #group, 2 do
+                if group[i + 1] then
+                    local left = floor((W_ - 2) / 2)
+                    Put(group[i], 0, y, left, H_)
+                    Put(group[i + 1], left + 2, y, W_ - left - 2, H_)
+                else
+                    Put(group[i], 0, y, W_, H_)
+                end
+                y = y + H_ + 2
+            end
+        end
+        H_ = max(y - 2, 20)
+    else
+        H_ = size + (db.style == "bars" and BAR_H or 0)
+        local n = #vis + #tail
+        local gap = (#vis > 0 and #tail > 0) and GAP or 0
+        local shared = max(#vis - 1, 0) + max(#tail - 1, 0) -- neighbors share one edge line
+        local cell, extra = size, 0
+        if wide and n > 0 then
+            local sum = wide + shared - gap
+            local c = floor(sum / n)
+            -- too narrow to read, or a low level with so few buttons that they would turn into planks: own size
+            if c >= 22 and c <= size * 2 then cell, extra = c, sum - c * n end
+        end
+        local x = 0
+        for _, group in ipairs({ vis, tail }) do
+            for _, box in ipairs(group) do
+                local w = cell + (extra > 0 and 1 or 0)
+                extra = extra - 1
+                Put(box, x, 0, w, H_)
+                x = x + w - 1
+            end
+            if #group > 0 then x = x + 1 + gap; gap = 0 end
+        end
+        W_ = max(x, 24)
+    end
+    f:SetSize(W_, H_)
+    CysUI:ApplyLayout("totems")
+end
+
+-- once: the bar goes to the player frame, unless you had put it somewhere else yourself
+function LOOK.First()
+    if db.lookV or InCombatLockdown() then return end
+    db.lookV = 1
+    local p, m = CysUI.movers.player, CysUI.movers.totems
+    if not (p and m) or p.disabled or CysUI:GetAttach("totems") ~= "none" then return end
+    local saved = CysUIDB.layout and CysUIDB.layout.totems
+    local spot = "below_left"
+    if saved and saved.point then
+        local a, b = m.mover, p.mover
+        local al, ar, at, ab = a:GetLeft(), a:GetRight(), a:GetTop(), a:GetBottom()
+        local bl, br, bt, bb = b:GetLeft(), b:GetRight(), b:GetTop(), b:GetBottom()
+        if not (al and bl) or ar < bl or al > br then return end
+        local under, over = bb - at, ab - bt
+        if under > -20 and under < 60 then spot = "below_left"
+        elseif over > -20 and over < 60 then spot = "above_left"
+        else return end
+    end
+    CysUI:SetAttach("totems", "player", spot)
+end
+
+-- the settings page calls this after every change
+function LOOK.Refresh()
+    LOOK.sig = nil
+    if InCombatLockdown() then CysUI:Print("The totem bar changes when the fight ends.") return end
+    LOOK.Update()
+end
+
+for _, box in ipairs(slots) do box.lineColor = box.data.color end
+imbueBox.lineColor = { 0.25, 0.85, 0.35 }
+CysUI.TotemLook = LOOK
+
+--------------------------------------------------------------------------------
 -- Timers and alerts
 --------------------------------------------------------------------------------
 local EXPIRY_WARN = 10 -- seconds left when the slot starts flashing
@@ -696,7 +1033,8 @@ local function UpdateTimersAndAlerts()
             local rem = endTime - now
             if rem < 0 then rem = 0 end
             box.timer:SetText(FormatTime(rem))
-            if rem <= EXPIRY_WARN then box.timer:SetTextColor(1, 0.3, 0.2) else box.timer:SetTextColor(1, 1, 1) end
+            LOOK.Line(box, rem, dur, EXPIRY_WARN)
+            if rem <= EXPIRY_WARN then box.timer:SetTextColor(LOOK.LowColor()) else box.timer:SetTextColor(1, 1, 1) end
             box.cd:SetCooldown(start, dur)
             if st.name ~= name or st.endTime ~= endTime then
                 st.name, st.endTime, st.warned = name, endTime, false -- a new totem went down
@@ -710,6 +1048,7 @@ local function UpdateTimersAndAlerts()
             end
         else
             HideLockedTotem(box)
+            LOOK.Line(box)
             box.timer:SetText("")
             box.cd:Clear()
             if st.name then
@@ -726,7 +1065,7 @@ local function UpdateTimersAndAlerts()
         if box.flashUntil and box.flashUntil > now then
             local a = 0.4 + 0.6 * math.abs(math.sin(now * 8))
             local c = box.flashColor
-            box.border:SetColorTexture(c[1], c[2], c[3], a)
+            LOOK.Edge(box, c[1], c[2], c[3], a, true)
             box.flashing = true
         elseif box.flashing then
             box.flashing = false
@@ -761,13 +1100,19 @@ end
 --------------------------------------------------------------------------------
 -- Range Evaluation Logic (buff scan for buff totems; everything else counts as in range)
 --------------------------------------------------------------------------------
-local function EvaluateTotemRange(box, haveTotem)
+local function EvaluateTotemRange(box, haveTotem, totem)
     local data = box.data
     if not haveTotem then
         return false
     end
 
-    if data.isBuff then
+    -- a totem that gives no buff (Tremor, Earthbind, Windfury...) can't tell its range, so it never counts as too far
+    local gives = false
+    for _, bName in ipairs(data.buffNames or {}) do
+        if string.find(totem or "", bName) then gives = true end
+    end
+
+    if data.isBuff and gives then
         local hasBuff = false
         if data.buffNames then
             for i = 1, 40 do
@@ -808,43 +1153,42 @@ local function UpdateLayoutAndTotems()
         end
     end
 
-        -- Loop through visibleSlots here, while it is in scope!
-    for i, box in ipairs(visibleSlots) do
-    if not InCombatLockdown() then
-        box:ClearAllPoints()
-        box:SetPoint("LEFT", f, "LEFT", (i - 1) * 44, 0)
-    end
-        
+    LOOK.Place(visibleSlots)
+    for _, box in ipairs(visibleSlots) do
         local haveTotem, name, startTime, duration, icon, locked = TotemInfo(box.elementID)
         local data = box.data
 
         if locked then
             -- WoW Forever in combat: the timer loop draws the locked totem over the slot (ShowLockedTotem)
+            LOOK.Name(box, box.cast or box.chosen)
         elseif haveTotem and name ~= "" and duration > 0 then
             box.icon:SetTexture(icon)
             box.icon:SetDesaturated(false)
             box.icon:SetVertexColor(1, 1, 1)
+            box.cast = name
+            LOOK.Name(box, name)
 
             -- Fine-tune range checking to strictly isolate Searing Totem from generic fire utilities
             local inRange = true
             if box.elementID == 1 then -- Fire Slot
                 if string.find(name, "Searing Totem") then
-                    inRange = EvaluateTotemRange(box, haveTotem)
+                    inRange = EvaluateTotemRange(box, haveTotem, name)
                 else
                     -- Keep other fire totems (Fire Nova, Magma) normal instead of flashing red
                     inRange = true
                 end
             else
                 -- Fall back to standard range validation rules for Earth, Water, and Air slots
-                inRange = EvaluateTotemRange(box, haveTotem)
+                inRange = EvaluateTotemRange(box, haveTotem, name)
             end
 
+            box.far = not inRange
             if not (box.flashUntil and box.flashUntil > GetTime()) then
                 if inRange then
-                    box.border:SetColorTexture(data.color[1], data.color[2], data.color[3], 1)
+                    LOOK.Edge(box, data.color[1], data.color[2], data.color[3], 1)
                     box.icon:SetAlpha(1.0)
                 else
-                    box.border:SetColorTexture(1.0, 0.1, 0.1, 1) -- Red range warning border
+                    LOOK.Edge(box, 1.0, 0.1, 0.1, 1, true) -- Red range warning border
                     box.icon:SetAlpha(0.5)
                 end
             end
@@ -853,27 +1197,18 @@ local function UpdateLayoutAndTotems()
             local _, _, chosenIcon = chosen and GetSpellInfo(chosen)
             box.icon:SetTexture(chosenIcon or data.defaultIcon)
             box.icon:SetDesaturated(not chosen) -- your pick, ready to drop: in color, a bit darker than one that is down
-            if chosen then box.icon:SetVertexColor(0.8, 0.8, 0.8) else box.icon:SetVertexColor(0.5, 0.5, 0.5) end
+            local lit = LOOK.New() and 0.65 or 0.8 -- the new styles have no colored edge to tell them apart
+            box.cast = nil
+            LOOK.Name(box, chosen)
+            if chosen then box.icon:SetVertexColor(lit, lit, lit) else box.icon:SetVertexColor(0.5, 0.5, 0.5) end
             if not (box.flashUntil and box.flashUntil > GetTime()) then
-                box.border:SetColorTexture(0.2, 0.2, 0.2, 1)
+                LOOK.Edge(box, 0.2, 0.2, 0.2, 1)
             end
             box.cd:Clear()
             box.icon:SetAlpha(chosen and 0.9 or 0.6)
         end
     end
 
-if not InCombatLockdown() then
-    dropAll:ClearAllPoints()
-    imbueBox:ClearAllPoints()
-    if #visibleSlots > 0 then
-        dropAll:SetPoint("LEFT", visibleSlots[#visibleSlots], "RIGHT", 10, 0)
-        dropAll:Show()
-        imbueBox:SetPoint("LEFT", dropAll, "RIGHT", 10, 0)
-    else
-        dropAll:Hide()
-        imbueBox:SetPoint("LEFT", f, "LEFT", 0, 0)
-    end
-end
 end
 
 --------------------------------------------------------------------------------
@@ -890,6 +1225,7 @@ local function UpdateImbue()
     
     local textureToDisplay = selectedSpellIcon or (mainLink and select(10, GetItemInfo(mainLink))) or "Interface\\Icons\\INV_Weapon_ShortBlade_01"
     imbueBox.icon:SetTexture(textureToDisplay)
+    LOOK.Name(imbueBox, currentSelectedSpell)
 
     if hasMainHandEnchant then
         imbueBox.icon:SetDesaturated(false)
@@ -898,7 +1234,8 @@ local function UpdateImbue()
         if imbueBox.timer then
             local t = durationSec >= 60 and string.format("%dm", math.ceil(durationSec / 60)) or tostring(durationSec)
             imbueBox.timer:SetText(durationSec > 0 and t or "")
-            if durationSec <= 60 then imbueBox.timer:SetTextColor(1, 0.3, 0.2) else imbueBox.timer:SetTextColor(1, 1, 1) end
+            LOOK.Line(imbueBox, durationSec, 1800, 60)
+            if durationSec <= 60 then imbueBox.timer:SetTextColor(LOOK.LowColor()) else imbueBox.timer:SetTextColor(1, 1, 1) end
         end
         
         if imbueBox.cd then 
@@ -912,7 +1249,7 @@ local function UpdateImbue()
             local pulseAlpha = 0.3 + (math.sin(GetTime() * 7) * 0.7)
             
             -- Pulse the border and icon tint red to grab your attention
-            imbueBox.border:SetColorTexture(1.0, 0.1, 0.1, pulseAlpha)
+            LOOK.Edge(imbueBox, 1.0, 0.1, 0.1, max(pulseAlpha, 0), true)
             imbueBox.icon:SetVertexColor(1, 0.4, 0.4)
 
             if not imbueBox.warnedThisCycle then
@@ -922,7 +1259,7 @@ local function UpdateImbue()
         else
             -- Normal Active State (More than 1 minute remaining)
             imbueBox.icon:SetVertexColor(1, 1, 1)
-            imbueBox.border:SetColorTexture(0.25, 0.85, 0.35, 1) -- green while the imbue is on (blue blends in with Shaman-blue borders)
+            LOOK.Edge(imbueBox, 0.25, 0.85, 0.35, 1) -- green while the imbue is on (blue blends in with Shaman-blue borders)
             
             if durationSec > 60 then
                 imbueBox.warnedThisCycle = false
@@ -932,9 +1269,10 @@ local function UpdateImbue()
         -- Completely Missing State
         imbueBox.icon:SetDesaturated(false)
         imbueBox.icon:SetVertexColor(1, 0.4, 0.4)
-        imbueBox.border:SetColorTexture(1.0, 0.1, 0.1, 1) -- Solid red when completely missing
+        LOOK.Edge(imbueBox, 1.0, 0.1, 0.1, 1, true) -- Solid red when completely missing
         if imbueBox.cd then imbueBox.cd:Clear() end
         if imbueBox.timer then imbueBox.timer:SetText("") end
+        LOOK.Line(imbueBox)
         imbueBox.warnedThisCycle = false
     end
 end
@@ -995,8 +1333,13 @@ f:RegisterEvent("PLAYER_LEVEL_UP")
 f:RegisterEvent("SPELLS_CHANGED")
 f:RegisterEvent("UNIT_AURA")
 f:RegisterEvent("PLAYER_REGEN_ENABLED")
+f:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+function LOOK.Update() UpdateLayoutAndTotems(); UpdateImbue() end
 -- (the Searing Totem pulse can't be timed: addons can't see the combat log on WoW Forever)
 f:SetScript("OnEvent", function(self, event, unit, _, spellID)
+if event == "UNIT_SPELLCAST_SUCCEEDED" then LOOK.Cast(spellID) return end
+if event == "PLAYER_LOGIN" then C_Timer.After(2, LOOK.First) end -- the player frame has its place by then
+if event == "PLAYER_REGEN_ENABLED" then LOOK.First() end
 if event == "PLAYER_LOGIN" then C_Timer.After(3, ApplyChoices) end -- the game's totem bar can come a moment later
 if event == "PLAYER_LOGIN" or event == "PLAYER_LEVEL_UP" or event == "SPELLS_CHANGED" then
 ApplyChoices()

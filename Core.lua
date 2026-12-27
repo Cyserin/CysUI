@@ -600,9 +600,19 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.89",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.90",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.90", date = "2026-12-26",
+              added = {
+                  "Totem Bar: three new looks. Strip: joined icons with a line in the element's color that runs down. Strip with timers: the time in a slim bar under each icon. Named list: small icons with the name of the totem that is set. Strip is the new default. The old look is still there: Totem Bar page, Style, Classic.",
+                  "Totem Bar: attach it to your player frame, a cooldown bar or another element, above, under or beside it, and it can take over that element's width. If it was already next to your player frame, or never moved, it attaches there by itself.",
+                  "Totem Bar: pick dark edges or your Border color like the Cooldown Manager, the icon height, names under the icons, and whether the Drop all and weapon buttons show.",
+              },
+              fixed = {
+                  "Totem Bar: totems that give no buff, like Tremor, Earthbind and Windfury, no longer show red as if you were out of their range.",
+              },
+            },
             { version = "0.58.89", date = "2026-12-26",
               improved = {
                   "Update available: the pop-up and the chat line now say to close the game fully and start it again after updating. A /reload doesn't load new files.",

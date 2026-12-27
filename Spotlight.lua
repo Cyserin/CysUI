@@ -17,9 +17,14 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.88", -- shown on the page and the pop-up
+    version = "0.58.90", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "New looks for the Totem Bar", since = "0.58.90", page = "Totem Bar", module = "totems", class = "SHAMAN",
+          icon = "Interface\\Icons\\Spell_Nature_StoneSkinTotem",
+          lines = { "Style", "Edges", "Icon height", "Names under the icons", "Show the Drop all button", "Show the weapon button", "Attach to", "Where it sits", "As wide as what it is attached to" },
+          text = "Strip, Strip with timers or Named list, attached to your player frame or a cooldown bar. The old look is there as Classic.",
+          where = "Totem Bar page, Look and Place." },
         { title = "Notebook", since = "0.58.88", page = "Notebook", module = "notebook",
           icon = "Interface\\Icons\\INV_Misc_Note_01",
           text = "Your own notes, your highlights written down for you (first boss kills, levels, professions), and feedback to Cys.",
@@ -28,22 +33,6 @@ local SPOTLIGHT = {
           icon = "Interface\\Icons\\Spell_Nature_LightningShield", lines = { "Setup", "Switch setup with my group role" },
           text = "Tank, Enhancement, Elemental or Restoration: pick one and your cooldown bars fill themselves. In a group it can follow your role.",
           where = "Cooldown Manager page, above Your bars. Or type /cuisetup tank, enhancement, elemental or resto." },
-        { title = "See who recruited whom", since = "0.58.87", page = "Guild Recruiter", module = "recruit",
-          icon = "Interface\\Icons\\INV_Misc_GroupLooking", lines = { "Joined and other recruiters", "Share whispers and joins with guildies who recruit", "Show who joined and who recruited them" },
-          text = "A Joined tab in the recruiter, and nobody gets a whisper from two of your recruiters anymore.",
-          where = "/cuirecruit, Joined. Settings on the Guild Recruiter page." },
-        { title = "Set items stay in their slots", since = "0.58.87", page = "Bags",
-          icon = "Interface\\Icons\\INV_Chest_Plate06", lines = { "Equipment sets", "Sort sets to" },
-          text = "In One bag nothing slides around anymore when you change sets. Sort puts them together at the bottom or the top.",
-          where = "Bags page, Bag layout." },
-        { title = "Spell Ranks knows your spec", since = "0.58.87", page = "Spell Ranks", module = "ranks",
-          icon = "Interface\\Icons\\INV_Misc_Book_09",
-          text = "The spells worth buying go by your talents and switch when you change them. Spells your guide doesn't mention say so.",
-          where = "Beside the spellbook, To Train. The box at the top right picks another guide." },
-        { title = "Your consumables on a ready check", since = "0.58.87", page = "Warnings", module = "readycheck",
-          icon = "Interface\\Icons\\INV_Potion_62", lines = { "Your consumables", "Running out" },
-          text = "Food, flask, elixirs and weapon stones you carry that are missing or about to run out. Click one to use it.",
-          where = "Shows on a ready check, or type /cysready. Settings on the Warnings page, under Ready Check Window." },
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do
