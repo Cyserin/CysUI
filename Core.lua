@@ -600,9 +600,18 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.91",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.92",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.92", date = "2026-12-26",
+              added = {
+                  "Totem Bar page: a live preview under Style. It shows the bar with your own totems running down, and changes right away with every setting: style, line color, edges, icon height, names and buttons.",
+              },
+              fixed = {
+                  "Totem Bar: on small icons the time no longer sticks out over the edge. It is smaller and centered there, and shows 5m instead of 4:56 until the last minute and a half.",
+                  "Totem Bar: no more Lua error right after a totem goes down, when the game doesn't give its name yet.",
+              },
+            },
             { version = "0.58.91", date = "2026-12-26",
               improved = {
                   "Totem Bar, Strip: the time runs down as a thin gold line along the bottom of each icon, the same as on the Cooldown Manager. Totem Bar page, Line color: gold or the totem's element. If you had picked Strip with timers, you start on Strip once and can switch back under Style.",

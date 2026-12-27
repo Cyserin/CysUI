@@ -27,7 +27,11 @@ CUI:RegisterPage("Totem Bar", function(page)
     local db = CysTotemsDB or {}
     local look = CUI.TotemLook -- nil while the module is off
     local y = -92
-    local function Changed() if look then look.Refresh() end end
+    local demo -- the preview under Style; every setting that changes the look repaints it
+    local function Changed()
+        if look then look.Refresh() end
+        if demo then demo:Paint() end
+    end
     local function Check(label, key, onByDefault, after)
         local c = W.Checkbox(page, label, function() if onByDefault then return db[key] ~= false end return db[key] end,
             function(on) db[key] = on and true or false; if after then after() end end)
@@ -46,6 +50,11 @@ CUI:RegisterPage("Totem Bar", function(page)
     Pick({ { "strip", "Strip: joined icons, a thin line runs down" }, { "bars", "Strip with timers: the time under each icon" },
         { "list", "Named list: which totem is set" }, { "classic", "Classic: the look before 0.58.90" } },
         function() return db.style or "strip" end, function(v) db.style = v; Changed() end, "Style: ")
+    if look and look.Demo then
+        demo = look.Demo(page, W.SETTINGS_W, 128)
+        demo:SetPoint("TOPLEFT", 0, y)
+        y = y - 128 - 12
+    end
     Pick({ { "gold", "Gold, like the Cooldown Manager" }, { "element", "The totem's element" } },
         function() return db.line or "gold" end, function(v) db.line = v; Changed() end, "Line color: ")
     Pick({ { "dark", "Dark, like the windows" }, { "color", "Border color, like the Cooldown Manager" } },

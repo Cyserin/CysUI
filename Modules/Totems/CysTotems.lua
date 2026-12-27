@@ -718,6 +718,7 @@ function LOOK.Parts(box)
     W.ShowBorder(box.warn, false)
     box.line, box.live = Bar(box), Bar(box) -- live = runs off the game's own timer while totems are locked in a fight
     box.name = box.skin:CreateFontString(nil, "OVERLAY")
+    box.name:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "OUTLINE") -- before any text: the game gives an error without a font
     box.name:SetJustifyH("LEFT")
     box.name:SetWordWrap(false)
     box.hover = box:CreateTexture(nil, "HIGHLIGHT")
@@ -822,6 +823,7 @@ function LOOK.Dress(box, w, h)
     W.SetBorder(box.edges, db.edge == "color" and W.T.tint or W.T.border)
 
     local list, bars = style == "list", style == "bars"
+    box.tight = new and not list and w < 36 -- a small icon: smaller time in the middle, long ones as "5m"
     local iw, ih = w - 2, h - 2
     if bars then ih = h - 2 - BAR_H elseif list then iw = h - 2 end
     if not new then iw, ih = w - 4, h - 4 end
@@ -867,6 +869,8 @@ function LOOK.Dress(box, w, h)
             fs:SetPoint("CENTER", box, "BOTTOM", 0, 1 + BAR_H / 2)
         elseif list then
             fs:SetPoint("RIGHT", box, "RIGHT", -5, 0)
+        elseif new and box.tight then
+            fs:SetPoint("BOTTOM", box, "BOTTOM", 0, 4)
         elseif new then
             fs:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -2, 5)
         elseif fs == box.timer then
@@ -874,9 +878,10 @@ function LOOK.Dress(box, w, h)
         else
             fs:SetPoint("CENTER", box.cd, "CENTER", 0, 0)
         end
-        if new then Font(fs, bars and 11 or 12) elseif fs == box.timer then Font(fs, 12) end
+        if new then Font(fs, box.tight and max(8, min(floor(w * 0.4), 11)) or (bars and 11 or 12)) elseif fs == box.timer then Font(fs, 12) end
         if fs ~= box.timer and not new then fs:SetTextColor(1, 1, 1) end
     end
+    if new and box.cd.SetCountdownAbbrevThreshold then pcall(box.cd.SetCountdownAbbrevThreshold, box.cd, 90) end -- "2m", not "120"
     box.cysCdText = nil -- Classic sizes the game's number itself the next time it shows
     box.cd:SetFrameLevel(box:GetFrameLevel() + (new and 4 or 1))
     box.timer:GetParent():SetFrameLevel(box:GetFrameLevel() + (new and 5 or 3))
@@ -907,30 +912,19 @@ function LOOK.MatchWidth()
     return floor(w / (f:GetScale() or 1) + 0.5)
 end
 
-local function Put(box, x, y, w, h)
-    LOOK.Dress(box, w, h)
-    box:ClearAllPoints()
-    box:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y)
-end
-
--- sizes and places everything; runs every 0.3 s, does something only when something changed
-function LOOK.Place(vis)
-    if InCombatLockdown() then return end
-    local tail = {}
-    if #vis > 0 and db.showDrop ~= false then tail[1] = dropAll end
-    if db.showImbue ~= false then tail[#tail + 1] = imbueBox end
-    local size, wide = db.size, LOOK.MatchWidth()
-    local sig = strjoin("|", db.style, db.edge, db.line, tostring(db.names), size, wide or 0, #vis,
-        tostring(db.showDrop), tostring(db.showImbue), (CysUI:GetAttach("totems")), CysUICompat.Font(), CysUICompat.FontSize(12))
-    if sig == LOOK.sig then return end
-    LOOK.sig = sig
-    dropAll:SetShown(tail[1] == dropAll)
-    imbueBox:SetShown(tail[#tail] == imbueBox)
-
+-- puts the buttons (vis = totems, tail = Drop all + weapon) into `into` in the current style and sizes it.
+-- The bar and the preview on the settings page both go through here, so the preview always shows the real thing.
+function LOOK.Arrange(into, vis, tail, wide, inset)
+    local size = db.size
+    local function Put(box, x, y, w, h)
+        LOOK.Dress(box, w, h)
+        box:ClearAllPoints()
+        box:SetPoint("TOPLEFT", into, "TOPLEFT", x, -y)
+    end
     local W_, H_
     if not LOOK.New() then
         W_, H_ = 264, 42
-        local x = CysUI:GetAttach("totems") ~= "none" and 4 or 0 -- attached: its frames line up with the edge
+        local x = inset and 4 or 0 -- attached: its frames line up with the edge
         for _, group in ipairs({ vis, tail }) do
             for _, box in ipairs(group) do Put(box, x, 4, 34, 34); x = x + 44 end
         end
@@ -975,8 +969,102 @@ function LOOK.Place(vis)
         end
         W_ = max(x, 24)
     end
-    f:SetSize(W_, H_)
+    into:SetSize(W_, H_)
+end
+
+-- sizes and places everything; runs every 0.3 s, does something only when something changed
+function LOOK.Place(vis)
+    if InCombatLockdown() then return end
+    local tail = {}
+    if #vis > 0 and db.showDrop ~= false then tail[1] = dropAll end
+    if db.showImbue ~= false then tail[#tail + 1] = imbueBox end
+    local size, wide = db.size, LOOK.MatchWidth()
+    local sig = strjoin("|", db.style, db.edge, db.line, tostring(db.names), size, wide or 0, #vis,
+        tostring(db.showDrop), tostring(db.showImbue), (CysUI:GetAttach("totems")), CysUICompat.Font(), CysUICompat.FontSize(12))
+    if sig == LOOK.sig then return end
+    LOOK.sig = sig
+    dropAll:SetShown(tail[1] == dropAll)
+    imbueBox:SetShown(tail[#tail] == imbueBox)
+
+    LOOK.Arrange(f, vis, tail, wide, CysUI:GetAttach("totems") ~= "none")
     CysUI:ApplyLayout("totems")
+end
+
+-- The preview on the settings page: the same buttons without anything to click, with totems running down in a loop.
+-- Nothing in it is secure, so it also changes in a fight.
+function LOOK.Demo(page, width, height)
+    local panel = CreateFrame("Frame", nil, page)
+    panel:SetSize(width, height)
+    W.Texture(panel, "BACKGROUND", { 0.13, 0.15, 0.12, 1 }):SetAllPoints()
+    W.Border(panel, 1, W.T.line, "BORDER")
+    local body = CreateFrame("Frame", nil, panel)
+    body:SetPoint("CENTER", 0, 0)
+    -- seconds a totem lasts and how far into it the preview starts; Water is picked but not down
+    local RUN = { earth = { 120, 12 }, fire = { 55, 40 }, air = { 120, 45 } }
+    local vis, start = {}, GetTime()
+    for i, data in ipairs(elementData) do
+        local box = CreateIconBox(body, 34, data.name)
+        box.data, box.lineColor, box.run = data, data.color, RUN[data.key]
+        vis[i] = box
+    end
+    local drop, weapon = CreateIconBox(body, 34, "Drop all"), CreateIconBox(body, 34, "Weapon")
+    drop.icon:SetTexture(nil)
+    drop.quad = {}
+    for i = 1, 4 do drop.quad[i] = drop:CreateTexture(nil, "ARTWORK") end
+    weapon.lineColor, weapon.run = imbueBox.lineColor, { 1800, 100 }
+
+    local function Tick()
+        for _, box in ipairs({ vis[1], vis[2], vis[3], vis[4], weapon }) do
+            local run = box.run
+            if run then
+                local left, low = run[1] - (GetTime() - start + run[2]) % run[1], box == weapon and 60 or LOOK.LOW
+                LOOK.Line(box, left, run[1], low)
+                local long = left >= 60 and (box == weapon or box.tight and left >= 90)
+                box.timer:SetText(long and format("%dm", ceil(left / 60)) or left >= 60 and format("%d:%02d", floor(left / 60), floor(left % 60)) or format("%d", ceil(left)))
+                if left <= low then box.timer:SetTextColor(LOOK.LowColor()) else box.timer:SetTextColor(1, 1, 1) end
+            end
+        end
+    end
+    function panel:Paint()
+        for i, box in ipairs(vis) do
+            local name = ResolveChoice(box.data)
+            local _, _, icon = name and GetSpellInfo(name)
+            box.icon:SetTexture(icon or box.data.defaultIcon)
+            drop.quad[i]:SetTexture(icon or box.data.defaultIcon)
+            local lit = box.run and 1 or (LOOK.New() and 0.65 or 0.8)
+            box.icon:SetDesaturated(false)
+            box.icon:SetVertexColor(lit, lit, lit)
+            local c = box.run and box.data.color or { 0.2, 0.2, 0.2 }
+            LOOK.Edge(box, c[1], c[2], c[3], 1)
+            LOOK.Name(box, name or box.data.prefer[1])
+        end
+        local imbue = db.selectedImbue or "Rockbiter Weapon"
+        local _, _, icon = GetSpellInfo(imbue)
+        weapon.icon:SetTexture(icon or "Interface\\Icons\\INV_Weapon_ShortBlade_01")
+        weapon.icon:SetDesaturated(false)
+        weapon.icon:SetVertexColor(1, 1, 1)
+        LOOK.Edge(weapon, 0.25, 0.85, 0.35, 1)
+        LOOK.Name(weapon, imbue)
+        LOOK.Edge(drop, 0.9, 0.75, 0.1, 1)
+        local tail = {}
+        if db.showDrop ~= false then tail[1] = drop end
+        if db.showImbue ~= false then tail[#tail + 1] = weapon end
+        drop:SetShown(db.showDrop ~= false)
+        weapon:SetShown(db.showImbue ~= false)
+        LOOK.Arrange(body, vis, tail, LOOK.MatchWidth())
+        body:SetScale(min(1, (width - 24) / body:GetWidth()))
+        Tick()
+    end
+    local wait = 0
+    panel:SetScript("OnUpdate", function(_, elapsed)
+        wait = wait + elapsed
+        if wait < 0.1 then return end
+        wait = 0
+        Tick()
+    end)
+    panel:SetScript("OnShow", panel.Paint) -- the pick or the attached element may have changed meanwhile
+    panel:Paint()
+    return panel
 end
 
 -- once: the bar goes to the player frame, unless you had put it somewhere else yourself
@@ -1043,7 +1131,7 @@ local function UpdateTimersAndAlerts()
             local endTime = start + dur
             local rem = endTime - now
             if rem < 0 then rem = 0 end
-            box.timer:SetText(FormatTime(rem))
+            box.timer:SetText(box.tight and rem >= 90 and format("%dm", ceil(rem / 60)) or FormatTime(rem))
             LOOK.Line(box, rem, dur, EXPIRY_WARN)
             if rem <= EXPIRY_WARN then box.timer:SetTextColor(LOOK.LowColor()) else box.timer:SetTextColor(1, 1, 1) end
             box.cd:SetCooldown(start, dur)
@@ -1172,7 +1260,7 @@ local function UpdateLayoutAndTotems()
         if locked then
             -- WoW Forever in combat: the timer loop draws the locked totem over the slot (ShowLockedTotem)
             LOOK.Name(box, box.cast or box.chosen)
-        elseif haveTotem and name ~= "" and duration > 0 then
+        elseif haveTotem and name and name ~= "" and duration and duration > 0 then -- the name can be missing for a moment
             box.icon:SetTexture(icon)
             box.icon:SetDesaturated(false)
             box.icon:SetVertexColor(1, 1, 1)
