@@ -8,6 +8,7 @@
 --   Items        search the gear, bags and bank of all characters
 --   Currencies   who holds how much of each currency
 --   Legacy       unfinished Legacy challenges, closest to done first (CysLegacy.lua)
+--   Notebook     notes, highlights and feedback (Modules\Notebook)
 --   Settings     the settings window (Config.lua)
 -- What a command opens stays in here too: its window is moved inside while it is open ("Windows inside Home" below).
 -- The character data comes from CysCharacters.lua.
@@ -36,6 +37,7 @@ local FAVS = { "best", "items", "legacy", "guildhall" } -- to start with
 local MAX_FAVS = 4
 
 BINDING_NAME_CYSUI_HOME = "CysUI Home"
+BINDING_NAME_CYSUI_NOTE = "CysUI Notebook: new note"
 
 function Home.DB()
     CysUIDB.home = CysUIDB.home or {}
@@ -69,7 +71,7 @@ local function Plural(n, one, many) return n .. " " .. (n == 1 and one or many) 
 -- cmd: the slash command's name in SlashCmdList (then no run is needed). type: what the player can type.
 -- module: only listed when that module is running. live: the line under it in Favorites.
 local COMMANDS = {
-    { group = "Gear",
+    { group = "Gear and notes",
         { id = "best", label = "Best Dungeons", icon = "dungeon", module = "dungeons", cmd = "CYSBEST", frame = "CysBestDungeonsFrame", type = "/cysbest",
           text = "Which dungeon at your level has the most upgrades for you, and who drops them.", sub = "Upgrades by dungeon",
           live = function()
@@ -86,6 +88,14 @@ local COMMANDS = {
           text = "What your Waylaid Crates still need.", sub = "What they still need" },
         { id = "audit", label = "Raid audit", icon = "eye", cmd = "CYSAUDIT", frame = "CysAuditFrame", type = "/cysaudit",
           text = "Gear, enchants and consumables of your raid.", sub = "Is the raid ready?" },
+        { id = "notebook", label = "Notebook", icon = "list", module = "notebook", type = "/note", run = function() CUI.Notebook.Open() return true end,
+          text = "Your own notes, and your highlights: levels, professions, first boss kills and more.", sub = "Notes and highlights",
+          live = function()
+              local m = CUI.Notebook.db.marks[1]
+              return m and m.text or Plural(#CUI.Notebook.db.notes, "note", "notes")
+          end },
+        { id = "feedback", label = "Feedback", icon = "chat", module = "notebook", run = function() CUI.Notebook.Open("feedback") return true end,
+          text = "Tell Cys about a bug in CysUI, or an idea for it.", sub = "Bugs and ideas to Cys" },
     },
     { group = "Character",
         { id = "legacy", label = "Legacy", icon = "star", run = function() Home.Open("legacy") return true end, type = "/cyslegacy",
@@ -354,6 +364,8 @@ local function Bar(parent, w, h, color)
     end
     return b
 end
+
+Home.Kit = { Text = Text, Heading = Heading, List = List } -- for pages made in other files (Notebook)
 
 --------------------------------------------------------------------------------
 -- Words
@@ -1499,6 +1511,8 @@ local TABS = {
     { "items", "Items", BuildItems, PaintItems, nil, "Point at an item for its tooltip. Shift-click links it in chat." },
     { "currency", "Currencies", BuildCurrencies, PaintCurrencies, nil, "Each character's own currencies: they can't be shared." },
     { "legacy", "Legacy", BuildLegacy, PaintLegacy, "Find a challenge", "Point at a challenge to see what is left. Shift-click links it." },
+    { "notebook", "Notebook", function(p) CUI.Notebook.Build(p) end, function() CUI.Notebook.Paint(search) end, "Find in your notes",
+      "The game saves this to your PC at a /reload or logout. A crash loses what came after the last one." },
     { "settings", "Settings", nil, nil, "Search settings", "" },
 }
 local TAB = { tool = { "tool", "" } } -- "tool" = the window of a command
@@ -1527,7 +1541,7 @@ end
 function Home.Refresh(what)
     if not (frame and frame:IsShown()) then return end
     if what == "items" and tab == "currency" then return end
-    if what and tab == "legacy" then return end
+    if what and (tab == "legacy" or tab == "notebook") then return end
     everyone, total = Chars.All()
     PaintLeft(frame.left)
     for key, p in pairs(pages) do p:SetShown(key == tab) end
@@ -1658,7 +1672,7 @@ local function Build()
     title:SetPoint("LEFT", crest, "RIGHT", 10, 0)
     title:SetText("CysUI Home")
     local x = 57 + ceil(title:GetStringWidth() or 90) + 16
-    for _, t in ipairs(TABS) do
+    for _, t in ipairs(TABS) do if t[1] ~= "notebook" or CUI.Notebook.on then
         local b = CreateFrame("Button", nil, header)
         b.label = Text(b, 15, SOFT, "CENTER")
         b.label:SetPoint("CENTER")
@@ -1678,7 +1692,7 @@ local function Build()
         b:SetScript("OnLeave", function(s) s.hot = false; s:Paint() end)
         b:SetScript("OnClick", function() SetTab(t[1]) end)
         tabs[#tabs + 1] = b
-    end
+    end end
     local close = CreateFrame("Button", nil, header)
     close:SetSize(24, 24)
     close:SetPoint("RIGHT", -8, 0)
@@ -1793,7 +1807,7 @@ end
 
 function Home.Open(key)
     if not frame then Build() end
-    key = TAB[key or ""] and key ~= "tool" and key or "home"
+    key = TAB[key or ""] and key ~= "tool" and (key ~= "notebook" or CUI.Notebook.on) and key or "home"
     if not frame:IsShown() then
         -- a small or strongly scaled screen: shrink it to fit
         frame:SetScale(min(1, (UIParent:GetWidth() - 20) / WIDTH, (UIParent:GetHeight() - 20) / HEIGHT))

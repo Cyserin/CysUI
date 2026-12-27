@@ -310,6 +310,36 @@ local pendingApply = false
 local MACRO_NAMES = { earth = "CT_Earth", fire = "CT_Fire", water = "CT_Water", air = "CT_Air" }
 local MACRO_DROPALL = "CT_DropAll"
 
+-- Call of the Elements drops what the game's own totem bar holds (the one we hide), not what this bar shows. So your
+-- picks are written into its first page: action slot = totem slot (Fire 1, Earth 2, Water 3, Air 4) on the game's
+-- multi-cast bar. Only out of a fight, and only a slot that differs.
+local CALL = { ID = 66842 }
+function CALL.Name() -- its name once you know it
+    if not (SetMultiCastSpell and IsPlayerSpell and C_Spell and C_Spell.GetSpellName and CALL.synced) then return end
+    local ok, known = pcall(IsPlayerSpell, CALL.ID)
+    if ok and known == true then return C_Spell.GetSpellName(CALL.ID) end
+end
+function CALL.Sync()
+    if InCombatLockdown() or not (SetMultiCastSpell and GetMultiCastTotemSpells and GetActionInfo
+        and C_ActionBar and C_ActionBar.GetMultiCastBarIndex and C_Spell and C_Spell.GetSpellName) then return end
+    local bar = C_ActionBar.GetMultiCastBarIndex()
+    if type(bar) ~= "number" or IsSecret(bar) or bar < 1 then return end
+    for _, data in ipairs(elementData) do
+        local spells = { GetMultiCastTotemSpells(data.elementID) } -- every rank you know; none = no totem of this kind yet
+        local pick = db.dropAll[data.key] ~= false and ResolveChoice(data)
+        local want = 0
+        for _, id in ipairs(spells) do
+            if pick and id > want and C_Spell.GetSpellName(id) == pick then want = id end
+        end
+        if #spells > 0 and (want > 0 or not pick) then
+            local action = (bar - 1) * 12 + data.elementID
+            local kind, now = GetActionInfo(action)
+            if ((kind == "spell" and now) or 0) ~= want then SetMultiCastSpell(action, want) end
+        end
+    end
+    CALL.synced = true
+end
+
 local function DropAllText()
     local list = {}
     local level = UnitLevel("player") or 1
@@ -321,7 +351,14 @@ local function DropAllText()
     end
     if #list == 0 then return nil end
     if #list == 1 then return "/cast " .. list[1] end
-    return "/castsequence reset=6 " .. table.concat(list, ", ")
+    local seq = table.concat(list, ", ")
+    -- out of a fight: Call of the Elements, all of them in one cast. In a fight it takes too long, so one per press
+    local call = CALL.Name()
+    if call then
+        local text = "/cast [nocombat] " .. call .. "\n/castsequence [combat] reset=6 " .. seq
+        if #text <= 240 then return text end -- (a macro holds 255 letters)
+    end
+    return "/castsequence reset=6 " .. seq
 end
 
 local function MacroBody(text)
@@ -413,6 +450,7 @@ local function ApplyChoices()
         end
         box.chosen = name
     end
+    pcall(CALL.Sync)
     local text = DropAllText()
     if text then
         dropAll:SetAttribute("type1", "macro")
@@ -619,7 +657,7 @@ end)
 dropAll:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:AddLine("Drop all", 1, 0.82, 0)
-    GameTooltip:AddLine("Left-click: drop your totems, one per press", 1, 1, 1)
+    GameTooltip:AddLine(CALL.Name() and "Left-click: drop them all in one cast (in a fight: one per press)" or "Left-click: drop your totems, one per press", 1, 1, 1)
     GameTooltip:AddLine("Right-click: loadouts and options", 0.7, 0.7, 0.7)
     GameTooltip:Show()
 end)
@@ -814,13 +852,13 @@ local function UpdateLayoutAndTotems()
             local chosen = box.chosen or ResolveChoice(data)
             local _, _, chosenIcon = chosen and GetSpellInfo(chosen)
             box.icon:SetTexture(chosenIcon or data.defaultIcon)
-            box.icon:SetDesaturated(true)
-            box.icon:SetVertexColor(0.5, 0.5, 0.5)
+            box.icon:SetDesaturated(not chosen) -- your pick, ready to drop: in color, a bit darker than one that is down
+            if chosen then box.icon:SetVertexColor(0.8, 0.8, 0.8) else box.icon:SetVertexColor(0.5, 0.5, 0.5) end
             if not (box.flashUntil and box.flashUntil > GetTime()) then
                 box.border:SetColorTexture(0.2, 0.2, 0.2, 1)
             end
             box.cd:Clear()
-            box.icon:SetAlpha(0.6)
+            box.icon:SetAlpha(chosen and 0.9 or 0.6)
         end
     end
 
@@ -959,6 +997,7 @@ f:RegisterEvent("UNIT_AURA")
 f:RegisterEvent("PLAYER_REGEN_ENABLED")
 -- (the Searing Totem pulse can't be timed: addons can't see the combat log on WoW Forever)
 f:SetScript("OnEvent", function(self, event, unit, _, spellID)
+if event == "PLAYER_LOGIN" then C_Timer.After(3, ApplyChoices) end -- the game's totem bar can come a moment later
 if event == "PLAYER_LOGIN" or event == "PLAYER_LEVEL_UP" or event == "SPELLS_CHANGED" then
 ApplyChoices()
 UpdateLayoutAndTotems()

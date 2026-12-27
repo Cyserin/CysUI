@@ -5,4 +5,7 @@
 	<Binding name="CYSUI_FISHING" category="ADDONS">
 		if CysUI.Fishing then CysUI.Fishing.Press() end
 	</Binding>
+	<Binding name="CYSUI_NOTE" category="ADDONS">
+		if CysUI.Notebook then CysUI.Notebook.Key() end
+	</Binding>
 </Bindings>

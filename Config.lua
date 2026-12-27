@@ -32,7 +32,7 @@ local GROUPS = {
                             "Marker Wheel", "Weapon Swap", "Trinkets", "Fishing", "Flight Timer", "Quest Starter",
                             "Combat Text", "Cooldown Manager", "Resource Bar", "Interrupts", "PvP Timers", "Kill Streak", "AV Reputation" } },
     { "Items & Leveling", { "Vendor", "Bags", "Consumables", "Loot", "Roll Tracker", "Crate Tracker", "Tracked Recipes",
-                            "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Characters", "Waypoints" } },
+                            "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Characters", "Notebook", "Waypoints" } },
 }
 
 -- Related pages share one sidebar entry and show as tabs along the top of the page (first tab = the
@@ -48,7 +48,7 @@ local MERGED = {
     { "PvP",            { "PvP Timers", "Kill Streak", "AV Reputation" } },
     { "Vendor & Bags",  { "Vendor", "Bags", "Consumables" } },
     { "Loot",           { "Loot", "Roll Tracker", "Crate Tracker" } },
-    { "Leveling",       { "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Characters" }, "Quests & Characters" },
+    { "Leveling",       { "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Characters", "Notebook" }, "Quests & Characters" },
 }
 local TAB_NAMES = { ["XP Bar"] = "XP & Reputation", PlayerAuras = "Player Auras", Characters = "CysUI Home", ["Cys's UI Users"] = "Cys's UI Users" }
 
@@ -430,7 +430,7 @@ end
 -- Modules page groups, most-used first. Modules not listed land in "Other".
 local MODULE_GROUPS = {
     { "Frames & Combat",  { "unitframes", "raidframes", "bossframes", "actionbars", "castbar", "nameplates", "raiddebuffs", "playerAuras", "meter", "swing", "threat", "markwheel", "weaponswap", "trinkets", "clickcast", "alerts", "missingbuffs", "buffhelper", "druidbuffs", "manatick", "combattext", "cooldowns", "resource", "interrupt", "pvptimers", "killstreak", "avrep" } },
-    { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "xpbar", "characters", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight", "fishing", "waypoints", "charcam" } },
+    { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "xpbar", "characters", "notebook", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight", "fishing", "waypoints", "charcam" } },
     { "Bags & Loot",      { "bags", "vendor", "consumables", "grouploot", "rolls", "dungeons", "crates", "recipes" } },
     { "Character & Class", { "skills", "totems", "healadvisor", "warrior", "warlock", "soulstone", "summon", "classmacros", "macrotemplates" } },
     { "Leveling tools",   { "killtracker", "runs", "levelup", "ranks", "talentplan", "queststart" } },
@@ -439,6 +439,7 @@ local MODULE_GROUPS = {
 -- One line per module. (The full description shows as a tooltip; a module without a line here shows the start of it.)
 local SHORT = {
     interrupt = "Says when you interrupt a cast, and whose kick is ready",
+    notebook = "Your own notes, and your highlights written down for you",
     automation = "Small time-savers: fast loot, auto quests, declining duels",
     waypoints = "An arrow to any spot: Alt+click the world map, or /way",
     scale = "A pixel-perfect size for your screen",

@@ -17,9 +17,17 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.87", -- shown on the page and the pop-up
+    version = "0.58.88", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Notebook", since = "0.58.88", page = "Notebook", module = "notebook",
+          icon = "Interface\\Icons\\INV_Misc_Note_01",
+          text = "Your own notes, your highlights written down for you (first boss kills, levels, professions), and feedback to Cys.",
+          where = "CysUI Home, Notebook tab. Or type /note. Settings on the Notebook page." },
+        { title = "Cooldown setups for your role", since = "0.58.88", page = "Cooldown Manager", module = "cooldowns", class = "SHAMAN",
+          icon = "Interface\\Icons\\Spell_Nature_LightningShield", lines = { "Setup", "Switch setup with my group role" },
+          text = "Tank, Enhancement, Elemental or Restoration: pick one and your cooldown bars fill themselves. In a group it can follow your role.",
+          where = "Cooldown Manager page, above Your bars. Or type /cuisetup tank, enhancement, elemental or resto." },
         { title = "See who recruited whom", since = "0.58.87", page = "Guild Recruiter", module = "recruit",
           icon = "Interface\\Icons\\INV_Misc_GroupLooking", lines = { "Joined and other recruiters", "Share whispers and joins with guildies who recruit", "Show who joined and who recruited them" },
           text = "A Joined tab in the recruiter, and nobody gets a whisper from two of your recruiters anymore.",
@@ -36,10 +44,6 @@ local SPOTLIGHT = {
           icon = "Interface\\Icons\\INV_Potion_62", lines = { "Your consumables", "Running out" },
           text = "Food, flask, elixirs and weapon stones you carry that are missing or about to run out. Click one to use it.",
           where = "Shows on a ready check, or type /cysready. Settings on the Warnings page, under Ready Check Window." },
-        { title = "Minimap Button avoids the quest tracker", since = "0.58.86", page = "Minimap Button", module = "mmbuttons",
-          icon = "Interface\\Icons\\INV_Misc_Map_01",
-          text = "Set to Above / below, the addon button panel opens on the side where the quest tracker isn't in the way.",
-          where = "Minimap Button page, Open the panel." },
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do

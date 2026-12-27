@@ -64,6 +64,7 @@ By hand:
 | `/way 45 62 Name` | Drop a waypoint arrow (or Alt + left-click the world map) |
 | `/cuilevel` | Spell Scout: the spells worth buying at your level. `/cuilevel 30` previews level 30, `/cuilevel list` names the guides |
 | `/cuirank` | Healers: the Heal Advisor (which heal rank to use for what) |
+| `/note` | A new note in the Notebook. `/note` and your text saves it right away. The Notebook also keeps your highlights and sends feedback |
 | `/cuichars` | CysUI Home on the Characters page: rested XP, gold, gear and professions across the account |
 | `/cuiruns` | Dungeon runs: time, XP per hour and runs to your next level |
 | `/cysbest` | Best Dungeons: which dungeon has the most upgrades for you (needs the addon Forever Leveling BiS) |
@@ -173,11 +174,13 @@ Open an [issue](../../issues/new/choose) and pick **Bug report**, or post in the
 2. The red error text, if any (a BugSack/BugGrabber screenshot is perfect)
 3. The output of **Copy debug info** (`/cui settings` -> Overview)
 
+Or send it from inside the game: CysUI Home, Notebook, Feedback. In the author's guild it arrives by itself; anywhere else it makes a text to copy.
+
 Suggestions go the same way. Screenshots of anything that looks off are the fastest way to get it fixed.
 
 ## Notes
 
-- Saved variables: `CysUIDB`, `CysUICharDB`, `CysBagsDB`, `CysTotemsDB` and `CysRollTrackerDB`. To start fresh, use **Reset everything** in `/cui settings`, or delete them from `WTF\Account\<name>\SavedVariables` with the game closed.
+- Saved variables: `CysUIDB`, `CysUICharDB`, `CysBagsDB`, `CysTotemsDB`, `CysRollTrackerDB`, `CysNotebookDB` (your notes and highlights) and `CysFeedbackDB`. To start fresh, use **Reset everything** in `/cui settings` (it leaves your notes alone), or delete them from `WTF\Account\<name>\SavedVariables` with the game closed.
 
 ## Support
 

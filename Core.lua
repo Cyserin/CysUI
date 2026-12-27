@@ -600,9 +600,22 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.87",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.88",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.88", date = "2026-12-26",
+              added = {
+                  "Notebook, a new tab in CysUI Home. Notes: your own notepad, saved with date, character and zone. /note opens a new note, /note and some text saves it right away, and it can have its own key (Keybindings, AddOns). Notes stay on your PC and are not part of profiles or Export.",
+                  "Notebook, Highlights: your milestones written down for you with the date, level and zone. Every 10 levels, professions at 75, 150, 225 and 300, the first kill of each boss, your first epic, your first mount and Exalted. Add older ones yourself, and change or delete any of them. Pick what counts on the Notebook page of the settings.",
+                  "Notebook, Feedback: send a bug or an idea to Cys from inside the game. You see what goes along with it (version, class, level, zone, last error) before you press Send, and it says Delivered once he has it. In his guild it finds its way even while he is offline: guildmates' CysUI carries it. Anywhere else, copy it with one click.",
+                  "Cooldown Manager, Shaman: ready-made setups. Pick Tank (Earth Warden), Enhancement, Elemental or Restoration above Your bars and your bars fill with the cooldowns and buffs that matter for it. Each setup keeps your own changes, and My own bars brings back what you had. In a group the setup can follow your role. Also /cuisetup tank, enhancement, elemental, resto or own.",
+                  "Totem Bar: Call of the Elements now drops the totems picked on this bar. Drop all uses it too, one cast for all of them out of a fight, and still one per press in a fight.",
+              },
+              fixed = {
+                  "Cooldown Manager: a spell added by its rank 1 ID counts as learned when you know a higher rank.",
+                  "Totem Bar: the slots looked empty while no totem was down. Your picks now show in color, and brighter with their border and time once they are down.",
+              },
+            },
             { version = "0.58.87", date = "2026-12-26",
               added = {
                   "Ready Check Window: your own consumables at the bottom. It shows what you carry whose buff is missing or runs out within 10 minutes: food, flask, elixirs, weapon stones and oils. Click one to use it, right-click to choose another item. If you don't lead the group, a small window with only those opens on a ready check, and only when there is something to use. Settings: Warnings page.",

@@ -754,7 +754,8 @@ local function AnyoneRanks(id)
     return anyoneName[name]
 end
 -- abilities whose buff is a spell of its own (not always in the game's linked list)
-local LINK = { [2687] = { 29131 }, [12975] = { 12976 } } -- Bloodrage, Last Stand
+local LINK = { [2687] = { 29131 }, [12975] = { 12976 }, -- Bloodrage, Last Stand
+    [16280] = { 16257, 16277, 16278, 16279 } } -- a Shaman's Flurry: one buff per talent rank
 local function AuraIDs(info, base, spell)
     local ids, n = {}, 0
     for _, x in ipairs(LINK[base] or {}) do ids[x] = true end
@@ -1195,6 +1196,7 @@ local function Compose()
                 if ok and not Secret(k) and k then known = true end
             end
             if not known and ItemOf({ spell = id, base = id }) then known = true end -- a trinket's / item's use effect
+            if not known and KnowsNow({ spell = id, base = id }) then known = true end -- saved at rank 1, known at a higher one
             local charges = false
             if C_Spell.GetSpellCharges then
                 local ok, c = pcall(C_Spell.GetSpellCharges, id)
@@ -1542,6 +1544,220 @@ function DeleteBar(bar)
         if CysUIDB.layout then CysUIDB.layout[mkey] = nil end
     end
     LayoutOwn()
+end
+
+--------------------------------------------------------------------------------
+-- Ready-made setups: fill your bars for a role, and swap between them
+--
+-- A setup only changes which spells sit on your bars (mine[bar key]); the bars, their size and place stay as they are.
+-- mine.sets[key] keeps each setup's own version of the bars, so what you change in Tank stays in Tank, and "own" keeps
+-- the bars as they were before the first setup. mine.set = the one in use (nil = own).
+-- With mine.setAuto (on unless switched off) a change of your group role swaps it; leaving goes back to mine.setSolo.
+-- A new class: add a list here. Spells: { ID, ... } = the first one the game knows, looked up by name in the game's own
+-- list, so any rank fits; buff = an effect's own ID that you never cast. A spell not learned yet waits on its bar.
+-- aux and racials go on a bar of your own with that in its name, else on the Utility bar; buffs on your Buffs type bar.
+--------------------------------------------------------------------------------
+local SETS = { ready = {
+    SHAMAN = {
+        roles = { TANK = "tank", DAMAGER = "enhancement", HEALER = "resto" },
+        damage = { enhancement = true, elemental = true }, -- the one of these you picked last is your damage setup
+        racials = { { 20594 }, { 20572 }, { 1299026 }, { 20549 }, { 20554 }, { 1260270 }, { 1259686 }, { 1259416 } },
+        { key = "tank", name = "Tank (Earth Warden)",
+            main = { { 17364 }, { 8042 }, { 8050 }, { 408341, 1535, name = "Fire Nova" } }, -- Stormstrike, Earth / Flame Shock, Fire Nova
+            utility = { { 421 }, { 8177 }, { 5730 }, { 2484 } }, -- Chain Lightning, Grounding, Stoneclaw, Earthbind Totem
+            aux = { { 425336 }, { 20608 } }, -- Rage of the Farseer, Reincarnation
+            -- Lightning Shield, Water Shield, Improved Stormstrike, Maelstrom Weapon, Rage of the Farseer, Stoneform
+            buffs = { { 324 }, { 408510 }, { 1238931, buff = true }, { 408505, buff = true }, { 425336 }, { 20594, racial = true } } },
+        { key = "enhancement", name = "Enhancement (damage)",
+            -- Stormstrike, Earth / Flame Shock, Fire Nova, Lightning Bolt (instant at 5 Maelstrom Weapon)
+            main = { { 17364 }, { 8042 }, { 8050 }, { 408341, 1535, name = "Fire Nova" }, { 403 } },
+            utility = { { 421 }, { 8056 }, { 370 }, { 8177 }, { 2484 } }, -- Chain Lightning, Frost Shock, Purge, Grounding, Earthbind Totem
+            aux = { { 425336 }, { 20608 } },
+            -- Maelstrom Weapon, Flurry, Improved Stormstrike, Rage of the Farseer, Lightning / Water Shield
+            buffs = { { 408505, buff = true }, { 16280, buff = true }, { 1238931, buff = true }, { 425336 }, { 324 }, { 408510 }, { 20594, racial = true } } },
+        { key = "elemental", name = "Elemental (damage)",
+            main = { { 421 }, { 8050 }, { 8042 }, { 408341, 1535, name = "Fire Nova" } },
+            utility = { { 8056 }, { 8177 }, { 5730 }, { 2484 } }, -- Frost Shock and the totems with a cooldown
+            aux = { { 16166 }, { 20608 } }, -- Lightning Mastery, Reincarnation
+            buffs = { { 324 }, { 408510 }, { 16246, buff = true }, { 16166 }, { 20594, racial = true } } }, -- (16246 Clearcasting)
+        { key = "resto", name = "Restoration (healing)",
+            -- Riptide, Healing Wave, Lesser Healing Wave, Chain Heal, Nature's Swiftness, Earth Shock to interrupt
+            main = { { 408521, 61295 }, { 331 }, { 8004 }, { 1064 }, { 16188 }, { 8042 } },
+            utility = { { 526 }, { 2870 }, { 370 }, { 8177 }, { 5730 }, { 2484 } }, -- Cure Poison, Cure Disease, Purge, the totems
+            aux = { { 16190 }, { 20608 } }, -- Mana Tide Totem, Reincarnation
+            buffs = { { 408510 }, { 324 }, { 16188 }, { 16246, buff = true }, { 20594, racial = true } } },
+    },
+} }
+SETS.list = SETS.ready[CLASS]
+function SETS.Of(key)
+    for _, set in ipairs(SETS.list or {}) do if set.key == key then return set end end
+end
+function SETS.Role()
+    if not UnitGroupRolesAssigned then return "NONE" end
+    local ok, role = pcall(UnitGroupRolesAssigned, "player")
+    return ok and type(role) == "string" and not Secret(role) and role or "NONE"
+end
+-- a preset line -> the spell ID to put on a bar, or nil when this game doesn't have it
+function SETS.Find(line)
+    local id, name
+    for _, x in ipairs(line) do
+        local ok, n = pcall(C_Spell.GetSpellName, x)
+        if ok and type(n) == "string" and not Secret(n) then
+            if not id or (line.name and n == line.name) then id, name = x, n end
+            if not line.name or n == line.name then break end
+        end
+    end
+    if not id then return end
+    if line.buff then
+        if not universe[id] then
+            mine.kind, mine.extra = mine.kind or {}, mine.extra or {}
+            mine.kind[id] = "buff"
+            tinsert(mine.extra, id)
+        end
+        return id
+    end
+    if line.racial and not KnowsNow({ spell = id, base = id }) then return end -- another race's
+    -- the game's own entry for it, at whatever rank it lists: the one you know first
+    local best
+    for base, e in pairs(universe) do
+        if not e.buff then
+            local ok, n = pcall(C_Spell.GetSpellName, base)
+            if ok and not Secret(n) and n == name then
+                if not best or (e.known and not best.known) or (e.known == best.known and base < best.base) then best = e end
+            end
+        end
+    end
+    if best then return best.base end
+    mine.extra = mine.extra or {}
+    for _, x in ipairs(mine.extra) do if x == id then return id end end
+    tinsert(mine.extra, id)
+    return id
+end
+-- which bar takes which part: { main, utility, aux, racials, buffs } (buffs = nil without a Buffs type bar)
+function SETS.Bars()
+    local to = { main = "main", utility = "utility", aux = "utility", racials = "utility" }
+    for _, bar in ipairs(ownBars) do
+        local def = bar.def
+        if def.custom then
+            local n = (def.name or ""):lower()
+            if IsBuffBar(def) then
+                if not to.buffs or (n:find("^buff") and not to.named) then to.buffs, to.named = def.key, n:find("^buff") and true end
+            elseif n:find("aux") then to.aux = def.key
+            elseif n:find("racial") then to.racials = def.key end
+        end
+    end
+    to.named = nil
+    return to
+end
+function SETS.Build(set)
+    local out, to = {}, SETS.Bars()
+    for _, key in pairs(to) do out[key] = {} end
+    for _, part in ipairs({ "main", "utility", "aux", "racials", "buffs" }) do
+        local ids = to[part] and out[to[part]]
+        for _, line in ipairs(ids and (part == "racials" and SETS.list.racials or set[part]) or {}) do
+            if part == "racials" then line.racial = true end
+            local id = SETS.Find(line)
+            local have = false
+            for _, x in ipairs(ids) do have = have or x == id end
+            if id and not have then ids[#ids + 1] = id end
+        end
+    end
+    return out
+end
+function SETS.Keep(key) -- save the bars as they are now under a setup
+    local now = {}
+    for _, bar in ipairs(ownBars) do
+        local ids = mine[bar.def.key]
+        if ids then
+            now[bar.def.key] = {}
+            for i, id in ipairs(ids) do now[bar.def.key][i] = id end
+        end
+    end
+    mine.sets = mine.sets or {}
+    mine.sets[key] = now
+end
+-- key = a setup's key or "own"; fresh = back to how the setup came
+function SETS.Use(key, fresh)
+    if not (ownActive and SETS.list) or (key ~= "own" and not SETS.Of(key)) then return end
+    if InCombatLockdown() then
+        SETS.after = { key, fresh }
+        CUI:Print("Cooldown Manager: your bars change when the fight is over.")
+        return
+    end
+    SETS.after = nil
+    local cur = mine.set or "own"
+    if key == cur and not fresh then return end
+    if key ~= cur then SETS.Keep(cur) end
+    local new = not fresh and mine.sets and mine.sets[key]
+    if not new and key ~= "own" then new = SETS.Build(SETS.Of(key)) end
+    -- a bar the setup has nothing for (made later, or your other Buffs bars) is left as it is
+    for barKey, ids in pairs(new or {}) do
+        if db.bar[barKey] then
+            mine[barKey] = {}
+            for i, id in ipairs(ids) do mine[barKey][i] = id; mine.seen[id] = true end
+        end
+    end
+    -- spells the game tracks don't add themselves to a setup
+    if key ~= "own" then for id in pairs(universe) do mine.seen[id] = true end end
+    mine.set = key ~= "own" and key or nil
+    Compose()
+    LayoutOwn()
+    RefreshTargetAuras()
+    if pageRefresh then pcall(pageRefresh) end
+    return true
+end
+function SETS.Pick(key, fresh) -- your own choice
+    if SETS.list.damage and SETS.list.damage[key] then mine.setDamage = key end
+    if SETS.Role() == "NONE" then mine.setSolo = key end
+    mine.setRole = SETS.Role()
+    return SETS.Use(key, fresh)
+end
+function SETS.Check() -- your group role changed
+    if not (ownActive and SETS.list and mine.set) or mine.setAuto == false then return end
+    local role = SETS.Role()
+    if role == (mine.setRole or "NONE") then return end
+    mine.setRole = role
+    local key = role == "DAMAGER" and mine.setDamage or SETS.list.roles[role] or mine.setSolo
+    if key and key ~= mine.set and SETS.Use(key) then
+        CUI:Print("Cooldown Manager: " .. (SETS.Of(key) and SETS.Of(key).name or "my own bars") .. ".")
+    end
+end
+-- the ready-made lists changed (0.58.88 test build): fill the setup in use again, once. "own" is never touched.
+function SETS.Renew()
+    if not (ownActive and SETS.list) or mine.setRev == 2 then return end
+    mine.setRev = 2
+    if not mine.sets then return end
+    mine.sets = { own = mine.sets.own }
+    if mine.setSolo == "elemental" then mine.setSolo = "enhancement" end
+    if mine.set then SETS.Use(mine.set == "elemental" and "enhancement" or mine.set, true) end
+    mine.sets.elemental = nil
+end
+if SETS.list then
+    C_Timer.After(4, SETS.Renew)
+    local se = CreateFrame("Frame")
+    for _, event in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED", "ROLE_CHANGED_INFORM", "PLAYER_REGEN_ENABLED" }) do
+        pcall(se.RegisterEvent, se, event)
+    end
+    se:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_REGEN_ENABLED" then
+            local a = SETS.after
+            if a then SETS.Use(a[1], a[2]) end
+        else
+            C_Timer.After(0.5, SETS.Check)
+        end
+    end)
+    SLASH_CYSCDMSETUP1 = "/cuisetup"
+    SlashCmdList.CYSCDMSETUP = function(msg)
+        local want = strtrim(msg or ""):lower()
+        if not ownActive then CUI:Print("Cooldown Manager: turn on Cys's own bars first.") return end
+        if want == "own" or SETS.Of(want) then
+            SETS.Pick(want)
+        else
+            local keys = {}
+            for i, set in ipairs(SETS.list) do keys[i] = set.key end
+            CUI:Print("Cooldown Manager: /cuisetup " .. table.concat(keys, ", ") .. " or own.")
+        end
+    end
 end
 
 local function StartOwn()
@@ -1910,6 +2126,7 @@ CUI:RegisterPage("Cooldown Manager", function(page)
     edHint:SetJustifyH("LEFT")
     local strips = {}
     local held -- { bar, index, x, y, moved } while a box is pressed
+    local setup -- the ready-made setups line (classes that have some)
     local driver = CreateFrame("Frame", nil, page)
     local menu, catcher
     local Refresh
@@ -2602,6 +2819,33 @@ CUI:RegisterPage("Cooldown Manager", function(page)
     end)
     newBar:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+    if SETS.list then
+        setup = { label = W.Text(page, 12, T.text) }
+        setup.label:SetText("Setup")
+        local options = { { "own", "My own bars" } }
+        for _, set in ipairs(SETS.list) do options[#options + 1] = { set.key, set.name } end
+        setup.pick = W.Dropdown(page, 220, options, function() return mine.set or "own" end, function(v)
+            CloseMenu()
+            SETS.Pick(v)
+            Refresh()
+        end)
+        setup.reset = W.Button(page, 110, 22, "Reset setup")
+        setup.reset:SetScript("OnClick", function(self)
+            if not self.armed then -- second click within a few seconds
+                self.armed = true
+                self.label:SetText("Sure?")
+                C_Timer.After(3, function() self.armed = nil; self.label:SetText("Reset setup") end)
+                return
+            end
+            self.armed = nil
+            self.label:SetText("Reset setup")
+            CloseMenu()
+            if mine.set then SETS.Pick(mine.set, true) end
+        end)
+        setup.auto = W.Checkbox(page, "Switch setup with my group role", function() return mine.setAuto ~= false end,
+            function(on) mine.setAuto = on and true or false; if on then SETS.Check() end end)
+    end
+
     local function Place(h)
         body:ClearAllPoints()
         body:SetPoint("TOPLEFT", page, "TOPLEFT", 0, editorTop - h - 14)
@@ -2612,12 +2856,21 @@ CUI:RegisterPage("Cooldown Manager", function(page)
         if not ownActive then
             edHint:SetText("Turn on Cys's own bars below (and reload) to arrange your cooldown icons here: drag to reorder, click to set stances, + to add.")
             for _, s in pairs(strips) do s.label:Hide(); s.frame:Hide() end
+            if setup then for _, part in pairs(setup) do part:Hide() end end
             newBar:Hide()
             Place(-(yy - editorTop) + 34)
             return
         end
         edHint:SetText("Drag an icon to move it, click it for its options. Click + to add a spell. Shows: when a bar is up, by stance or form and by talents. Greyed = not learned yet.")
         yy = yy - max(38, math.ceil(edHint:GetStringHeight() or 0) + 10)
+        if setup then
+            setup.label:ClearAllPoints(); setup.label:SetPoint("TOPLEFT", 4, yy - 4); setup.label:Show()
+            setup.pick:ClearAllPoints(); setup.pick:SetPoint("TOPLEFT", 60, yy); setup.pick:Refresh(); setup.pick:Show()
+            setup.reset:ClearAllPoints(); setup.reset:SetPoint("LEFT", setup.pick, "RIGHT", 8, 0); setup.reset:SetShown(mine.set ~= nil)
+            yy = yy - 28
+            setup.auto:ClearAllPoints(); setup.auto:SetPoint("TOPLEFT", 4, yy); setup.auto:SetShown(mine.set ~= nil)
+            yy = yy - (mine.set and 34 or 8)
+        end
         for _, bar in ipairs(ownBars) do
             local s = Strip(bar)
             s.label:ClearAllPoints()
@@ -2769,6 +3022,7 @@ CUI:RegisterPage("Cooldown Manager", function(page)
     y = y - 32
     y = y - 6
     local ownNote = W.Notes(body, 4, y, width, "", {
+        { "Setup", "Shaman: fills your bars for tanking, damage (Enhancement or Elemental) or healing. The damage role in a group uses the damage setup you picked last. Each one keeps your own changes, and My own bars brings back what you had. With Switch setup with my group role on, tank, damage and healer in a group pick it for you, and leaving goes back to the one you use alone. Racials and long cooldowns go on bars named Racials and Aux when you have them, else on the Utility bar; buffs need a bar of the Buffs type. Also /cuisetup tank, enhancement, elemental, resto or own." },
         { "Moving them", "open Layout mode (top of this window) and drag Cooldowns: main, utility, buffs and buff bars, and Stance." },
         { "Stance icon", "for classes with stances or forms. With it on you can take the stance out of the game's Tracked Buffs (Choose spells) so it is not shown twice. While you are stealthed it shows Prowl (Druid, in Cat Form) or Stealth (Rogue)." },
         { "The game's rows", "the cooldown and utility rows are faded out while Cys's bars are on. The tracked buffs and buff bars stay the game's own icons (addons can't read buffs in combat); the second switch only lets you place them in Layout mode. Their icon size is still in Edit Mode." },
