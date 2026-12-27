@@ -583,6 +583,24 @@ function CB.Status(soon)
     return out
 end
 
+-- For XP Buffs (works with the bar switched off): the Well Fed food the bar's Food button would use, or nil when you
+-- carry none. Then whether the buff is up (nil = the game won't say) and when it ends. rescan = read the bags again.
+local foodScan
+function CB.Food(rescan)
+    if InCombatLockdown() then return end
+    Cats()
+    if not bar and (rescan or not foodScan) then foodScan = true; ScanBags(); AutoSort() end -- the bar does this itself
+    local cat = CAT_BY_KEY.food
+    local _, class = UnitClass("player")
+    local it = cat and Pick(cat, ROLE[class])
+    local c = it and carried[it.name]
+    if not (c and c.id) then return end
+    ReadAuras()
+    if auraShut then return c.id end
+    local up, exp = CategoryUp(cat)
+    return c.id, up and true or false, exp and exp > 0 and exp or nil
+end
+
 --------------------------------------------------------------------------------
 -- Buttons
 --------------------------------------------------------------------------------

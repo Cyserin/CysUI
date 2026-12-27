@@ -17,9 +17,13 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.92", -- shown on the page and the pop-up
+    version = "0.58.93", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "XP Buffs while leveling", since = "0.58.93", page = "XP Buffs", module = "xpbuffs",
+          icon = "Interface\\Icons\\INV_Misc_Food_64",
+          text = "An icon when your sleeping bag buff or Well Fed is about to run out. Click it: the bag goes down under you, or you eat. Shift + drag moves it.",
+          where = "XP Buffs page, next to XP & Reputation. Or type /cuixp." },
         { title = "New looks for the Totem Bar", since = "0.58.90", page = "Totem Bar", module = "totems", class = "SHAMAN",
           icon = "Interface\\Icons\\Spell_Nature_StoneSkinTotem",
           lines = { "Style", "Line color", "Edges", "Icon height", "Names under the icons", "Show the Drop all button", "Show the weapon button", "Attach to", "Where it sits", "As wide as what it is attached to" },

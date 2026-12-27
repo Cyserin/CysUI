@@ -32,7 +32,7 @@ local GROUPS = {
                             "Marker Wheel", "Weapon Swap", "Trinkets", "Fishing", "Flight Timer", "Quest Starter",
                             "Combat Text", "Cooldown Manager", "Resource Bar", "Interrupts", "PvP Timers", "Kill Streak", "AV Reputation" } },
     { "Items & Leveling", { "Vendor", "Bags", "Consumables", "Loot", "Roll Tracker", "Crate Tracker", "Tracked Recipes",
-                            "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Characters", "Notebook", "Waypoints" } },
+                            "Quest Tracker", "XP Bar", "XP Buffs", "Kill Tracker", "Dungeon Runs", "Characters", "Notebook", "Waypoints" } },
 }
 
 -- Related pages share one sidebar entry and show as tabs along the top of the page (first tab = the
@@ -48,7 +48,7 @@ local MERGED = {
     { "PvP",            { "PvP Timers", "Kill Streak", "AV Reputation" } },
     { "Vendor & Bags",  { "Vendor", "Bags", "Consumables" } },
     { "Loot",           { "Loot", "Roll Tracker", "Crate Tracker" } },
-    { "Leveling",       { "Quest Tracker", "XP Bar", "Kill Tracker", "Dungeon Runs", "Characters", "Notebook" }, "Quests & Characters" },
+    { "Leveling",       { "Quest Tracker", "XP Bar", "XP Buffs", "Kill Tracker", "Dungeon Runs", "Characters", "Notebook" }, "Quests & Characters" },
 }
 local TAB_NAMES = { ["XP Bar"] = "XP & Reputation", PlayerAuras = "Player Auras", Characters = "CysUI Home", ["Cys's UI Users"] = "Cys's UI Users" }
 
@@ -433,7 +433,7 @@ local MODULE_GROUPS = {
     { "Interface",        { "chat", "minimap", "mmbuttons", "infobar", "xpbar", "characters", "notebook", "micromenu", "tooltip", "skins", "friends", "recruit", "hello", "scale", "durability", "automation", "questlist", "flight", "fishing", "waypoints", "charcam" } },
     { "Bags & Loot",      { "bags", "vendor", "consumables", "grouploot", "rolls", "dungeons", "crates", "recipes" } },
     { "Character & Class", { "skills", "totems", "healadvisor", "warrior", "warlock", "soulstone", "summon", "classmacros", "macrotemplates" } },
-    { "Leveling tools",   { "killtracker", "runs", "levelup", "ranks", "talentplan", "queststart" } },
+    { "Leveling tools",   { "killtracker", "xpbuffs", "runs", "levelup", "ranks", "talentplan", "queststart" } },
 }
 
 -- One line per module. (The full description shows as a tooltip; a module without a line here shows the start of it.)
@@ -457,6 +457,7 @@ local SHORT = {
     bossframes = "Every boss of the fight, and the other tank",
     raiddebuffs = "Raid debuffs on your target, from anyone",
     killtracker = "How many more kills to the next level",
+    xpbuffs = "Sleeping bag and Well Fed, before they run out",
     xpbar = "A slim XP bar, a reputation bar at level 60",
     characters = "Rested XP, gold and items of all your characters",
     hello = "Marks other players who run Cys's UI",

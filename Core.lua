@@ -244,7 +244,7 @@ end
 --------------------------------------------------------------------------------
 CUI.LEVEL_CAP = 60
 CUI.LEVELING = { -- module key = its settings page
-    killtracker = "Kill Tracker", runs = "Dungeon Runs", levelup = "Level-Up Spells",
+    killtracker = "Kill Tracker", xpbuffs = "XP Buffs", runs = "Dungeon Runs", levelup = "Level-Up Spells",
     ranks = "Spell Ranks", talentplan = "Talent Planner", queststart = "Quest Starter",
 }
 function CUI:HidesAtMax(key)
@@ -600,9 +600,15 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.92",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.93",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.93", date = "2026-12-26",
+              added = {
+                  "XP Buffs, while leveling: an icon shows when your Cozy Sleeping Bag buff or Well Fed has 5 minutes or less left, or is gone. Click the bag to put it down under your character, click the food to eat it. Well Fed only shows when you carry buff food. Never in combat or in towns, and not at level 60. The food icon stays while you lie in the bag, so you can eat in there.",
+                  "XP Buffs: move the icons without Layout mode. Shift + drag one, or press Show them to move on the XP Buffs page (/cuixp move).",
+              },
+            },
             { version = "0.58.92", date = "2026-12-26",
               added = {
                   "Totem Bar page: a live preview under Style. It shows the bar with your own totems running down, and changes right away with every setting: style, line color, edges, icon height, names and buttons.",
