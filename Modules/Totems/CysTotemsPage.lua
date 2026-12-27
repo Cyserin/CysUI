@@ -43,9 +43,11 @@ CUI:RegisterPage("Totem Bar", function(page)
 
     W.Header(page, "Look", width):SetPoint("TOPLEFT", 0, y)
     y = y - 34
-    Pick({ { "strip", "Strip: joined icons, a line runs down" }, { "bars", "Strip with timers: the time under each icon" },
+    Pick({ { "strip", "Strip: joined icons, a thin line runs down" }, { "bars", "Strip with timers: the time under each icon" },
         { "list", "Named list: which totem is set" }, { "classic", "Classic: the look before 0.58.90" } },
         function() return db.style or "strip" end, function(v) db.style = v; Changed() end, "Style: ")
+    Pick({ { "gold", "Gold, like the Cooldown Manager" }, { "element", "The totem's element" } },
+        function() return db.line or "gold" end, function(v) db.line = v; Changed() end, "Line color: ")
     Pick({ { "dark", "Dark, like the windows" }, { "color", "Border color, like the Cooldown Manager" } },
         function() return db.edge or "dark" end, function(v) db.edge = v; Changed() end, "Edges: ")
     W.Stepper(page, "Icon height", function() return db.size or 34 end, function(v) db.size = v; Changed() end, 24, 48, 1, "")
@@ -99,7 +101,7 @@ CUI:RegisterPage("Totem Bar", function(page)
         { "Left-click", "a totem button drops the totem you picked for that element." },
         { "Right-click", "a totem button to pick a different totem (only totems you know are listed)." },
         { "Drop All", "drops your four picks in order, one per press. Right-click it for loadouts and options, including keeping action-bar macros in step with your picks." },
-        { "Classic", "keeps its own size. Edges, icon height, names and the matching width are for the other three styles." },
+        { "Classic", "keeps its own size. Line color, edges, icon height, names and the matching width are for the other three styles." },
         { "Cooldown Manager", "pick one of its bars under Attach to and Border color under Edges, and the totems sit there as one more row." },
         { "/cystotems", "load <name> switches to a saved loadout and works in a macro." },
     })

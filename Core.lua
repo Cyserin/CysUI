@@ -600,9 +600,17 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.90",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.91",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.91", date = "2026-12-26",
+              improved = {
+                  "Totem Bar, Strip: the time runs down as a thin gold line along the bottom of each icon, the same as on the Cooldown Manager. Totem Bar page, Line color: gold or the totem's element. If you had picked Strip with timers, you start on Strip once and can switch back under Style.",
+              },
+              fixed = {
+                  "Totem Bar: hiding the Drop all or weapon button no longer shrinks the bar. The other buttons fill the width of what it is attached to.",
+              },
+            },
             { version = "0.58.90", date = "2026-12-26",
               added = {
                   "Totem Bar: three new looks. Strip: joined icons with a line in the element's color that runs down. Strip with timers: the time in a slim bar under each icon. Named list: small icons with the name of the totem that is set. Strip is the new default. The old look is still there: Totem Bar page, Style, Classic.",

@@ -16,6 +16,11 @@ if CysTotemsDB.alertExpiring == nil then CysTotemsDB.alertExpiring = true end
 if CysTotemsDB.alertGone == nil then CysTotemsDB.alertGone = true end
 local db = CysTotemsDB
 db.style = db.style or "strip"  -- strip | bars | list | classic
+if db.lookV == 1 then -- 0.58.91: the Strip got the Cooldown Manager's line; whoever had the thick timers sees it once
+    db.lookV = 2
+    if db.style == "bars" then db.style = "strip" end
+end
+db.line = db.line or "gold"     -- the thin line: gold (like the Cooldown Manager) | element
 db.edge = db.edge or "dark"     -- dark | color (the Border color, like the Cooldown Manager's icons)
 db.size = db.size or 34         -- height of the icons (not in Classic)
 local floor, max, min = math.floor, math.max, math.min
@@ -699,7 +704,7 @@ local function Bar(box)
     s:SetAlpha(0)
     local track = s:CreateTexture(nil, "BACKGROUND")
     track:SetAllPoints()
-    track:SetColorTexture(0, 0, 0, 0.65)
+    track:SetColorTexture(0, 0, 0, 0.85)
     return s
 end
 
@@ -720,13 +725,19 @@ function LOOK.Parts(box)
     box.hover:SetColorTexture(1, 1, 1, 0.1)
 end
 
--- the time left runs down in the element's color, orange at the end, red when you are out of its range
+-- gold like the line on the Cooldown Manager's icons, or the element's own color; the thick bars are always colored
+function LOOK.Color(box)
+    if db.style ~= "bars" and db.line ~= "element" then return W.T.accent end
+    return box.lineColor or { 1, 1, 1 }
+end
+
+-- the time left runs down in that color, orange at the end, red when you are out of its range
 function LOOK.Line(box, left, full, low)
     if not box.line then return end
     if not (LOOK.New() and left and full and left > 0) then box.line:SetAlpha(0) return end
     box.line:SetMinMaxValues(0, full)
     box.line:SetValue(min(left, full))
-    local c = box.lineColor or { 1, 1, 1 }
+    local c = LOOK.Color(box)
     if left <= low then c = LOOK.ORANGE elseif box.far then c = LOOK.RED end
     local k = db.style == "bars" and 0.6 or 1 -- darker behind the white time
     box.line:SetStatusBarColor(c[1] * k, c[2] * k, c[3] * k, 1)
@@ -842,9 +853,9 @@ function LOOK.Dress(box, w, h)
         s:ClearAllPoints()
         s:SetPoint("BOTTOMLEFT", 1, 1)
         s:SetPoint("BOTTOMRIGHT", -1, 1)
-        s:SetHeight(bars and BAR_H or (list and 2 or 3))
+        s:SetHeight(bars and BAR_H or max(2, floor(h / 12))) -- thin: the same height as on the Cooldown Manager
     end
-    local c, k = box.lineColor or { 1, 1, 1 }, bars and 0.6 or 1
+    local c, k = LOOK.Color(box), bars and 0.6 or 1
     box.live:SetStatusBarColor(c[1] * k, c[2] * k, c[3] * k, 1)
     if not new then box.line:SetAlpha(0); box.live:SetAlpha(0) end
 
@@ -909,7 +920,7 @@ function LOOK.Place(vis)
     if #vis > 0 and db.showDrop ~= false then tail[1] = dropAll end
     if db.showImbue ~= false then tail[#tail + 1] = imbueBox end
     local size, wide = db.size, LOOK.MatchWidth()
-    local sig = strjoin("|", db.style, db.edge, tostring(db.names), size, wide or 0, #vis,
+    local sig = strjoin("|", db.style, db.edge, db.line, tostring(db.names), size, wide or 0, #vis,
         tostring(db.showDrop), tostring(db.showImbue), (CysUI:GetAttach("totems")), CysUICompat.Font(), CysUICompat.FontSize(12))
     if sig == LOOK.sig then return end
     LOOK.sig = sig
@@ -949,8 +960,8 @@ function LOOK.Place(vis)
         if wide and n > 0 then
             local sum = wide + shared - gap
             local c = floor(sum / n)
-            -- too narrow to read, or a low level with so few buttons that they would turn into planks: own size
-            if c >= 22 and c <= size * 2 then cell, extra = c, sum - c * n end
+            -- narrower than 22 can't be read: own size
+            if c >= 22 then cell, extra = c, sum - c * n end
         end
         local x = 0
         for _, group in ipairs({ vis, tail }) do
@@ -971,7 +982,7 @@ end
 -- once: the bar goes to the player frame, unless you had put it somewhere else yourself
 function LOOK.First()
     if db.lookV or InCombatLockdown() then return end
-    db.lookV = 1
+    db.lookV = 2
     local p, m = CysUI.movers.player, CysUI.movers.totems
     if not (p and m) or p.disabled or CysUI:GetAttach("totems") ~= "none" then return end
     local saved = CysUIDB.layout and CysUIDB.layout.totems

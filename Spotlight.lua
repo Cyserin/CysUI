@@ -17,12 +17,12 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.90", -- shown on the page and the pop-up
+    version = "0.58.91", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
         { title = "New looks for the Totem Bar", since = "0.58.90", page = "Totem Bar", module = "totems", class = "SHAMAN",
           icon = "Interface\\Icons\\Spell_Nature_StoneSkinTotem",
-          lines = { "Style", "Edges", "Icon height", "Names under the icons", "Show the Drop all button", "Show the weapon button", "Attach to", "Where it sits", "As wide as what it is attached to" },
+          lines = { "Style", "Line color", "Edges", "Icon height", "Names under the icons", "Show the Drop all button", "Show the weapon button", "Attach to", "Where it sits", "As wide as what it is attached to" },
           text = "Strip, Strip with timers or Named list, attached to your player frame or a cooldown bar. The old look is there as Classic.",
           where = "Totem Bar page, Look and Place." },
         { title = "Notebook", since = "0.58.88", page = "Notebook", module = "notebook",
