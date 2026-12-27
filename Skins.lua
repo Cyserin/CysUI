@@ -562,7 +562,7 @@ end
 
 -- the word tabs under the window
 function SHEET.PaintTab(t)
-    local on = t.SelectedTexture and t.SelectedTexture:IsShown()
+    local on = t.SelectedTexture and t.SelectedTexture:IsShown() and not t.cysMuted
     local c = on and SHEET.white or t.cysHover and T.glow or SHEET.grey
     t.cysLabel:SetTextColor(c[1], c[2], c[3])
     local bg = on and SHEET.tabOn or SHEET.tab
@@ -617,6 +617,7 @@ function SHEET.TabLook(t, word)
         t.cysLine:SetPoint("BOTTOMLEFT", 1, 1)
         t.cysLine:SetPoint("BOTTOMRIGHT", -1, 1)
         local function Paint() SHEET.PaintTab(t) end
+        t.cysPaintTab = Paint
         if t.SetChecked then hooksecurefunc(t, "SetChecked", Paint) end
         t:HookScript("OnEnter", function()
             t.cysHover = true; Paint()
@@ -4890,6 +4891,175 @@ function SHEET.LFG(f)
 end
 
 --------------------------------------------------------------------------------
+-- Legacy window (WoW Forever: Progress Track, Challenges, Legacy Tree): the look of the character sheet.
+-- The big icons on the side become words under the window. The Notebook adds a Highlights tab of its own
+-- (CysNotebookPage.lua). Only alpha, size, place and hooks: nothing of Blizzard's is replaced or written to.
+--------------------------------------------------------------------------------
+function SHEET.FlatBar(bar, back)
+    if not bar or bar.cysFlat then return end
+    bar.cysFlat = true
+    if back then back:SetAlpha(0) end
+    if bar.ProgressBarFrame then bar.ProgressBarFrame:SetAlpha(0) end
+    bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+    bar:SetStatusBarColor(T.brand[1], T.brand[2], T.brand[3])
+    W.OnBorderStyle(function() bar:SetStatusBarColor(T.brand[1], T.brand[2], T.brand[3]) end)
+    Box(bar, SHEET.line, -1, -1)
+end
+
+-- a reward card on the Progress Track; its number sits on the top edge
+function SHEET.LegacyCard(card)
+    if not card.cysCard then
+        card.cysCard = Box(card, SHEET.line, 8, 6)
+        W.Texture(card.cysCard, "BACKGROUND", SHEET.lfg.card, 1):SetAllPoints()
+        for i, c in ipairs({ SHEET.line, SHEET.ink }) do
+            local plate = Own(W.Texture(card, "BACKGROUND", c, i))
+            plate:SetSize(40 - i * 2, 24 - i * 2)
+            plate:SetPoint("CENTER", card.Level, "CENTER", 0, 0)
+        end
+        if card.Icon then card.Icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+    end
+    for _, k in ipairs({ "RewardCardBG", "Highlight", "LevelSquare", "IconBorder" }) do
+        if card[k] then card[k]:SetAlpha(0) end
+    end
+    local got = card.EarnedCheckmark and card.EarnedCheckmark:IsShown()
+    W.SetBorder(card.cysCard.edges, got and T.tint or SHEET.line)
+end
+
+-- a category on the left of Challenges: headers are a quiet band, the picked one gets a light edge
+function SHEET.LegacyCategory(row)
+    if row.cysRowDone then return end
+    row.cysRowDone = true
+    for _, g in ipairs({ "GetNormalTexture", "GetHighlightTexture", "GetPushedTexture" }) do
+        local t = row[g] and row[g](row)
+        if t then t:SetAlpha(0) end
+    end
+    local band = Own(W.Texture(row, "BACKGROUND", SHEET.lfg.card))
+    band:SetPoint("TOPLEFT", 0, -1); band:SetPoint("BOTTOMRIGHT", 0, 1)
+    local edge = Own(W.Texture(row, "ARTWORK", T.glow))
+    edge:SetPoint("TOPLEFT", band); edge:SetPoint("BOTTOMLEFT", band); edge:SetWidth(2)
+    local hl = Own(row:CreateTexture(nil, "HIGHLIGHT"))
+    hl:SetAllPoints(band)
+    hl:SetColorTexture(1, 1, 1, 0.05)
+    if row.CollapseButton and row.CollapseButton.Icon then row.CollapseButton.Icon:SetDesaturated(true) end
+    local function Paint()
+        local c = row.selected and SHEET.tabOn or SHEET.lfg.card
+        band:SetColorTexture(c[1], c[2], c[3], 1)
+        band:SetShown((row.collapsable or row.selected) and true or false)
+        edge:SetShown(row.selected and true or false)
+    end
+    if row.SetSelected then hooksecurefunc(row, "SetSelected", Paint) end
+    Paint()
+end
+
+function SHEET.LegacyChallenge(row)
+    if row.cysRowDone then return end
+    row.cysRowDone = true
+    for _, k in ipairs({ "Background", "BackgroundTop", "BackgroundMiddle", "BackgroundBottom", "SelectedOverlay", "TitleBar" }) do
+        if row[k] then row[k]:SetAlpha(0) end
+    end
+    if row.Icon and row.Icon.frame then row.Icon.frame:SetAlpha(0) end
+    if row.Shield and row.Shield.CheckBackground then row.Shield.CheckBackground:SetAlpha(0) end
+    if row.PlusMinus then row.PlusMinus:SetDesaturated(true) end
+    local fill = Own(W.Texture(row, "BACKGROUND", SHEET.lfg.card, -2))
+    fill:SetPoint("TOPLEFT", 2, -2); fill:SetPoint("BOTTOMRIGHT", -2, 2)
+    local edges = W.Border(row, 1, SHEET.line, "BORDER")
+    for _, e in ipairs(edges) do Own(e) end
+    row:HookScript("OnEnter", function() W.SetBorder(edges, T.glow) end)
+    row:HookScript("OnLeave", function() W.SetBorder(edges, SHEET.line) end)
+    if row.Tracked then Safe(SkinCheck, row.Tracked) end
+end
+
+function SHEET.LegacyCriteria(box)
+    for _, c in ipairs(Kids(box)) do
+        if c.ProgressBar and not c.cysRowDone then
+            c.cysRowDone = true
+            if c.Background then c.Background:SetAlpha(0) end
+            Safe(SHEET.FlatBar, c.ProgressBar, c.ProgressBarBackground)
+        end
+    end
+end
+
+-- the words under the window, with the Notebook's own tab at the end when it is there
+SHEET.legacyNames = { "Progress", "Challenges", "Legacy Tree" }
+function Skins.LegacyTabs()
+    local f = Get("LegacySystemFrame")
+    if not (f and f.cysForeverSkin and f.Tabs) then return end
+    local tabs = {}
+    for i, t in ipairs(f.Tabs) do tabs[i] = t; SHEET.TabLook(t, SHEET.legacyNames[i]) end
+    local mine = CUI.Notebook and CUI.Notebook.legacyTab
+    if mine then tabs[#tabs + 1] = mine; SHEET.TabLook(mine, "Highlights") end
+    SHEET.PlaceTabs(f, 920, tabs)
+end
+
+function SHEET.Legacy()
+    local f = Get("LegacySystemFrame")
+    if not f or f.cysForeverSkin then return end
+    f.cysForeverSkin = true
+    local panel = SHEET.Panel(f)
+    Strip(f)
+    Safe(SkinClose, f.CloseButton or Get("LegacySystemFrameCloseButton"), panel)
+    if f.TitleContainer then Blank(f.TitleContainer); TitleText(f.TitleContainer.TitleText) end
+    local function Line(page, x)
+        if page.VerticalDivider then page.VerticalDivider:SetAlpha(0) end
+        local l = Own(W.Texture(page, "BORDER", SHEET.line))
+        l:SetWidth(1)
+        l:SetPoint("TOPLEFT", x, -76); l:SetPoint("BOTTOMLEFT", x, 10)
+    end
+
+    local track = f.RewardTrackPage
+    if track then
+        Safe(function()
+            track.Background:SetAlpha(0)
+            SHEET.FlatBar(track.LegacyRewardProgressBar, track.ProgressBarBackground)
+            local row = track.LegacyRewardProgressFrame
+            local function Cards()
+                for _, card in ipairs(row and row.GetElements and row:GetElements() or {}) do SHEET.LegacyCard(card) end
+            end
+            if track.OnTrackUpdate then hooksecurefunc(track, "OnTrackUpdate", function() Safe(Cards) end) end
+            Cards()
+        end)
+    end
+
+    local ch = f.ChallengesPage
+    if ch then
+        Safe(function()
+            ch.Background:SetAlpha(0)
+            Line(ch, 334)
+            local sum, list, pane = ch.LegacyChallengePointSummary, ch.CategoryList, ch.DetailPane
+            if sum then SHEET.FlatBar(sum.PointsBar, sum.ProgressBarBackground) end
+            SHEET.SearchRow(list.SearchBox)
+            SkinDropdown(list.FilterDropdown, SHEET.line)
+            SHEET.ScrollBar(list.ScrollBar)
+            SHEET.ScrollBar(pane.ScrollBar)
+            SHEET.LFGRows(list.ScrollBox, SHEET.LegacyCategory)
+            SHEET.LFGRows(pane.ScrollBox, SHEET.LegacyChallenge)
+        end)
+        local crit = Get("LegacyChallengeObjectives")
+        if crit and crit.Display then hooksecurefunc(crit, "Display", function(s) Safe(SHEET.LegacyCriteria, s) end) end
+    end
+
+    local tree = f.TreePage
+    if tree then
+        Safe(function()
+            tree.Background:SetAlpha(0)
+            Line(tree, 134)
+            local sum, traits = tree.LegacyTreePointSummary, tree.LegacyTreeTraitPanel
+            if sum and sum.Border then sum.Border:SetAlpha(0) end
+            for _, b in ipairs(tree.LegacyTreeSelectionPanel and tree.LegacyTreeSelectionPanel.treeButtons or {}) do
+                if b.Background then b.Background:SetAlpha(0) end
+            end
+            if traits then
+                SHEET.SearchRow(traits.SearchBox)
+                FlatButton(traits.ApplyButton, SHEET.line)
+            end
+        end)
+    end
+
+    Safe(Skins.LegacyTabs)
+    W.OnBorderStyle(function() for _, t in ipairs(f.Tabs or {}) do if t.cysLabel then SHEET.PaintTab(t) end end end)
+end
+
+--------------------------------------------------------------------------------
 -- Talent window (WoW Forever): the look of the character sheet, and a size of its own.
 --
 -- Talents and spellbook share one window (PlayerSpellsFrame): its stone frame is faded for both, only the talents get
@@ -5947,6 +6117,7 @@ Skins.list = {
     { key = "friends",   label = "Friends, Who and Guild", apply = SkinFriends },
     { key = "combatlog", label = "Combat log button bar", apply = SkinCombatLogBar, addon = "Blizzard_CombatLog" },
     { key = "lfg",       label = "Looking For Group window", apply = SkinLFG, addon = "Blizzard_GroupFinder_VanillaStyle" },
+    { key = "legacy",    label = "Legacy window (progress, challenges, tree)", apply = SHEET.Legacy, addon = "Blizzard_LegacySystem" },
     { key = "raidtab",   label = "Raid tab (groups and Raid Info)", apply = SkinRaidTab, addon = "Blizzard_RaidUI" },
     { key = "betterfriends", label = "BetterFriendlist addon window", apply = SkinBetterFriends, addon = "BetterFriendlist" },
     { key = "communities", label = "Guild & Communities window", apply = SkinCommunities, addon = "Blizzard_Communities" },

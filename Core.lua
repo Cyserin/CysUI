@@ -600,9 +600,16 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.94",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.95",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.95", date = "2026-12-26",
+              added = {
+                  "Legacy window: it has the look of the character window now, on all three pages, with Progress, Challenges and Legacy Tree as words under it. Its switch is on the Skins page.",
+                  "Legacy window: a Highlights tab with the milestones from your Notebook. Its switch is on the Notebook page.",
+                  "Highlights: a finished Legacy challenge is written down with its points. What you finished before is not added.",
+              },
+            },
             { version = "0.58.94", date = "2026-12-26",
               fixed = {
                   "Bags: dropping an item on one of the bag icons works in a fight too and no longer gives a blocked action error. Putting on or taking off a whole bag still has to wait until the fight is over, and a short message says so.",

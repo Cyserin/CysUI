@@ -17,9 +17,14 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.94", -- shown on the page and the pop-up
+    version = "0.58.95", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Legacy window: new look and Highlights", since = "0.58.95", page = "Notebook", module = "notebook",
+          icon = "Interface\\Icons\\Achievement_GuildPerk_HonorableMention",
+          lines = { "Finished Legacy challenges", "Highlights tab in the Legacy window (after a /reload)" },
+          text = "The Legacy window matches the character window, with a Highlights tab beside its own. Finished Legacy challenges are highlights now too.",
+          where = "Open the Legacy window. Switches: Notebook page and Look, Skins." },
         { title = "XP Buffs while leveling", since = "0.58.93", page = "XP Buffs", module = "xpbuffs",
           icon = "Interface\\Icons\\INV_Misc_Food_64",
           text = "An icon when your sleeping bag buff or Well Fed is about to run out. Click it: the bag goes down under you, or you eat. Shift + drag moves it.",

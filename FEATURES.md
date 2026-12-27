@@ -118,6 +118,7 @@ Gold-and-dark look for the Blizzard windows: Esc menu, character, reputation, sk
 - **Character sheet** (WoW Forever): a clean near-black character window with word tabs under it, the average item level big above the stats, stat numbers in the color of their group, item level and enchant next to every slot. The older look is one switch away (Skins > Character: clean sheet look).
 - **Professions window** (WoW Forever): the look of the character sheet. Your professions are words under the window, with a flat skill bar, a quiet recipe list, square icons in their item's color and an overview card per profession. Other addons' buttons on it go flat and stay in place (switch: Skins > Professions window).
 - **Looking For Group window** (WoW Forever): the look of the character sheet on all three pages, with the side tabs as words under the window.
+- **Legacy window** (WoW Forever): the look of the character sheet on Progress, Challenges and Legacy Tree, with the tabs as words under the window and a Highlights tab with the milestones from your Notebook, finished Legacy challenges included.
 - **Talent window and spellbook** (WoW Forever): the look of the character sheet. The talent window is smaller too: set its size on the Skins page (60 to 100%).
 - **Forever skins**: the new character window and Blizzard's built-in damage meter, plus Forever's right-click menus.
 - A **Cys's UI page under Options > AddOns**.

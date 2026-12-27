@@ -7,7 +7,7 @@
 -- the player reads and sends there (CysFeedback.lua).
 --
 -- Highlights are milestones and firsts, written down once: every 10 levels, professions at 75 / 150 / 225 / 300, the
--- first kill of each boss, the first epic, the first mount, Exalted. No polling: events only. Each character has a
+-- first kill of each boss, finished Legacy challenges, the first epic, the first mount, Exalted. No polling: events only. Each character has a
 -- state (chars[name]) of what it had already. The first time it is filled in silently, so nothing from before the
 -- Notebook is written down as new.
 --
@@ -31,7 +31,7 @@ CysNotebookDB = type(CysNotebookDB) == "table" and CysNotebookDB or {}
 local db = CysNotebookDB
 for _, k in ipairs({ "notes", "marks", "chars", "view", "opts" }) do if type(db[k]) ~= "table" then db[k] = {} end end
 db.nextID = db.nextID or 1
-for k, v in pairs({ level = true, prof = true, boss = "all", epic = true, mount = true, rep = true }) do if db.opts[k] == nil then db.opts[k] = v end end
+for k, v in pairs({ level = true, prof = true, boss = "all", epic = true, mount = true, rep = true, legacy = true, legacyTab = true }) do if db.opts[k] == nil then db.opts[k] = v end end
 for k, v in pairs({ tab = "notes", notes = "all", marks = "all" }) do if db.view[k] == nil then db.view[k] = v end end
 
 local NB = CUI.Notebook
@@ -215,6 +215,18 @@ local function FirstMount(s, me, id)
     NB.Mark("mount", type(name) == "string" and name ~= "" and format("%s gets a first mount: %s", me, name) or format("%s gets a first mount", me))
 end
 
+-- a finished Legacy challenge. The game only sends this for a new one, so what you had before stays quiet
+local function Earned(me, id, had)
+    id = Plain(id)
+    if not db.opts.legacy or Plain(had) == true or type(id) ~= "number" or not GetAchievementInfo then return end
+    local ok, _, name, points = pcall(GetAchievementInfo, id)
+    name, points = Plain(name), Plain(points)
+    if not ok or type(name) ~= "string" or name == "" then return end
+    for _, m in ipairs(db.marks) do if m.legacy == id and m.who == Me() then return end end
+    points = type(points) == "number" and points > 0 and format(" (%d Legacy %s)", points, points == 1 and "point" or "points") or ""
+    NB.Mark("legacy", format("%s completes %s%s", me, name, points), { legacy = id })
+end
+
 local ready = false
 local function CheckAll(quiet)
     local s, me = State()
@@ -275,6 +287,9 @@ ev:SetScript("OnEvent", function(_, e, a, b, _, _, won)
     elseif e == "BOSS_KILL" or (e == "ENCOUNTER_END" and Plain(won) == 1) then
         local s, me = State()
         if s then Boss(s, me, a, b) end
+    elseif e == "ACHIEVEMENT_EARNED" then
+        local s, me = State()
+        if s then Earned(me, a, b) end
     elseif e == "PLAYER_EQUIPMENT_CHANGED" then
         local s = State()
         if s and not s.epic then Soon("epic", 0.5, CheckEpic) end
@@ -291,11 +306,12 @@ ev:SetScript("OnEvent", function(_, e, a, b, _, _, won)
     end
 end)
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "SKILL_LINES_CHANGED", "UPDATE_FACTION", "FACTION_STANDING_CHANGED",
-    "BOSS_KILL", "ENCOUNTER_END", "PLAYER_EQUIPMENT_CHANGED", "NEW_MOUNT_ADDED", "PLAYER_MOUNT_DISPLAY_CHANGED", "PLAYER_LOGOUT" }) do
+    "BOSS_KILL", "ENCOUNTER_END", "ACHIEVEMENT_EARNED", "PLAYER_EQUIPMENT_CHANGED", "NEW_MOUNT_ADDED", "PLAYER_MOUNT_DISPLAY_CHANGED", "PLAYER_LOGOUT" }) do
     pcall(ev.RegisterEvent, ev, e)
 end
 
 CUI.Feedback.Start()
+NB.StartLegacy()
 
 --------------------------------------------------------------------------------
 -- /note, /cysnote
@@ -329,12 +345,14 @@ CUI:RegisterPage("Notebook", function(page)
     W.Header(page, "Highlights to write down", width):SetPoint("TOPLEFT", 0, -4)
     local y = -34
     for _, c in ipairs({ { "level", "Every 10 levels" }, { "prof", "Professions at 75, 150, 225 and 300" }, { "epic", "My first epic" },
-                         { "mount", "My first mount" }, { "rep", "Reaching Exalted" } }) do
+                         { "mount", "My first mount" }, { "rep", "Reaching Exalted" }, { "legacy", "Finished Legacy challenges" } }) do
         W.Checkbox(page, c[2], function() return db.opts[c[1]] end, function(on) db.opts[c[1]] = on end):SetPoint("TOPLEFT", 4, y)
         y = y - 26
     end
     W.Dropdown(page, 230, { { "all", "First boss kills: dungeons and raids" }, { "raid", "First boss kills: raids only" }, { "off", "First boss kills: off" } },
         function() return db.opts.boss end, function(v) db.opts.boss = v end):SetPoint("TOPLEFT", 4, y - 2)
+    W.Checkbox(page, "Highlights tab in the Legacy window (after a /reload)", function() return db.opts.legacyTab end, function(on) db.opts.legacyTab = on end):SetPoint("TOPLEFT", 4, y - 34)
+    y = y - 28
     local open = W.Button(page, 150, 24, "Open the Notebook", true)
     open:SetPoint("TOPLEFT", 4, y - 40)
     open:SetScript("OnClick", function() NB.Open() end)

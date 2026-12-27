@@ -362,7 +362,7 @@ local function PaintMarks(p)
     p.list:Set(list)
     p.none:SetShown(#list == 0)
     p.none:SetText(search ~= "" and "No highlight with that in it."
-        or "Nothing here yet. Every 10 levels, professions at 75, 150, 225 and 300, first boss kills, your first epic and mount, and Exalted are written down when they happen. Things from before: add them yourself.")
+        or "Nothing here yet. Every 10 levels, professions at 75, 150, 225 and 300, first boss kills, Legacy challenges, your first epic and mount, and Exalted are written down when they happen. Things from before: add them yourself.")
     local m, e = NB.Find(NB.db.marks, markID), p.edit
     e:SetShown(markID ~= nil)
     p.add:SetShown(markID == nil); p.tip:SetShown(markID == nil)
@@ -543,7 +543,9 @@ Paint = function()
     if now == "feed" then F.Ask() end
 end
 function NB.Paint(text) search = text or ""; Paint() end -- Home: opened, or something typed in its search box
+local leg -- the Highlights tab in the Legacy window (below)
 function NB.Changed(what) -- a new highlight or note while the page is open
+    if leg and leg:IsShown() then leg:Repaint() end
     if not (page and page:IsVisible()) then return end
     if what == "feedback" and NB.db.view.tab ~= "feedback" then return end
     Paint()
@@ -601,4 +603,115 @@ function NB.Key() -- the key opens a new note, and closes the page again
     if page and page:IsVisible() then
         if own then own:Hide() else Home.Close() end
     else NB.WriteNew() end
+end
+
+--------------------------------------------------------------------------------
+-- The Highlights tab in the game's Legacy window. The window itself is left alone: our page lies over Blizzard's
+-- pages (hiding those from here could taint the Legacy Tree) and goes away when one of the other tabs is clicked.
+--------------------------------------------------------------------------------
+local function LegacyFrame() return _G.LegacySystemFrame end
+local function PaintLegacyTabs()
+    local f = LegacyFrame()
+    local on = leg:IsShown()
+    for _, t in ipairs(f.Tabs or {}) do
+        t.cysMuted = on or nil -- Blizzard's tab still counts as picked, but it isn't what you see
+        if t.cysPaintTab then t.cysPaintTab() elseif t.SelectedTexture then t.SelectedTexture:SetAlpha(on and 0 or 1) end
+    end
+    NB.legacyTab:SetChecked(on)
+end
+local function PaintLegacy()
+    local list = NB.List(NB.db.marks, NB.db.view.legacy or "all", "")
+    leg.list:Set(list)
+    leg.none:SetShown(#list == 0)
+    leg.whose:Refresh()
+    leg.count:SetText(#list == 1 and "1 highlight" or #list .. " highlights")
+end
+local function BuildLegacy(f)
+    Kit = Home.Kit
+    Text = Kit.Text
+    leg = CreateFrame("Frame", "CysUILegacyHighlights", f)
+    leg:Hide()
+    leg:SetFrameStrata("HIGH") -- the challenge list is in this strata too
+    leg:SetFrameLevel(2000)
+    leg:SetPoint("TOPLEFT", 1, -26)
+    leg:SetPoint("BOTTOMRIGHT", -1, 1)
+    leg:EnableMouse(true)
+    leg:EnableMouseWheel(true) -- nothing underneath scrolls
+    local ink = { 0.043, 0.047, 0.055, 1 }
+    W.Texture(leg, "BACKGROUND", ink):SetAllPoints()
+    -- the strip over the window's own title; the close button beside it stays free
+    local head = CreateFrame("Frame", nil, leg)
+    head:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
+    head:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -34, -26)
+    W.Texture(head, "BACKGROUND", ink):SetAllPoints()
+    local title = Text(head, 15, T.accent, "CENTER")
+    title:SetPoint("CENTER", f, "TOP", 0, -14)
+    title:SetText("Highlights")
+
+    local wide = 870
+    leg.count = Text(leg, 15, SOFT)
+    leg.count:SetPoint("TOPLEFT", 26, -14)
+    leg.whose = W.Dropdown(leg, 170, WHOSE, function() return NB.db.view.legacy or "all" end, function(v) NB.db.view.legacy = v; leg.list.off = 0; PaintLegacy() end)
+    leg.whose:SetHeight(26)
+    leg.whose:SetPoint("TOPLEFT", 24 + wide - 170, -9)
+    for _, c in ipairs({ { 8, "Date" }, { 118, "Highlight" }, { 640, "Level" }, { 700, "Zone" } }) do
+        local t = Text(leg, 13, GREY); t:SetPoint("TOPLEFT", 24 + c[1], -46); t:SetText(c[2])
+    end
+    local line = W.Texture(leg, "ARTWORK", T.line)
+    line:SetPoint("TOPLEFT", 24, -64); line:SetSize(wide, 1)
+    leg.list = Kit.List(leg, 24, -65, wide, 32, 13, function(r)
+        r.day = Text(r, 14, GREY); r.day:SetPoint("LEFT", 8, 0)
+        r.text = Text(r, 15, WHITE, "LEFT", 512); r.text:SetPoint("LEFT", 118, 0)
+        r.level = Text(r, 14, SOFT); r.level:SetPoint("LEFT", 640, 0)
+        r.zone = Text(r, 14, SOFT, "LEFT", 164); r.zone:SetPoint("LEFT", 700, 0)
+        r.Tip = function(s, m)
+            if not s.text:IsTruncated() then return end
+            GameTooltip:SetOwner(s, "ANCHOR_TOP")
+            GameTooltip:AddLine(m.text, 1, 1, 1, true)
+            GameTooltip:Show()
+        end
+    end, function(r, m)
+        r.day:SetText(Day(m.at))
+        r.text:SetText(Named(m))
+        r.level:SetText(m.level and tostring(m.level) or "")
+        r.zone:SetText(m.zone or "")
+    end)
+    leg.none = Text(leg, 14, GREY, "LEFT", wide - 20)
+    leg.none:SetPoint("TOPLEFT", 32, -78)
+    leg.none:SetWordWrap(true)
+    leg.none:SetText("Nothing here yet. Levels, professions, first boss kills, Legacy challenges, your first epic and mount, and Exalted are written down when they happen.")
+    leg.open = Button(leg, 170, "Edit in the Notebook", false, function() NB.Open("highlights") end)
+    leg.open:SetPoint("BOTTOMLEFT", 24, 14)
+    leg.Repaint = PaintLegacy
+    leg:SetScript("OnShow", PaintLegacy)
+end
+local function AddLegacyTab()
+    local f = LegacyFrame()
+    if not f or leg or not NB.on or NB.db.opts.legacyTab == false then return end
+    BuildLegacy(f)
+    local tab = CreateFrame("Frame", "CysUILegacyHighlightsTab", f, "LargeSideTabButtonTemplate")
+    tab.tooltipText = "Highlights"
+    tab.Icon:SetTexture("Interface\\Icons\\INV_Misc_Note_01")
+    tab:SetFillToInterior(true)
+    local last = f.Tabs and f.Tabs[#f.Tabs]
+    if last then tab:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 0, -2) else tab:SetPoint("TOPLEFT", f, "TOPRIGHT", 0, -240) end
+    NB.legacyTab = tab
+    tab:SetCustomOnMouseUpHandler(function(_, button, inside)
+        if button == "LeftButton" and inside then leg:Show(); PaintLegacyTabs() end
+    end)
+    local function Away() if leg:IsShown() then leg:Hide(); PaintLegacyTabs() end end
+    if f.SelectPage then hooksecurefunc(f, "SelectPage", Away) end -- another tab, or a challenge opened from a link
+    f:HookScript("OnHide", Away)
+    tab:SetChecked(false)
+    if CUI.Skins and CUI.Skins.LegacyTabs then CUI.Skins.LegacyTabs() end
+end
+function NB.StartLegacy() -- the window is made by a Blizzard addon that loads when you first open it
+    if LegacyFrame() then AddLegacyTab() return end
+    local ev = CreateFrame("Frame")
+    ev:RegisterEvent("ADDON_LOADED")
+    ev:SetScript("OnEvent", function(s, _, name)
+        if name ~= "Blizzard_LegacySystem" then return end
+        s:UnregisterAllEvents()
+        AddLegacyTab()
+    end)
 end
