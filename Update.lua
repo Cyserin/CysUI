@@ -100,9 +100,9 @@ local function ShowPopup(version)
         local ok = W.Button(popup, 90, 24, "OK", true)
         ok:SetPoint("BOTTOMRIGHT", -14, 12)
         ok:SetScript("OnClick", function() popup:Hide() end)
-        local note = W.Text(popup, 10, T.dim)
+        local note = W.Text(popup, 11, T.accent)
         note:SetPoint("BOTTOMLEFT", 14, 18)
-        note:SetText("Reload or relog after updating.")
+        note:SetText("After updating, close the game fully and start it again.")
         tinsert(UISpecialFrames, "CysUIUpdatePopup") -- Esc closes it
     end
     popup.sub:SetText(format("Version |cFFFFD100%s|r is out - you have %s.", version, MyVersion() or "?"))
@@ -138,7 +138,7 @@ local function Heard(version, channel)
         db.update = db.update or {}
         if Compare(version, db.update.notified or "0.0.0") == 1 then
             db.update.notified = version
-            CUI:Print(format("Version |cFFFFD100%s|r is out (you have %s). Download: |cFF6CB6FF%s|r", version, MyVersion(), URL))
+            CUI:Print(format("Version |cFFFFD100%s|r is out (you have %s). Download: |cFF6CB6FF%s|r Then close the game fully and start it again.", version, MyVersion(), URL))
             pcall(ShowPopup, version)
         end
     elseif cmp == -1 and (channel == "GUILD" or channel == "PARTY" or channel == "RAID") then

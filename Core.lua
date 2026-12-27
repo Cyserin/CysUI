@@ -600,9 +600,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.88",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.89",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.89", date = "2026-12-26",
+              improved = {
+                  "Update available: the pop-up and the chat line now say to close the game fully and start it again after updating. A /reload doesn't load new files.",
+              },
+            },
             { version = "0.58.88", date = "2026-12-26",
               added = {
                   "Notebook, a new tab in CysUI Home. Notes: your own notepad, saved with date, character and zone. /note opens a new note, /note and some text saves it right away, and it can have its own key (Keybindings, AddOns). Notes stay on your PC and are not part of profiles or Export.",
