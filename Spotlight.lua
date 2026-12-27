@@ -17,7 +17,7 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.93", -- shown on the page and the pop-up
+    version = "0.58.94", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
         { title = "XP Buffs while leveling", since = "0.58.93", page = "XP Buffs", module = "xpbuffs",

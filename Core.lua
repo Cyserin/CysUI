@@ -600,9 +600,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.93",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.94",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.94", date = "2026-12-26",
+              fixed = {
+                  "Bags: dropping an item on one of the bag icons works in a fight too and no longer gives a blocked action error. Putting on or taking off a whole bag still has to wait until the fight is over, and a short message says so.",
+              },
+            },
             { version = "0.58.93", date = "2026-12-26",
               added = {
                   "XP Buffs, while leveling: an icon shows when your Cozy Sleeping Bag buff or Well Fed has 5 minutes or less left, or is gone. Click the bag to put it down under your character, click the food to eat it. Well Fed only shows when you carry buff food. Never in combat or in towns, and not at level 60. The food icon stays while you lie in the bag, so you can eat in there.",

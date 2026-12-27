@@ -2701,17 +2701,38 @@ local function CreateBagSlotButton(i)
     end)
     btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+    -- Something was dropped on this bag. In a fight the game keeps PutItemInBag and PickupBagFromSlot from addons, so
+    -- an item goes into the bag's first free slot instead; putting on or taking off a bag has to wait.
+    local function AfterFight(text) UIErrorsFrame:AddMessage(text, 1, 0.82, 0) end
+    local function Drop(self)
+        if not InCombatLockdown() then
+            PutItemInBag(self:GetID()) -- drop a bag here; the old bag swaps onto the cursor
+            return
+        end
+        local kind, id = GetCursorInfo()
+        local where = kind == "item" and id and select(4, C_Item.GetItemInfoInstant(id))
+        if where == "INVTYPE_BAG" then AfterFight("Bags can be swapped after the fight") return end
+        for slot = 1, C_Container.GetContainerNumSlots(self.bagID) or 0 do
+            if not C_Container.GetContainerItemID(self.bagID, slot) then
+                C_Container.PickupContainerItem(self.bagID, slot)
+                return
+            end
+        end
+        AfterFight(ERR_BAG_FULL or "That bag is full.")
+    end
+
     btn:SetScript("OnClick", function(self)
         if CursorHasItem() then
-            PutItemInBag(self:GetID()) -- drop a bag here; the old bag swaps onto the cursor
+            Drop(self)
         else
             CysBags:ToggleBagFilter(self.bagID)
         end
     end)
     btn:SetScript("OnReceiveDrag", function(self)
-        if CursorHasItem() then PutItemInBag(self:GetID()) end
+        if CursorHasItem() then Drop(self) end
     end)
     btn:SetScript("OnDragStart", function(self)
+        if InCombatLockdown() then AfterFight("Bags can be swapped after the fight") return end
         PickupBagFromSlot(self:GetID())
     end)
 
