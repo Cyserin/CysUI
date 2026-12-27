@@ -202,6 +202,7 @@ local GetInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 local USE = (ITEM_SPELL_TRIGGER_ONUSE or "Use:"):lower()
 local scanTip
 local classified = {} -- item ID -> category key, or false (checked: not for the bar)
+local blank = {}      -- item ID -> { n = looks, at = next look }: it has a use, but its text was empty
 
 local function UseText(id)
     local lines = {}
@@ -251,17 +252,41 @@ local MANA_GEMS = { ["Mana Agate"] = true, ["Mana Jade"] = true, ["Mana Citrine"
 
 local function Word(t, w) return t:find("%f[%a]" .. w .. "%f[%A]") ~= nil end
 
+-- An item that can be used, but whose "Use:" text came back empty: the game hasn't loaded it yet (or keeps it
+-- locked). That is no answer, so ask for it and look again later, each time after a longer wait. Only after many
+-- tries is it called "not for the bar".
+local function TextMissing(id)
+    if not ItemSpell then return false end
+    local ok, name, spell = pcall(ItemSpell, id)
+    if not ok then return true end
+    if name == nil and spell == nil then return false end
+    local b = blank[id] or { n = 0 }
+    blank[id] = b
+    b.n = b.n + 1
+    b.at = GetTime() + 5 * b.n
+    spell = Plain(spell)
+    if spell and C_Spell and C_Spell.RequestLoadSpellData then pcall(C_Spell.RequestLoadSpellData, spell) end
+    return b.n < 12
+end
+
 -- the category key for an item, false for "not a bar item", nil for "not loaded yet, ask again later"
 local function Classify(id, name)
     local _, _, _, _, _, classID, subID = InstantInfo(id)
     if classID ~= 0 then return false end              -- consumables only
     if subID == 4 or subID == 6 or subID == 7 then return false end -- scrolls, weapon enhancements, bandages
     if name:find("^Scroll of") or MANA_GEMS[name] then return false end
+    -- the plain ones by name: their text may not be loaded yet
+    if name:find("Healing Potion$") or name:find("Healing Draught$") then return "hpot" end
+    if name:find("Mana Potion$") or name:find("Mana Draught$") then return "mpot" end
+    if blank[id] and GetTime() < blank[id].at then return nil end
     local info = GetInfo(id)
     if not info then return nil end                    -- item not cached yet
     local t = UseText(id)
     if not t then return nil end
-    if t == "" then return false end
+    if t == "" then
+        if TextMissing(id) then return nil end
+        return false
+    end
     if t:find("weapon") then return false end          -- stones, oils, poisons: the weapon list handles those
     local potionish = name:find("Potion") or name:find("Elixir") or name:find("Draught")
         or name:find("Philter") or name:find("Tonic") or name:find("Flask")
@@ -504,7 +529,7 @@ end
 --------------------------------------------------------------------------------
 -- For the Missing list and the "last potion" warning (both work with the bar switched off)
 --------------------------------------------------------------------------------
--- what kind of potion is this? "hpot" / "mpot" / another category key / false
+-- what kind of potion is this? "hpot" / "mpot" / another category key / false / nil = can't tell yet
 function CB.KindOf(id, name)
     local key = classified[id]
     if key == nil and name then

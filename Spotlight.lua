@@ -17,7 +17,7 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.95", -- shown on the page and the pop-up
+    version = "0.58.96", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
         { title = "Legacy window: new look and Highlights", since = "0.58.95", page = "Notebook", module = "notebook",

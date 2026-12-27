@@ -600,9 +600,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.95",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.96",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.96", date = "2026-12-26",
+              fixed = {
+                  "Missing List: healing and mana potions are no longer called missing while they are in your bags. The same goes for the last potion warning.",
+              },
+            },
             { version = "0.58.95", date = "2026-12-26",
               added = {
                   "Legacy window: it has the look of the character window now, on all three pages, with Progress, Challenges and Legacy Tree as words under it. Its switch is on the Skins page.",

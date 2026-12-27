@@ -77,13 +77,14 @@ CUI.GroupBuffs, CUI.GroupUnits = BUFFS, GroupUnits -- the Ready Check Window use
 
 --------------------------------------------------------------------------------
 -- Supplies: how many healing / mana potions are in your bags. Also used by the "last potion" warning.
+-- unsure = there is an item the game hasn't told us about yet, so a low count may be wrong.
 --------------------------------------------------------------------------------
 local Cn = C_Container
 local ItemCount = (C_Item and C_Item.GetItemCount) or GetItemCount
 local ItemIcon = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
 local supplies = { icon = {} }
 function CUI.CountSupplies()
-    supplies.hpot, supplies.mpot = 0, 0
+    supplies.hpot, supplies.mpot, supplies.unsure = 0, 0, false
     local CB = CUI.ConsumeBar
     if not (CB and CB.KindOf and Cn and Cn.GetContainerNumSlots) then return supplies end
     for bag = 0, NUM_BAG_SLOTS or 4 do
@@ -95,6 +96,8 @@ function CUI.CountSupplies()
                 if kind == "hpot" or kind == "mpot" then
                     supplies[kind] = supplies[kind] + (tonumber(info.stackCount) or 1)
                     supplies.icon[kind] = info.iconFileID
+                elseif kind == nil then
+                    supplies.unsure = true
                 end
             end
         end
@@ -184,10 +187,14 @@ local function Collect(now)
             elseif seen[key] then Add(icon, label, n == 0 and "none left" or n .. " left", n == 0) end
         end
         local s = CUI.CountSupplies()
-        Low("hpot", s.hpot, POTION_LOW, "Healing pot", s.icon.hpot or "Interface\\Icons\\INV_Potion_54")
+        local function LowPot(key, ...)
+            if s.unsure and s[key] < POTION_LOW then unsure = true return end -- can't tell yet: no false alarm
+            Low(key, s[key], POTION_LOW, ...)
+        end
+        LowPot("hpot", "Healing pot", s.icon.hpot or "Interface\\Icons\\INV_Potion_54")
         local mana = UnitPowerMax and UnitPowerMax("player", 0)
         if type(mana) == "number" and not Secret(mana) and mana > 0 then
-            Low("mpot", s.mpot, POTION_LOW, "Mana pot", s.icon.mpot or "Interface\\Icons\\INV_Potion_76")
+            LowPot("mpot", "Mana pot", s.icon.mpot or "Interface\\Icons\\INV_Potion_76")
         end
         for _, r in ipairs(REAGENTS[myClass] or {}) do
             Low("r" .. r.id, ItemCount and ItemCount(r.id) or 0, r.low, "Reagents", ItemIcon and ItemIcon(r.id) or "Interface\\Icons\\INV_Misc_Bag_10")

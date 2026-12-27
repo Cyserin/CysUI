@@ -977,6 +977,7 @@ local had = {}
 local function CountPotions()
     if not CUI.CountSupplies then return end
     local now = CUI.CountSupplies()
+    if now.unsure then return end -- an item isn't loaded yet: the count may be too low
     if fighting and Show("potion") ~= "off" then
         for key, label in pairs({ hpot = "healing", mpot = "mana" }) do
             if (had[key] or 0) > 0 and (now[key] or 0) == 0 then
