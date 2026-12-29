@@ -12,7 +12,7 @@
 -- Notebook is written down as new.
 --
 --   notes[] = { id, text, at, edited, who, class, level, zone }
---   marks[] = { id, kind, text, at, who, class, level, zone, boss }
+--   marks[] = { id, kind, text, at, who, class, level, zone, boss, tell = still has to be said in guild chat }
 --   chars[name] = { base, seen, level, prof = { [name] = 0-4 }, rep = { [id] = reaction }, boss = { [id] = true }, epic, mount }
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
@@ -31,7 +31,7 @@ CysNotebookDB = type(CysNotebookDB) == "table" and CysNotebookDB or {}
 local db = CysNotebookDB
 for _, k in ipairs({ "notes", "marks", "chars", "view", "opts" }) do if type(db[k]) ~= "table" then db[k] = {} end end
 db.nextID = db.nextID or 1
-for k, v in pairs({ level = true, prof = true, boss = "all", epic = true, mount = true, rep = true, legacy = true, legacyTab = true }) do if db.opts[k] == nil then db.opts[k] = v end end
+for k, v in pairs({ level = true, prof = true, boss = "all", epic = true, mount = true, rep = true, legacy = true, legacyTab = true, guild = false }) do if db.opts[k] == nil then db.opts[k] = v end end
 for k, v in pairs({ tab = "notes", notes = "all", marks = "all" }) do if db.view[k] == nil then db.view[k] = v end end
 
 local NB = CUI.Notebook
@@ -84,11 +84,54 @@ end
 -- Highlights
 --------------------------------------------------------------------------------
 local FIRST = " for the first time"
+
+-- Guild chat (opts.guild, off by default). A new highlight carries `tell` until its line is out, so one from a boss
+-- fight survives a /reload. The game locks addon chat in some fights and instances: sending then is an error pcall
+-- can't catch, so ask first and look again later. The text is read when it goes out: edited or deleted counts.
+local Tell
+do
+    local KEEP = 86400 -- older than a day is no news
+    local waits = false
+    local function Locked()
+        local ask = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
+        if not ask then return false end
+        local ok, v = pcall(ask)
+        return ok and (Compat.Secret(v) or v == true) or false
+    end
+    local function Next() -- the oldest one of this character
+        local me, now = Me(), time()
+        for i = #db.marks, 1, -1 do
+            local m = db.marks[i]
+            if m.tell and (not db.opts.guild or now - m.at > KEEP) then m.tell = nil end
+            if m.tell and m.who == me then return m end
+        end
+    end
+    local function Step()
+        waits = false
+        local m = Next()
+        if not m then return end
+        if not IsInGuild() then m.tell = nil Tell(0.1) return end
+        if Locked() then Tell(10) return end
+        m.tell = nil
+        local text = strtrim((m.text or ""):gsub("|", ""):gsub("%c", " ")):sub(1, 250)
+        if text ~= "" then pcall(SendChatMessage or C_ChatInfo.SendChatMessage, text, "GUILD") end
+        Tell(2)
+    end
+    function Tell(wait)
+        if waits then return end
+        waits = true
+        C_Timer.After(wait, Step)
+    end
+end
 function NB.Mark(kind, text, more)
     local m = more or {}
     m.kind, m.text = kind, text
     Stamp(m)
     table.insert(db.marks, 1, m)
+    if kind ~= "own" and db.opts.guild and IsInGuild() then -- "own" = typed in by hand
+        m.tell = true
+        Tell(2)
+    end
     Changed("marks")
     return m
 end
@@ -268,6 +311,7 @@ ev:SetScript("OnEvent", function(_, e, a, b, _, _, won)
             local fresh = s and s.seen and time() - s.seen < 86400
             ready = CheckAll(not fresh)
             waiting.start = nil
+            Tell(4) -- what a locked chat kept back before a /reload
         end)
         return
     end
@@ -352,7 +396,8 @@ CUI:RegisterPage("Notebook", function(page)
     W.Dropdown(page, 230, { { "all", "First boss kills: dungeons and raids" }, { "raid", "First boss kills: raids only" }, { "off", "First boss kills: off" } },
         function() return db.opts.boss end, function(v) db.opts.boss = v end):SetPoint("TOPLEFT", 4, y - 2)
     W.Checkbox(page, "Highlights tab in the Legacy window (after a /reload)", function() return db.opts.legacyTab end, function(on) db.opts.legacyTab = on end):SetPoint("TOPLEFT", 4, y - 34)
-    y = y - 28
+    W.Checkbox(page, "Tell my guild about new highlights", function() return db.opts.guild end, function(on) db.opts.guild = on end):SetPoint("TOPLEFT", 4, y - 60)
+    y = y - 54
     local open = W.Button(page, 150, 24, "Open the Notebook", true)
     open:SetPoint("TOPLEFT", 4, y - 40)
     open:SetScript("OnClick", function() NB.Open() end)
@@ -360,6 +405,7 @@ CUI:RegisterPage("Notebook", function(page)
         { "Notes", "/note opens a new one, /note and your text saves it right away. A key for it: the game's Keybindings, AddOns." },
         { "Private", "your notes stay on your PC and are not part of profiles, Export or Reset everything. Send as feedback on a note sends a copy, and only after you press Send." },
         { "Highlights", "written down once per character, on the day it happens. What you had before is not on the list: add it yourself with its date." },
+        { "Guild chat", "one line for each new highlight, from every character. What you had before or add yourself is never announced. If the game locks chat in a fight, the line comes after it." },
         { "Saving", "the game writes everything to your PC at a /reload or when you log out. A crash loses what came after the last one." },
         { "Feedback", "sends a bug or an idea to Cys, only when you press Send. While the Notebook is on, your addon can also carry a guildmate's feedback until Cys is online." },
     })

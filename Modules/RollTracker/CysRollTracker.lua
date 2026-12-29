@@ -4,11 +4,12 @@
 --   Party (2-5):  the window opens by itself; the winner is announced automatically once everyone has rolled
 --                 or passed.
 --   Raid:         the raid leader, an assistant or the master looter call an item. Rolls close on a timer (20s
---                 by default) or when everyone answered, then the top roll waits for the Award click. A /roll
---                 with no item called does nothing. Everybody else can open the window with /crt to watch.
+--                 by default) or when everyone answered, then the top roll waits for the Announce Winner click. A /roll
+--                 with no item called is tracked too: no chat, no timer, you press Announce Winner.
+--                 Everybody else can open the window with /crt to watch.
 --
--- A round is idle, open, closed (waiting for the award) or done, and rolls only count while it is open. Once it
--- is done only a new call or Re-roll starts another; late rolls are listed as too late.
+-- A round is idle, open, closed (waiting for the award) or done, and rolls only count while it is open. Right
+-- after an award rolls are listed as too late; after that a new roll starts the next round.
 --
 -- Item rounds: drop an item on the window, alt-click it, or /crt start [item]; in a raid a leader, assistant or
 -- the master looter typing "roll [item]" starts one too. MS (/roll) beats OS (/roll 99). First roll counts, ties
@@ -37,7 +38,7 @@ local ADDON_NAME = ...
 
 CysRollTracker = CysRollTracker or {}
 local RT = CysRollTracker
-RT.version = "2.0.0"
+RT.version = "2.0.1"
 
 local format, sort, ceil = string.format, table.sort, math.ceil
 local max, min, floor = math.max, math.min, math.floor
@@ -303,11 +304,12 @@ end
 --------------------------------------------------------------------------------
 -- A round goes idle -> open -> closed -> done. Rolls only count while it is open.
 --   open    people are rolling
---   closed  raids: rolling is over, the top roll waits for the Award click
---   done    awarded. Nothing said in chat brings it back; only a new call or the Re-roll button does.
+--   closed  raids: rolling is over, the top roll waits for the Announce Winner click
+--   done    awarded. Only the Re-roll button brings it back; a new call, or a /roll a bit later, starts the next one.
 local S = { phase = "idle", late = {}, finished = {} }
 -- S.mine      you called this round
 -- S.caller    who did, if not you
+-- S.free      nobody called it: it started from a /roll; S.lastRoll = when the last roll came in
 -- S.plus      +1 counts for this round (set when it starts, so switching it mid-roll waits for the next item)
 -- S.selected  the row picked to award instead of the top roll
 -- S.late      [name] = { roll, kind } rolled after it closed
@@ -785,7 +787,7 @@ end
 -- Rows
 --------------------------------------------------------------------------------
 -- click a row while a raid roll waits for the award: that person gets it instead of the top roll
-local function CanPick() return S.phase == "closed" and IsInRaid() and CanAnnounce() end
+local function CanPick() return Running() and IsInRaid() and CanAnnounce() end
 
 StaticPopupDialogs["CYSUI_RT_WINS"] = {
     text = "Main spec wins tonight for %s:",
@@ -865,11 +867,13 @@ local function MainAction(list, top)
     if S.phase == "idle" then return "Start Roll", ok, false end
     if S.phase == "done" then return "Re-roll", ok, false end
     if S.phase == "open" then
-        if raid then return "Close Rolls", ok, false end
+        if raid and not next(rolls) then return "Close Rolls", ok, false end
+        if raid and ok and S.selected then return "Award " .. (#S.selected > 18 and ShortName(S.selected) or S.selected), true, true end
         return "Announce Winner", ok, true
     end
     if not ok then return "Waiting", false, false end
-    local pick = S.selected or (top == 1 and list[1].name)
+    local pick = S.selected
+    if not pick and top == 1 then return "Announce Winner", true, true end
     if pick then return "Award " .. (#pick > 18 and ShortName(pick) or pick), true, true end
     if top > 1 then return "Re-roll the Tie", true, true end
     if roundItem and DB.disenchanter then return "Disenchant", true, true end
@@ -956,7 +960,7 @@ local function Refresh()
     for i = #list + 1, #frame.rows do frame.rows[i]:Hide() end
     frame.empty:SetShown(#list == 0)
     frame.empty:SetText(S.phase == "open" and "No rolls yet  -  type /roll or pass" or S.phase == "closed" and "Nobody rolled"
-        or S.phase == "done" and "" or (IsInRaid() and "No roll running" or "No rolls yet  -  type /roll or pass"))
+        or S.phase == "done" and "" or "No rolls yet  -  type /roll or pass")
     frame.colType:SetShown((DB.msOs or srOnly) and true or false)
     if #list == 0 then y = 30 end
 
@@ -1074,7 +1078,7 @@ end
 -- back to nothing running
 local function ClearRound()
     WipeRolls()
-    S.phase, S.mine, S.caller, S.plus = "idle", false, nil, false
+    S.phase, S.mine, S.caller, S.plus, S.free, S.lastRoll = "idle", false, nil, false, nil, nil
     roundItem, roundLoot, srOnly = nil, nil, nil
     ShowItem()
     RequestRefresh()
@@ -1224,7 +1228,7 @@ local function GiveToDisenchanter(prefix)
     FinishAward(de, 0, "DE", true)
 end
 
--- Raids: the first press closes the rolls, the next one awards. Parties: announced as soon as everyone answered.
+-- Raids: one press closes the rolls and announces the top one (or the row you picked). Parties: announced as soon as everyone answered.
 Announce = function(isAuto)
     if not Running() then
         if not isAuto then Say("No roll is running.") end
@@ -1235,8 +1239,15 @@ Announce = function(isAuto)
     if IsInRaid() then
         if not CanAnnounce() then
             if not isAuto then Say("In a raid only the leader, an assistant or the master looter can announce.") end
-        elseif S.phase == "open" then CloseRolls()
-        elseif S.selected then AwardTo(S.selected, SendGroup, prefix)
+            return
+        end
+        if S.phase == "open" then
+            local pick = S.selected
+            CloseRolls(next(rolls) ~= nil) -- with rolls in, the winner line says it all
+            if not next(rolls) then return end
+            S.selected = pick
+        end
+        if S.selected then AwardTo(S.selected, SendGroup, prefix)
         elseif top > 1 then CallTie(list, top, SendGroup, prefix)
         elseif top == 1 then AwardTo(list[1].name, SendGroup, prefix)
         elseif roundItem and DB.disenchanter then GiveToDisenchanter(prefix)
@@ -1255,6 +1266,7 @@ end
 
 local function MainClick()
     if S.phase == "idle" then StartRound(nil, true)
+    elseif S.phase == "done" and GetTime() - (S.doneAt or 0) < 1.5 then return -- a double click on Announce Winner isn't a Re-roll
     elseif S.phase == "done" then StartRound(roundItem, true, { again = true })
     else Announce(false) end
 end
@@ -1306,15 +1318,21 @@ end
 --------------------------------------------------------------------------------
 -- Events
 --------------------------------------------------------------------------------
--- Is there a round for this roll or pass? In a party one with no item called starts by itself, but not in the
--- moments after an award: that roll belongs to the item that just went.
-local function RoundFor()
-    if S.phase == "open" then return "open" end
-    local since = S.phase == "done" and GetTime() - (S.doneAt or 0) or nil
-    if S.phase == "closed" or (since and since < (IsInRaid() and 60 or roundItem and 30 or 10)) then return "late" end
-    if IsInRaid() then return nil end
+-- Is there a round for this roll or pass? One with no item called starts by itself, but not in the moments after an
+-- award: that roll belongs to the item that just went. In a raid only a roll starts one (somebody's "p" doesn't), it
+-- says nothing in chat and has no timer, and one nobody touched for 2 minutes makes room for the next.
+local function RoundFor(isPass)
+    local now, raid = GetTime(), IsInRaid()
+    local stale = raid and S.free and Running() and now - (S.lastRoll or now) > 120
+    if not stale then
+        if S.phase == "open" then return "open" end
+        local since = S.phase == "done" and now - (S.doneAt or 0) or nil
+        if S.phase == "closed" or (since and since < (not roundItem and 10 or raid and 20 or 30)) then return "late" end
+    end
+    if raid and isPass then return nil end
     ClearRound()
-    S.phase, S.started = "open", GetTime()
+    S.phase, S.started, S.free = "open", now, true
+    S.plus = (raid and DB.plusOn) and true or false
     return "open"
 end
 
@@ -1327,6 +1345,7 @@ OnSystemMessage = function(msg)
     name, roll, lo, hi = Canon(name), tonumber(roll), tonumber(lo), tonumber(hi)
     local state = name and RoundFor()
     if not state then return end
+    S.lastRoll = GetTime()
     if tieOnly and not tieOnly[name] then return end -- tie re-roll: only the tied players count
     if rolls[name] then -- first roll counts
         if state == "open" then rerolls[name] = roll; RequestRefresh() end
@@ -1444,7 +1463,7 @@ OnGroupChat = function(event, msg, sender, guid)
     if tieOnly and not tieOnly[name] then return end
     if srOnly and not Reserved(name) then return end
     local clean = strtrim(msg):lower()
-    if (clean == "pass" or clean == "p" or clean == "pass chest") and not rolls[name] and RoundFor() == "open" then
+    if (clean == "pass" or clean == "p" or clean == "pass chest") and not rolls[name] and RoundFor(true) == "open" then
         passes[name] = true
         OnActivity()
     end
@@ -2194,7 +2213,7 @@ local function ToggleGuide()
             "The window opens by itself and the winner is announced once everyone has rolled or passed. If several of you run Cys's UI, only one of you announces: whoever called the roll.",
             "",
             GOLD .. "Raids|r",
-            "Only the raid leader, assistants and master looter get the window automatically. Rolls close on a timer (set in /cui under Roll Tracker), then the top roll waits for the Award click; click another row to pick someone else. After that the round is over and late rolls are greyed out. The +1 switch puts tonight's main spec winners behind everyone else.",
+            "Only the raid leader, assistants and master looter get the window automatically. Rolls close on a timer (set in /cui under Roll Tracker), then the top roll waits for Announce Winner; click another row to pick someone else. After that the round is over and late rolls are greyed out. The +1 switch puts tonight's main spec winners behind everyone else.",
             "",
             GOLD .. "Commands|r",
             "/crt - show or hide the window",
@@ -2509,6 +2528,7 @@ local function CreateFrames()
         local Plain = CysUICompat and CysUICompat.Plain
         if Plain then msg, sender = Plain(msg), Plain(sender) end
         if event == "CHAT_MSG_SYSTEM" then
+            if msg == nil then S.hidden, S.hiddenAt = (S.hidden or 0) + 1, time() end -- for /crt status
             OnSystemMessage(msg)
         elseif event == "ENCOUNTER_START" then
             OnBossPull(msg, sender)
@@ -2621,8 +2641,9 @@ if CysUI and CysUI.RegisterPage and CysUI.W then
         page:HookScript("OnShow", Paint)
         Paint()
         W.Notes(page, 4, y - 6, 480, "", {
-            "In a raid the rolls close this many seconds after the call, then the top roll waits for your Award click. Click another row first to give it to them.",
-            "After an award the round is over: later rolls show as too late and don't start anything. Re-roll takes the award back and calls it again.",
+            "In a raid the rolls close this many seconds after the call, then the top roll waits for Announce Winner. You can also press it earlier. Click another row first to give it to them.",
+            "A /roll with no item called is tracked too, also in raids: nothing is said in chat until you press Announce Winner.",
+            "After an award, rolls show as too late for a few seconds (20 in a raid). The next roll after that starts a new round. Re-roll takes the award back and calls it again.",
             "+1 (switch on the window, raids): main spec winners go behind people who haven't won tonight. Right-click a row to correct their count.",
             "Attendance: every boss pull in a raid instance is saved with who was there. The people button in the window header, or /crt att.",
             "Only the raid leader, assistants and master looter call and award.",
@@ -2711,6 +2732,8 @@ SlashCmdList["CYSROLLTRACKER"] = function(msg)
         local kind = IsInInstance and select(2, IsInInstance()) or "?"
         Say(format("round: %s%s | you are: %s | instance: %s | raid nights saved: %d", S.phase, S.mine and " (yours)" or "",
             tostring(MyName()), tostring(kind), #(DB.nights or {})))
+        Say(format("chat locked now: %s | system lines the game hid from addons: %d%s", tostring(ChatLocked() and true or false),
+            S.hidden or 0, S.hiddenAt and date(" (last %H:%M:%S)", S.hiddenAt) or ""))
         Say(format("soft res: %s | %s | disenchanter: %s", DB.srOn and "on" or "off", SoftResStatus(),
             DB.disenchanter or "none"))
     else

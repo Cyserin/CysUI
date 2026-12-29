@@ -102,6 +102,8 @@ local MINE = ({
           body = "#showtooltip\n/cast [equipped:Shields,stance:1/2] Shield Bash; [nostance:3] Berserker Stance; Pummel" },
         { name = "Taunt from any stance", text = "To Defensive Stance first, press again to taunt.", short = "Taunt", needs = { "Taunt" },
           body = "#showtooltip Taunt\n/cast [nostance:2] Defensive Stance; Taunt" },
+        { name = "Taunt and tell your party", text = "Says who you taunt, on every press, also when it isn't ready. Defensive Stance only.", short = "Taunt + Tell", needs = { "Taunt" },
+          body = "#showtooltip Taunt\n/cast Taunt\n/p Taunting %t!" },
         { name = "Whirlwind from any stance", text = "To Berserker Stance first, press again to spin.", short = "Whirlwind", needs = { "Whirlwind" },
           body = "#showtooltip Whirlwind\n/cast [nostance:3] Berserker Stance; Whirlwind" },
     },
@@ -179,6 +181,8 @@ local MINE = ({
           body = "#showtooltip Drain Soul\n/petfollow\n/cast Drain Soul" },
     },
     DRUID = {
+        { name = "Growl and tell your party", text = "Says who you taunt, on every press, also when it isn't ready. Bear Form only.", short = "Growl + Tell", needs = { "Growl" },
+          body = "#showtooltip Growl\n/cast Growl\n/p Taunting %t!" },
         { name = "Heal from any form", text = "Leaves your form and casts. Your target if it is a friend, else you.", a = "help",
           body = "#showtooltip {a}\n/cancelform\n/cast [help,nodead][@player] {a}" },
         { name = "Bear Form, then Bash", text = "Bear Form, and Bash once you are a bear.", short = "Bear / Bash", needs = { "Bear Form", "Bash" },

@@ -56,7 +56,7 @@ local TAB_NAMES = { ["XP Bar"] = "XP & Reputation", PlayerAuras = "Player Auras"
 -- Class pages live under CLASS: a General page (works for every class), then a heading for your own class
 -- (in its class color) with that class's pages under it. Only your own class is listed.
 local CLASS_GENERAL = { "Level-Up Spells", "Spell Ranks", "Talent Planner", "Heal Advisor", "Class Macros" }
-local LABELS = { General = "Overview", New = "What's new" } -- sidebar text when it differs from the page title
+local LABELS = { General = "Overview", New = "What's new", Interrupts = "Interrupts & Taunts" } -- sidebar text when it differs from the page title
 local tabGroup = {} -- page index -> { name, pages = { indices } } for pages shown as tabs
 -- Pages shown as one: their settings stack on one page (one card per section), in this order. The parts'
 -- titles still open it (CysUI:OpenConfig("Micro Menu") lands on Data Panels).

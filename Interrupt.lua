@@ -1,5 +1,5 @@
 --------------------------------------------------------------------------------
--- Cys's UI - interrupt announcer + party kick tracker
+-- Cys's UI - interrupt announcer + party kick tracker + taunt announcer
 --
 -- Tells your group (or just you) when one of YOUR spells interrupts an enemy cast:
 --   "Interrupted Defias Pillager's Shadow Bolt! (#4)"
@@ -21,6 +21,8 @@ local DEFAULTS = {
     instanceOnly = false,                      -- announce only in dungeons and raids
     miss = "self",                             -- off / self / same
     tracker = true,                            -- party kick tracker
+    tauntWhere = "off",                        -- off / a channel above: says when you taunt
+    tauntMessage = "Taunting %t!",             -- %t = their name, %m = your spell
 }
 
 local function DB()
@@ -609,11 +611,118 @@ local function EnableForever()
     end)
 end
 
+--------------------------------------------------------------------------------
+-- Taunt announcer: says when you taunt (off until you pick where, on the Interrupts page)
+--------------------------------------------------------------------------------
+-- Matched by name, so every rank and Forever's own spell ids count. A Paladin's taunt is Judgement with Seal of Fury
+-- up: that is also a normal attack, so it only counts on a mob that isn't on you yet.
+local TAUNT_IDS = { [355] = "Taunt", [694] = "Mocking Blow", [6795] = "Growl" }
+local AOE_IDS = { [1161] = "Challenging Shout", [5209] = "Challenging Roar" }
+local TAUNT_MSG = "Taunting %t!"
+local AOE_MSG = "%m: taunting everything around me!"
+local TAUNT_WHERE = { { "off", "Off" } }
+for _, c in ipairs({ "auto", "party", "raid", "say", "yell", "self" }) do TAUNT_WHERE[#TAUNT_WHERE + 1] = { c, CHANNEL_LABEL[c] } end
+
+local tauntNames
+local function TauntKind(spell)
+    if not tauntNames then
+        tauntNames = {}
+        for id, n in pairs(TAUNT_IDS) do tauntNames[n] = "one"; tauntNames[SpellName(id) or n] = "one" end
+        for id, n in pairs(AOE_IDS) do tauntNames[n] = "all"; tauntNames[SpellName(id) or n] = "all" end
+    end
+    if spell:find("^Judge?ment") then return "judge" end
+    return tauntNames[spell]
+end
+
+local lastSeal -- the seal you cast last, for when the game won't show your buffs
+local function FurySeal()
+    local has = CysUICompat.HasBuff("player", { "Seal of Fury" })
+    if has == nil then return lastSeal == "Seal of Fury" end
+    return has
+end
+
+local function OnMe()
+    local ok, s = pcall(UnitThreatSituation, "player", "target")
+    if not ok or Secret(s) then return true end -- can't tell: rather quiet than a line for every Judgement
+    return type(s) == "number" and s >= 2
+end
+
+local toldLocked = false
+local tokenAt -- when a line with %t went out
+-- your own line coming back with the %t still in it: the game doesn't fill it in here, so stop using it
+local function OnOwnLine(text)
+    if not tokenAt or GetTime() - tokenAt > 3 or Secret(text) or type(text) ~= "string" then return end
+    if text:find("%t", 1, true) then DB().noTargetToken = true; tokenAt = nil end
+end
+
+local function SayTaunt(db, template, target, spell)
+    local where = db.tauntWhere
+    if where ~= "self" and not (IsInGroup and IsInGroup()) then return end
+    local f = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
+    local ok, locked = pcall(f or function() end)
+    local text, hidden = Build({}, template, target, spell, spell)
+    local plain
+    if hidden then
+        -- the game keeps the mob's name from addons in fights: what we read when you targeted it, else %t, which the
+        -- game itself turns into your target's name when the line is sent
+        local name = seen.target.name
+        if not name and not db.noTargetToken then name = "%t"; tokenAt = GetTime() end
+        plain = Build({}, template, name, spell, spell)
+    end
+    Deliver({ channel = where }, text, hidden, plain)
+    if where ~= "self" and ok and locked == true and not toldLocked then
+        toldLocked = true -- once per login
+        CUI:Print("The game blocks addon chat in this fight, so only you saw that taunt line. A macro can still say it: macro window, Templates.")
+    end
+end
+
+local sent = {} -- your last cast on its way: { at, target, onMe }
+local function OnTauntSent(target)
+    if DB().tauntWhere == "off" then return end
+    sent.at, sent.target, sent.onMe = GetTime(), target, OnMe()
+end
+
+local function OnTauntCast(spellID)
+    local spell = SpellName(spellID)
+    if not spell then return end
+    if spell:find("^Seal of ") then lastSeal = spell return end
+    local db = DB()
+    if db.tauntWhere == "off" then return end
+    local kind = TauntKind(spell)
+    if not kind then return end
+    local fresh = sent.at and GetTime() - sent.at < 1.5
+    if kind == "all" then SayTaunt(db, AOE_MSG, nil, spell) return end
+    if kind == "judge" and not (fresh and not sent.onMe and FurySeal()) then return end
+    -- who it was cast at (a mouse-over macro isn't your target), else your target
+    local who = fresh and sent.target
+    if not Secret(who) and (type(who) ~= "string" or who == "") then
+        local ok, raw = pcall(UnitName, "target")
+        who = nil
+        if ok and (Secret(raw) or raw ~= nil) then who = raw end
+    end
+    sent.at = nil
+    SayTaunt(db, db.tauntMessage or TAUNT_MSG, who, spell)
+end
+
+local function EnableTaunts()
+    local f = CreateFrame("Frame")
+    pcall(f.RegisterUnitEvent, f, "UNIT_SPELLCAST_SENT", "player")
+    pcall(f.RegisterUnitEvent, f, "UNIT_SPELLCAST_SUCCEEDED", "player")
+    for _, e in ipairs({ "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_SAY", "CHAT_MSG_YELL" }) do
+        pcall(f.RegisterEvent, f, e)
+    end
+    f:SetScript("OnEvent", CysUICompat.Guard("Taunt announcer", function(_, event, first, a, b)
+        if event:find("^CHAT_") then OnOwnLine(first)
+        elseif event == "UNIT_SPELLCAST_SENT" then OnTauntSent(a) else OnTauntCast(b) end
+    end))
+end
+
 local started
 local function Enable()
     if started then return end
     started = true
     EnableForever()
+    EnableTaunts()
 end
 
 CUI:RegisterModule({
@@ -621,10 +730,36 @@ CUI:RegisterModule({
     name = "Interrupt Announcer",
     addon = "CysUI",
     -- WoW Forever has no combat log for addons: it watches your own interrupt spells instead (see above)
-    desc = "Says when you interrupt an enemy cast (to your party or raid, or just to you), counts them per run, and shows whose interrupt is ready in your group. Works for every class.",
+    desc = "Says when you interrupt an enemy cast (to your party or raid, or just to you), counts them per run, and shows whose interrupt is ready in your group. Can say when you taunt too. Works for every class.",
     onEnable = Enable,
     open = function() CUI:OpenConfig("Interrupts") end,
 })
+
+-- the "What to say" box: Enter saves, Escape puts the old text back, empty = the default
+local function MessageBox(page, y, width, db, key, default)
+    local box = CreateFrame("EditBox", nil, page)
+    box:SetSize(width, 22)
+    box:SetPoint("TOPLEFT", 4, y)
+    box:SetAutoFocus(false)
+    box:SetMaxLetters(120)
+    box:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "")
+    box:SetTextColor(1, 1, 1)
+    box:SetTextInsets(8, 8, 0, 0)
+    W.Texture(box, "BACKGROUND", T.field):SetAllPoints()
+    W.Border(box, 1, T.border, "BORDER")
+    box:SetText(db[key] or default)
+    box:SetScript("OnEnterPressed", function(self)
+        local t = strtrim(self:GetText() or "")
+        if t == "" then t = default; self:SetText(t) end
+        db[key] = t
+        self:ClearFocus()
+    end)
+    box:SetScript("OnEscapePressed", function(self) self:SetText(db[key] or default); self:ClearFocus() end)
+    box:SetScript("OnEditFocusLost", function(self)
+        local t = strtrim(self:GetText() or "")
+        if t ~= "" then db[key] = t end
+    end)
+end
 
 CUI:RegisterPage("Interrupts", function(page)
     local db = DB()
@@ -649,28 +784,7 @@ CUI:RegisterPage("Interrupts", function(page)
     local msgLabel = W.Text(page, 12, T.accent)
     msgLabel:SetPoint("TOPLEFT", 4, -138)
     msgLabel:SetText("What to say")
-    local box = CreateFrame("EditBox", nil, page)
-    box:SetSize(width - 8, 22)
-    box:SetPoint("TOPLEFT", 4, -158)
-    box:SetAutoFocus(false)
-    box:SetMaxLetters(120)
-    box:SetFont(CysUICompat.Font(), CysUICompat.FontSize(12), "")
-    box:SetTextColor(1, 1, 1)
-    box:SetTextInsets(8, 8, 0, 0)
-    W.Texture(box, "BACKGROUND", T.field):SetAllPoints()
-    W.Border(box, 1, T.border, "BORDER")
-    box:SetText(db.message or DEFAULTS.message)
-    box:SetScript("OnEnterPressed", function(self)
-        local t = strtrim(self:GetText() or "")
-        if t == "" then t = DEFAULTS.message; self:SetText(t) end
-        db.message = t
-        self:ClearFocus()
-    end)
-    box:SetScript("OnEscapePressed", function(self) self:SetText(db.message or DEFAULTS.message); self:ClearFocus() end)
-    box:SetScript("OnEditFocusLost", function(self)
-        local t = strtrim(self:GetText() or "")
-        if t ~= "" then db.message = t end
-    end)
+    MessageBox(page, -158, width - 8, db, "message", DEFAULTS.message)
 
     local keys = W.Text(page, 11, T.desc)
     keys:SetPoint("TOPLEFT", 4, -188)
@@ -704,5 +818,30 @@ CUI:RegisterPage("Interrupts", function(page)
         "The count starts over each time you enter a dungeon or raid.",
         "Kick tracker: players running Cys's UI share their interrupts (also mid-fight). Others show up only when the game lets us see their cast. Move it in /cui layout.",
         "Turn the whole thing off under Modules (needs a /reload).",
+    })
+
+    -- the settings window sets the rows out by itself, in this order
+    W.Header(page, "Taunt announcer", width):SetPoint("TOPLEFT", 0, -600)
+    local tl = W.Text(page, 12, T.accent)
+    tl:SetPoint("TOPLEFT", 4, -634)
+    tl:SetText("Where to say that you taunted")
+    W.Dropdown(page, 260, TAUNT_WHERE, function() return db.tauntWhere end, function(v) db.tauntWhere = v end):SetPoint("TOPLEFT", 4, -654)
+    local tm = W.Text(page, 12, T.accent)
+    tm:SetPoint("TOPLEFT", 4, -694)
+    tm:SetText("What to say when you taunt")
+    MessageBox(page, -714, width - 8, db, "tauntMessage", TAUNT_MSG)
+    local tk = W.Text(page, 11, T.desc)
+    tk:SetPoint("TOPLEFT", 4, -744)
+    tk:SetWidth(width - 8)
+    tk:SetText("|cFFFFD100%t|r = who   |cFFFFD100%m|r = your spell   (Enter saves)")
+    local tt = W.Button(page, 150, 22, "Show a taunt example")
+    tt:SetPoint("TOPLEFT", 4, -770)
+    tt:SetScript("OnClick", function()
+        CUI:Print("Example: " .. (Build({}, db.tauntMessage or TAUNT_MSG, "Defias Pillager", "Taunt", "Taunt") or "?"))
+    end)
+    W.Notes(page, 4, -806, width, "", {
+        "Warrior: Taunt, Mocking Blow, Challenging Shout. Druid: Growl, Challenging Roar. Paladin: Judgement with Seal of Fury, on a mob that isn't on you yet.",
+        "Only in a group, unless you picked Only show it to me. It says so when you cast it: a resisted taunt is announced too.",
+        "In dungeon and raid fights the game can block addon chat. Then the line shows only to you. A macro can still say it: macro window, Templates (Warrior and Druid). Use the macro or this, not both.",
     })
 end)

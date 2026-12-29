@@ -17,9 +17,23 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.96", -- shown on the page and the pop-up
+    version = "0.58.97", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Highlights in guild chat", since = "0.58.97", page = "Notebook", module = "notebook",
+          icon = "Interface\\Icons\\INV_Misc_Horn_01",
+          lines = { "Tell my guild about new highlights" },
+          text = "First boss kills, levels, professions and finished Legacy challenges can be told to your guild when they happen. Off until you switch it on.",
+          where = "Notebook page: Tell my guild about new highlights." },
+        { title = "All your wish lists in one place", since = "0.58.97", page = "Modules", module = "dungeons",
+          icon = "Interface\\Icons\\INV_Misc_Ribbon_01",
+          text = "Best Dungeons shows every Forever Leveling BiS wish list at once, sorted by dungeon. Keep one per spec, like Fury and Prot, and see both.",
+          where = "/cysbest, first dropdown: My wish lists. Or type /cysbest wish." },
+        { title = "Taunt announcer", since = "0.58.97", page = "Interrupts", module = "interrupt",
+          icon = "Interface\\Icons\\Spell_Nature_Reincarnation",
+          lines = { "Taunt announcer", "Where to say that you taunted", "What to say when you taunt" },
+          text = "Tells your group who you taunted, in your own words. Off until you pick where to say it.",
+          where = "Interrupts & Taunts page, at the bottom." },
         { title = "Legacy window: new look and Highlights", since = "0.58.95", page = "Notebook", module = "notebook",
           icon = "Interface\\Icons\\Achievement_GuildPerk_HonorableMention",
           lines = { "Finished Legacy challenges", "Highlights tab in the Legacy window (after a /reload)" },

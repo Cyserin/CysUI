@@ -7,6 +7,10 @@
 -- Where items drop and what they are worth to you both come from Forever Leveling BiS, asked through its public API
 -- (ForeverLevelingBiS_API: GetSources, GetGain). Nothing of its data is stored here: the drop list is asked for once
 -- per session, a few milliseconds per frame while the window is open, and the scores again when your gear changes.
+--
+-- My wish lists (first dropdown, /cysbest wish): every wish list you keep in that addon at once, by dungeon, with what
+-- each piece gains the spec the list is named after ("Fury", "Prot"). It shows one list at a time itself. We only read
+-- the lists (GetWishLists): its stars put things on them and it takes them off when you have them.
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
     key = "dungeons", name = "Best Dungeons",
@@ -224,6 +228,23 @@ local function Line(api)
     return ok and type(lines) == "table" and lines[want] and want or 1
 end
 
+-- Weapons the picked spec line doesn't fight with. Forever Leveling BiS scores a weapon your setup can't hold in the
+-- spec's OTHER setup (a two-hander for a dual wield Fury with Fury's two-hander weights), which looks like a big gain.
+-- Casters and healers keep both: a staff, or a one-hander with something in the off hand, are equal choices for them.
+local ONE_HAND = { INVTYPE_WEAPON = true, INVTYPE_WEAPONMAINHAND = true, INVTYPE_WEAPONOFFHAND = true, INVTYPE_SHIELD = true, INVTYPE_HOLDABLE = true }
+local TWO_HAND = { INVTYPE_2HWEAPON = true }
+local TWO_HAND_CLASS = { WARRIOR = true, PALADIN = true, HUNTER = true }
+local function NotMine(api, line)
+    if not api.GetSpecLines then return end
+    local ok, lines = pcall(api.GetSpecLines)
+    local l = ok and type(lines) == "table" and lines[line]
+    if not l then return end
+    if l.setup == "dualwield" or l.setup == "shield" then return TWO_HAND end
+    local _, class = UnitClass("player")
+    local melee = TWO_HAND_CLASS[class] and not tostring(l.spec):find("^holy") or tostring(l.spec):find("^enhancement")
+    if l.setup == "twohand" and melee then return ONE_HAND end
+end
+
 -- What a dungeon is worth: its upgrades, and for every slot only the best one counts toward the totals
 local function Rate(z, gains, needs)
     local ups, best = {}, {}
@@ -249,6 +270,131 @@ local function Rate(z, gains, needs)
     local from, to = Levels(z)
     local grey, low, high = Grey(z)
     return { name = z.name, grey = grey, low = low, high = high, from = from, to = to, spots = Spots(z), raid = z.raid, ups = ups, count = #ups, total = total }
+end
+
+--------------------------------------------------------------------------------
+-- Wish lists
+--------------------------------------------------------------------------------
+local wish, wishWait, wishTries -- the rows, made when shown; true while a gain wasn't loaded yet
+local ELSEWHERE = "Anywhere else"
+local ROLE_WORDS = { tank = { "protection", "bear" }, heal = { "restoration", "holy" }, healer = { "restoration", "holy" }, healing = { "restoration", "holy" } }
+local function WishMode() return DB().view == "wish" end
+
+-- the spec line a list is for, by its name; false = a spec of yours that isn't set up as a line there; else the main spec
+local function LineOf(name, lines, specs)
+    for word in name:lower():gmatch("%a+") do
+        for _, want in ipairs(#word >= 3 and (ROLE_WORDS[word] or { word }) or {}) do
+            for i, l in ipairs(lines) do if tostring(l.spec):find("^" .. want) then return i end end
+            for _, s in ipairs(specs) do if s:find("^" .. want) then return false end end
+        end
+    end
+    return 1
+end
+
+-- where a piece comes from: { { place, src } }, dungeons and raids first; one row under ELSEWHERE when there is none
+local function Places(api, id)
+    local out, other = {}, nil
+    local ok, sources = pcall(api.GetSources, "item:" .. id)
+    for _, s in ipairs(ok and type(sources) == "table" and sources or {}) do
+        local place, raid = nil, s.raid
+        if (s.type == "drop" or (s.type == "boe" and s.dungeon)) and s.zoneId then place = s.zone
+        elseif s.type == "quest" and LEVELS[s.zoneId or 0] and C_Map and C_Map.GetAreaInfo then
+            local fine, n = pcall(C_Map.GetAreaInfo, s.zoneId)
+            place = fine and n or nil
+        end
+        if place then
+            local at
+            for _, o in ipairs(out) do if o.name == place then at = o end end
+            if not at then at = { name = place, id = s.zoneId, raid = raid, src = { who = {} } }; out[#out + 1] = at end
+            local src = at.src
+            if s.type == "quest" then src.quest = s.name or true end
+            if s.type == "boe" or s.boe then src.boe = true end
+            if s.npc and s.npc ~= "" and #src.who < 3 then src.who[#src.who + 1] = s.npc end
+        elseif not other then
+            other = { name = ELSEWHERE, src = { who = {}, boe = s.type == "boe" or nil } }
+            if s.type == "quest" then other.src.quest = s.name or true
+            else other.src.who[1] = s.type == "crafted" and (s.profession or "Crafted") or s.type == "vendor" and (s.npc or "Vendor") or s.type == "boe" and "World drop" or s.npc end
+        end
+    end
+    if #out == 0 then out[1] = other or { name = ELSEWHERE, src = { who = {} } } end
+    return out
+end
+
+local function ReadWish(api)
+    local ok, all = pcall(api.GetWishLists)
+    local okL, lines = pcall(api.GetSpecLines)
+    local _, class = UnitClass("player")
+    local okS, specs = pcall(api.GetSpecs, class)
+    lines, specs = okL and type(lines) == "table" and lines or {}, okS and type(specs) == "table" and specs or {}
+    local items, order = {}, {}
+    wishWait = false
+    for _, l in ipairs(ok and type(all) == "table" and all or {}) do
+        local line = LineOf(l.name or "", lines, specs)
+        local skip = line and NotMine(api, line)
+        for _, e in ipairs(l.items or {}) do
+            local it = items[e.id]
+            if not it then it = { id = e.id, loc = EquipLoc(e.id), tags = {} }; items[e.id] = it; order[#order + 1] = it end
+            local tag = { name = l.name or "Wish list", noSpec = line == false }
+            if line and not (skip and skip[it.loc or ""]) then
+                local what = e.itemString or e.id
+                local gain, loading = api.GetGain(what, line)
+                if gain == nil and not loading then gain, loading = api.GetGain(what, line, { later = true }) end
+                if loading then wishWait = true end
+                if type(gain) == "number" then tag.gain = gain; it.gain = max(it.gain or gain, gain) end
+            end
+            it.tags[#it.tags + 1] = tag
+        end
+    end
+    local places, out = {}, {}
+    for _, it in ipairs(order) do
+        for _, p in ipairs(Places(api, it.id)) do
+            local r = places[p.name]
+            if not r then
+                r = { name = p.name, id = p.id, raid = p.raid, ups = {}, total = 0, wish = true }
+                if p.name == ELSEWHERE then r.spots, r.note = {}, "Crafted, vendors, quests, world drops"
+                else
+                    r.from, r.to = Levels(r)
+                    r.grey, r.low, r.high = Grey(r)
+                    r.spots = Spots(r)
+                end
+                places[p.name] = r
+                out[#out + 1] = r
+            end
+            r.ups[#r.ups + 1] = { id = it.id, gain = it.gain, loc = it.loc, src = p.src, tags = it.tags }
+        end
+    end
+    for _, r in ipairs(out) do
+        r.count = #r.ups
+        table.sort(r.ups, function(a, b)
+            local x, y = a.gain or -1e9, b.gain or -1e9
+            if x ~= y then return x > y end
+            return a.id < b.id
+        end)
+    end
+    table.sort(out, function(a, b)
+        if (a.name == ELSEWHERE) ~= (b.name == ELSEWHERE) then return b.name == ELSEWHERE end
+        if a.count ~= b.count then return a.count > b.count end
+        return a.name < b.name
+    end)
+    return out
+end
+local function WishRows()
+    local api = API()
+    if not (api and api.GetWishLists and api.GetSpecs) then return {} end
+    if not wish then
+        wish = ReadWish(api)
+        if wishWait and (wishTries or 0) < 4 then
+            wishTries = (wishTries or 0) + 1
+            C_Timer.After(2, function() wish = nil; if BD.IsOpen() and WishMode() then BD.Paint() end end)
+        end
+    end
+    return wish
+end
+-- "Fury +12.3": green for a gain, grey for none (or no score)
+local function TagText(t)
+    local name = t.name
+    if #name > 12 then name = name:sub(1, 11):gsub("[\194-\244][\128-\191]*$", "") .. "." end
+    return "|cFFFFFFFF" .. name .. "|r" .. (t.gain and format(t.gain > 0 and " |cFF4FD66B%+.1f|r" or " |cFF999999%+.1f|r", t.gain) or "")
 end
 
 local worker = CreateFrame("Frame")
@@ -296,12 +442,13 @@ function BD.Score()
     local me = MyLevel()
     local soon = DB().level == "mine" and me < 60
     local least = tonumber(api.UPGRADE_GAIN) or 0.05
-    local i, waiting = 0, false
+    local i, waiting, skip = 0, false, NotMine(api, line)
     Work("scores", function()
         i = i + 1
         local id = list[i]
         if id then
             progress = i / #list
+            if skip and skip[EquipLoc(id) or ""] then return end
             local gain, loading = api.GetGain(id, line)
             if type(gain) == "number" and gain >= least then gains[id] = gain end
             if loading then waiting = true
@@ -379,13 +526,17 @@ local function Listen()
     if hooked or not (api and api.OnChanged) then return end
     hooked = true
     local queued
+    if api.OnWishListChanged then
+        api.OnWishListChanged(function() wish = nil; if BD.IsOpen() and WishMode() then BD.Paint() end end)
+    end
     api.OnChanged(function()
-        dirty = true
+        dirty, wish = true, nil
         if queued or not BD.IsOpen() then return end
         queued = true
         C_Timer.After(1, function()
             queued = nil
-            if dirty and BD.IsOpen() and not reading and not InCombatLockdown() then BD.Score() end
+            if BD.IsOpen() and WishMode() then BD.Paint()
+            elseif dirty and BD.IsOpen() and not reading and not InCombatLockdown() then BD.Score() end
         end)
     end)
 end
@@ -411,6 +562,7 @@ local SORT_TIP = {
 }
 
 local function List()
+    if WishMode() then return WishRows(), "count" end
     local db, out = DB(), {}
     for _, r in ipairs(results or {}) do
         if db.show == "all" or (db.show == "raid") == (r.raid == true) then out[#out + 1] = r end
@@ -471,7 +623,7 @@ local function LeftRow(i)
         if not e then return end
         GameTooltip:SetOwner(s, "ANCHOR_LEFT")
         GameTooltip:AddLine(e.name, 1, 0.82, 0)
-        GameTooltip:AddDoubleLine("Levels", Range(e.from, e.to), 0.7, 0.7, 0.7, 1, 1, 1)
+        if e.note then GameTooltip:AddLine(e.note, 1, 1, 1) else GameTooltip:AddDoubleLine("Levels", Range(e.from, e.to), 0.7, 0.7, 0.7, 1, 1, 1) end
         if e.low then
             local bad = e.grey ~= "none"
             GameTooltip:AddDoubleLine("Enemies", Range(e.low, e.high) .. (e.grey == "most" and " (mostly grey for you)" or bad and " (some grey for you)" or ""),
@@ -481,8 +633,11 @@ local function LeftRow(i)
             local hit = MyLevel() >= sp[2] and MyLevel() <= sp[3]
             GameTooltip:AddDoubleLine(sp[1] .. " sweet spot", Range(sp[2], sp[3]) .. (hit and " (you)" or ""), 0.7, 0.7, 0.7, hit and 0.31 or 1, hit and 0.84 or 1, hit and 0.42 or 1)
         end
-        GameTooltip:AddDoubleLine("Upgrades", tostring(e.count), 0.7, 0.7, 0.7, 1, 1, 1)
-        GameTooltip:AddDoubleLine("With the best for every slot", format("+%.1f", e.total), 0.7, 0.7, 0.7, 1, 1, 1)
+        if e.wish then GameTooltip:AddDoubleLine("On your wish lists", tostring(e.count), 0.7, 0.7, 0.7, 1, 1, 1)
+        else
+            GameTooltip:AddDoubleLine("Upgrades", tostring(e.count), 0.7, 0.7, 0.7, 1, 1, 1)
+            GameTooltip:AddDoubleLine("With the best for every slot", format("+%.1f", e.total), 0.7, 0.7, 0.7, 1, 1, 1)
+        end
         GameTooltip:Show()
     end)
     r:SetScript("OnLeave", function(s) s.hl:Hide(); GameTooltip:Hide() end)
@@ -520,6 +675,10 @@ local function RightRow(i)
         if not s.entry then return end
         GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
         GameTooltip:SetHyperlink("item:" .. s.entry.id)
+        for _, t in ipairs(s.entry.tags or {}) do
+            GameTooltip:AddDoubleLine("|cFFFFD100Wish list:|r " .. t.name, t.gain and format("%+.1f", t.gain) or t.noSpec and "spec not set up" or "no score", 1, 1, 1, 1, 1, 1)
+            if t.noSpec then GameTooltip:AddLine("Add that spec as an off spec in Forever Leveling BiS (its Settings) to see the gain.", 0.7, 0.7, 0.7, true) end
+        end
         GameTooltip:Show()
     end)
     r:SetScript("OnLeave", function(s) s.hl:Hide(); GameTooltip:Hide() end)
@@ -591,10 +750,19 @@ local function Build()
         if api and api.GetSpecLines then ok, lines = pcall(api.GetSpecLines) end
         for i, l in ipairs(ok and type(lines) == "table" and lines or {}) do out[i] = { i, l.label or l.spec or "Spec " .. i } end
         if #out == 0 then out[1] = { 1, "My spec" } end
+        if api and api.GetWishLists then out[#out + 1] = { "wish", "My wish lists" } end
         return out
     end
-    f.spec = W.Dropdown(f, 186, Specs, function() local a = API(); return a and Line(a) or 1 end,
-        function(v) db.line = v; if zones and not reading then BD.Score() end; BD.Paint() end)
+    f.spec = W.Dropdown(f, 186, Specs, function() local a = API(); return WishMode() and "wish" or a and Line(a) or 1 end,
+        function(v)
+            offL, offR, picked = 0, 0, nil
+            db.view = v == "wish" and "wish" or nil
+            if v ~= "wish" then
+                db.line = v
+                if not zones then BD.Read() elseif not reading then BD.Score() end
+            end
+            BD.Paint()
+        end)
     f.spec:SetPoint("TOPLEFT", 12, -(HEADER_H + 10))
     f.show = W.Dropdown(f, 150, SHOW, function() return db.show end, function(v) db.show = v; offL, picked = 0, nil; BD.Paint() end)
     f.show:SetPoint("LEFT", f.spec, "RIGHT", 8, 0)
@@ -645,7 +813,9 @@ local function Build()
     f:SetScript("OnShow", function()
         Listen()
         BD.retries = 0
-        if not zones then BD.Read() elseif dirty and not reading then BD.Score() end
+        wish, wishTries = nil, 0
+        if WishMode() then -- nothing to work out first
+        elseif not zones then BD.Read() elseif dirty and not reading then BD.Score() end
         f.spec:Refresh()
         BD.Paint()
     end)
@@ -661,7 +831,7 @@ local function Build()
 end
 
 function BD.PaintProgress()
-    if not BD.IsOpen() then return end
+    if not BD.IsOpen() or WishMode() then return end
     if reading and not results then
         frame.empty:SetText((reading == "drops" and "Reading what drops where...  " or "Comparing with what you wear...  ")
             .. floor(progress * 100) .. "%")
@@ -687,7 +857,8 @@ end
 function BD.Paint()
     if BD.onNews and not reading then BD.onNews() end
     if not BD.IsOpen() then return end
-    local api = API()
+    local api, wishing = API(), WishMode()
+    for _, b in ipairs({ frame.show, frame.sort, frame.level }) do b:SetShown(not wishing) end
     local list, key = List()
     offL = max(0, min(offL, #list - ROWS))
     local sel
@@ -702,7 +873,7 @@ function BD.Paint()
             r:SetShown(e ~= nil)
             if e then
                 r.name:SetText(e.name)
-                r.spot:SetText(SpotText(e))
+                r.spot:SetText(e.note or SpotText(e))
                 r.num:SetText(key == "count" and tostring(e.count) or format("+%.1f", e[key]))
                 r.bar:SetWidth(max(1, (LIST_W - 24) * (best > 0 and e[key] / best or 0)))
                 r.sel:SetShown(e == sel); r.tick:SetShown(e == sel)
@@ -722,8 +893,10 @@ function BD.Paint()
                 r.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
                 r.name:SetText((ItemText(e.id)))
                 r.src:SetText(SourceText(e))
-                r.gain:SetText(format("+%.1f", e.gain))
-                r.pct:SetText(e.src.pct and format(e.src.pct < 10 and "%.1f%%" or "%.0f%%", e.src.pct) or "")
+                r.name:SetPoint("RIGHT", e.tags and -124 or -74, 0)
+                r.src:SetPoint("RIGHT", e.tags and -124 or -64, 0)
+                r.gain:SetText(e.tags and TagText(e.tags[1]) or format("+%.1f", e.gain))
+                r.pct:SetText(e.tags and (#e.tags > 2 and "+" .. (#e.tags - 1) .. " more lists" or e.tags[2] and TagText(e.tags[2]) or "") or e.src.pct and format(e.src.pct < 10 and "%.1f%%" or "%.0f%%", e.src.pct) or "")
             end
         end
     end
@@ -731,6 +904,8 @@ function BD.Paint()
     if #list == 0 then
         if not api then
             frame.empty:SetText("This list needs the addon Forever Leveling BiS: it knows what drops where and scores it for your spec.")
+        elseif wishing then
+            frame.empty:SetText("Your wish lists are empty.\n\nIn Forever Leveling BiS, click the star beside an item. Right-click the star to pick which list it goes on. Name your lists after your specs, like Fury and Prot.")
         elseif reading then BD.PaintProgress()
         elseif results then
             local mine, me = DB().level == "mine", MyLevel()
@@ -739,7 +914,7 @@ function BD.Paint()
                 or DB().show == "raid" and "No raid has an upgrade for you." or "Nothing here beats what you wear. Nice.")
         else frame.empty:SetText("") end
     end
-    frame.foot:SetText(#list > 0 and "Drops and scores: Forever Leveling BiS.  Pieces you own are left out." or "")
+    frame.foot:SetText(wishing and #list > 0 and "Your wish lists in Forever Leveling BiS. Its stars add and remove items." or #list > 0 and "Drops and scores: Forever Leveling BiS.  Pieces you own are left out." or "")
     frame.more:SetText(#ups > ROWS and ((offR + 1) .. "-" .. (offR + ROWS) .. " of " .. #ups) or "")
 end
 
@@ -749,6 +924,12 @@ function BD.Toggle()
 end
 
 SLASH_CYSBEST1 = "/cysbest"
-SlashCmdList.CYSBEST = function() BD.Toggle() end
+SlashCmdList.CYSBEST = function(msg)
+    if type(msg) == "string" and msg:lower():find("wish") then
+        DB().view = "wish"
+        if BD.IsOpen() then frame.spec:Refresh(); BD.Paint() return end
+    end
+    BD.Toggle()
+end
 end,
 })

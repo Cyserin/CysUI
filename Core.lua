@@ -600,9 +600,22 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.96",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.97",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.97", date = "2026-12-27",
+              added = {
+                  "Taunt announcer: tells your group who you taunted. Off until you pick where to say it, on the Interrupts & Taunts page. Warrior, Druid and Paladin taunts.",
+                  "Macro Templates: a taunt that tells your party, for Warriors and Druids.",
+                  "Best Dungeons: My wish lists in the first dropdown (or /cysbest wish). All your Forever Leveling BiS wish lists at once, by dungeon, with the gain for the spec each list is named after.",
+                  "Highlights in guild chat: a new highlight, like a first boss kill or a finished Legacy challenge, is told to your guild. Off until you switch it on, on the Notebook page.",
+              },
+              improved = {
+                  "Roll Tracker: a /roll in a raid is tracked again when nobody called an item. It says nothing in chat and has no timer.",
+                  "Roll Tracker: an Announce Winner button in raids. One press closes the rolls and announces the top one. Click another row first to give it to them.",
+                  "Best Dungeons: only weapons for the weapon setup you picked in Forever Leveling BiS. A dual wield Fury no longer gets two-handers, and a two-hander spec no longer gets one-handers.",
+              },
+            },
             { version = "0.58.96", date = "2026-12-26",
               fixed = {
                   "Missing List: healing and mana potions are no longer called missing while they are in your bags. The same goes for the last potion warning.",
