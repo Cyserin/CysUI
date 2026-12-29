@@ -1,5 +1,5 @@
 --------------------------------------------------------------------------------
--- Cys's UI - Notebook, the page: Notes | Highlights | Feedback
+-- Cys's UI - Notebook, the page: Notes | Highlights | Achievements | Feedback
 --
 -- A page of CysUI Home (tab "notebook"), made of Home's own pieces (Home.Kit). With CysUI Home switched off it
 -- opens in a plain window of its own. The data and the events are in CysNotebook.lua, sending is in CysFeedback.lua.
@@ -362,7 +362,7 @@ local function PaintMarks(p)
     p.list:Set(list)
     p.none:SetShown(#list == 0)
     p.none:SetText(search ~= "" and "No highlight with that in it."
-        or "Nothing here yet. Every 10 levels, professions at 75, 150, 225 and 300, first boss kills, Legacy challenges, your first epic and mount, and Exalted are written down when they happen. Things from before: add them yourself.")
+        or "Nothing here yet. Every 10 levels, professions at 75, 150, 225 and 300, first boss kills, Legacy challenges, achievements, your first epic and mount, and Exalted are written down when they happen. Things from before: add them yourself.")
     local m, e = NB.Find(NB.db.marks, markID), p.edit
     e:SetShown(markID ~= nil)
     p.add:SetShown(markID == nil); p.tip:SetShown(markID == nil)
@@ -478,10 +478,27 @@ local function PaintFeed(p)
 end
 
 --------------------------------------------------------------------------------
+-- Achievements (CysAchievements.lua)
+--------------------------------------------------------------------------------
+local function BuildAch(p)
+    local line = W.Texture(p, "ARTWORK", T.line)
+    line:SetPoint("TOPLEFT", PAD, 0); line:SetSize(WIDE, 1)
+    p.list = NB.Ach.List(p, PAD, -1, WIDE, 34, 14)
+    p.none = Text(p, 14, GREY, "LEFT", WIDE - 20)
+    p.none:SetPoint("TOPLEFT", PAD + 8, -14)
+end
+local function PaintAch(p)
+    local list = NB.Ach.Rows(search)
+    p.list:Set(list)
+    p.none:SetShown(#list == 0)
+    p.none:SetText(search ~= "" and "No achievement with that in its name." or NB.Ach.NONE)
+end
+
+--------------------------------------------------------------------------------
 -- The page
 --------------------------------------------------------------------------------
-local SECTIONS = { { "notes", "Notes", BuildNotes, PaintNotes }, { "marks", "Highlights", BuildMarks, PaintMarks }, { "feed", "Feedback", BuildFeed, PaintFeed } }
-local KEY = { notes = "notes", highlights = "marks", feedback = "feed" }
+local SECTIONS = { { "notes", "Notes", BuildNotes, PaintNotes }, { "marks", "Highlights", BuildMarks, PaintMarks }, { "ach", "Achievements", BuildAch, PaintAch }, { "feed", "Feedback", BuildFeed, PaintFeed } }
+local KEY = { notes = "notes", highlights = "marks", achievements = "ach", feedback = "feed" }
 
 function NB.Build(p)
     page = p
@@ -534,7 +551,7 @@ Paint = function()
     if not page then return end
     local now = KEY[NB.db.view.tab] or "notes"
     for _, b in ipairs(page.tabs) do b:Paint() end
-    page.whose:SetShown(now ~= "feed")
+    page.whose:SetShown(now ~= "feed" and now ~= "ach")
     page.whose:Refresh()
     for _, s in ipairs(SECTIONS) do
         page[s[1]]:SetShown(s[1] == now)
@@ -548,6 +565,7 @@ function NB.Changed(what) -- a new highlight or note while the page is open
     if leg and leg:IsShown() then leg:Repaint() end
     if not (page and page:IsVisible()) then return end
     if what == "feedback" and NB.db.view.tab ~= "feedback" then return end
+    if what == "ach" and NB.db.view.tab ~= "achievements" then return end
     Paint()
 end
 F.onChange = function() if NB.on then NB.Changed("feedback") end end
@@ -620,6 +638,21 @@ local function PaintLegacyTabs()
     NB.legacyTab:SetChecked(on)
 end
 local function PaintLegacy()
+    local ach = NB.db.view.legacyShow == "ach"
+    leg.show:Refresh()
+    leg.whose:SetShown(not ach); leg.list:SetShown(not ach); leg.open:SetShown(not ach)
+    leg.ach:SetShown(ach)
+    for _, h in ipairs(leg.heads) do h:SetShown(not ach) end
+    if ach then
+        local rows, done, all = NB.Ach.Rows(), 0, 0
+        for _, e in ipairs(rows) do done, all = done + e.done, all + #e.a.steps end
+        leg.ach:Set(rows)
+        leg.none:SetShown(#rows == 0)
+        leg.none:SetText(NB.Ach.NONE)
+        leg.count:SetText(#rows == 0 and "" or format("%d of %d steps completed", done, all))
+        return
+    end
+    leg.none:SetText("Nothing here yet. Levels, professions, first boss kills, Legacy challenges, achievements, your first epic and mount, and Exalted are written down when they happen.")
     local list = NB.List(NB.db.marks, NB.db.view.legacy or "all", "")
     leg.list:Set(list)
     leg.none:SetShown(#list == 0)
@@ -654,8 +687,14 @@ local function BuildLegacy(f)
     leg.whose = W.Dropdown(leg, 170, WHOSE, function() return NB.db.view.legacy or "all" end, function(v) NB.db.view.legacy = v; leg.list.off = 0; PaintLegacy() end)
     leg.whose:SetHeight(26)
     leg.whose:SetPoint("TOPLEFT", 24 + wide - 170, -9)
+    leg.show = W.Dropdown(leg, 150, { { "marks", "Highlights" }, { "ach", "Achievements" } }, function() return NB.db.view.legacyShow or "marks" end,
+        function(v) NB.db.view.legacyShow = v; PaintLegacy() end)
+    leg.show:SetHeight(26)
+    leg.show:SetPoint("TOPLEFT", 24 + wide - 170 - 158, -9)
+    leg.heads = {}
     for _, c in ipairs({ { 8, "Date" }, { 118, "Highlight" }, { 640, "Level" }, { 700, "Zone" } }) do
         local t = Text(leg, 13, GREY); t:SetPoint("TOPLEFT", 24 + c[1], -46); t:SetText(c[2])
+        leg.heads[#leg.heads + 1] = t
     end
     local line = W.Texture(leg, "ARTWORK", T.line)
     line:SetPoint("TOPLEFT", 24, -64); line:SetSize(wide, 1)
@@ -676,10 +715,10 @@ local function BuildLegacy(f)
         r.level:SetText(m.level and tostring(m.level) or "")
         r.zone:SetText(m.zone or "")
     end)
+    leg.ach = NB.Ach.List(leg, 24, -65, wide, 32, 13)
     leg.none = Text(leg, 14, GREY, "LEFT", wide - 20)
     leg.none:SetPoint("TOPLEFT", 32, -78)
     leg.none:SetWordWrap(true)
-    leg.none:SetText("Nothing here yet. Levels, professions, first boss kills, Legacy challenges, your first epic and mount, and Exalted are written down when they happen.")
     leg.open = Button(leg, 170, "Edit in the Notebook", false, function() NB.Open("highlights") end)
     leg.open:SetPoint("BOTTOMLEFT", 24, 14)
     leg.Repaint = PaintLegacy

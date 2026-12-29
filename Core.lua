@@ -600,9 +600,19 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.97",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.98",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.98", date = "2026-12-29",
+              added = {
+                  "Achievements: 20 of them from the game's own statistics, like creatures killed, quests, honorable kills, most gold owned and dungeon bosses. The Notebook and the Legacy window's Highlights tab show how far you are.",
+                  "A pop-up when you reach one. What you reached before counts as completed, without a pop-up. Switches on the Notebook page.",
+                  "The big ones go to guild chat too, if you told Highlights to do that.",
+              },
+              improved = {
+                  "Highlights in guild chat: a level or profession that also finishes a Legacy challenge is one line now, not two.",
+              },
+            },
             { version = "0.58.97", date = "2026-12-27",
               added = {
                   "Taunt announcer: tells your group who you taunted. Off until you pick where to say it, on the Interrupts & Taunts page. Warrior, Druid and Paladin taunts.",

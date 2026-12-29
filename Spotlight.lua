@@ -17,9 +17,14 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.97", -- shown on the page and the pop-up
+    version = "0.58.98", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Achievements", since = "0.58.98", page = "Notebook", module = "notebook",
+          icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01",
+          lines = { "Achievements (creatures, quests, gold, battlegrounds and more)", "Pop-up for an achievement" },
+          text = "Round numbers and firsts from the game's statistics, with a pop-up when you reach one. What you did before is already completed.",
+          where = "CysUI Home, Notebook, Achievements. Also in the Legacy window: Highlights tab, dropdown at the top." },
         { title = "Highlights in guild chat", since = "0.58.97", page = "Notebook", module = "notebook",
           icon = "Interface\\Icons\\INV_Misc_Horn_01",
           lines = { "Tell my guild about new highlights" },
@@ -34,28 +39,6 @@ local SPOTLIGHT = {
           lines = { "Taunt announcer", "Where to say that you taunted", "What to say when you taunt" },
           text = "Tells your group who you taunted, in your own words. Off until you pick where to say it.",
           where = "Interrupts & Taunts page, at the bottom." },
-        { title = "Legacy window: new look and Highlights", since = "0.58.95", page = "Notebook", module = "notebook",
-          icon = "Interface\\Icons\\Achievement_GuildPerk_HonorableMention",
-          lines = { "Finished Legacy challenges", "Highlights tab in the Legacy window (after a /reload)" },
-          text = "The Legacy window matches the character window, with a Highlights tab beside its own. Finished Legacy challenges are highlights now too.",
-          where = "Open the Legacy window. Switches: Notebook page and Look, Skins." },
-        { title = "XP Buffs while leveling", since = "0.58.93", page = "XP Buffs", module = "xpbuffs",
-          icon = "Interface\\Icons\\INV_Misc_Food_64",
-          text = "An icon when your sleeping bag buff or Well Fed is about to run out. Click it: the bag goes down under you, or you eat. Shift + drag moves it.",
-          where = "XP Buffs page, next to XP & Reputation. Or type /cuixp." },
-        { title = "New looks for the Totem Bar", since = "0.58.90", page = "Totem Bar", module = "totems", class = "SHAMAN",
-          icon = "Interface\\Icons\\Spell_Nature_StoneSkinTotem",
-          lines = { "Style", "Line color", "Edges", "Icon height", "Names under the icons", "Show the Drop all button", "Show the weapon button", "Attach to", "Where it sits", "As wide as what it is attached to" },
-          text = "Strip, Strip with timers or Named list, attached to your player frame or a cooldown bar. A preview on the page shows each one. The old look is there as Classic.",
-          where = "Totem Bar page, Look and Place." },
-        { title = "Notebook", since = "0.58.88", page = "Notebook", module = "notebook",
-          icon = "Interface\\Icons\\INV_Misc_Note_01",
-          text = "Your own notes, your highlights written down for you (first boss kills, levels, professions), and feedback to Cys.",
-          where = "CysUI Home, Notebook tab. Or type /note. Settings on the Notebook page." },
-        { title = "Cooldown setups for your role", since = "0.58.88", page = "Cooldown Manager", module = "cooldowns", class = "SHAMAN",
-          icon = "Interface\\Icons\\Spell_Nature_LightningShield", lines = { "Setup", "Switch setup with my group role" },
-          text = "Tank, Enhancement, Elemental or Restoration: pick one and your cooldown bars fill themselves. In a group it can follow your role.",
-          where = "Cooldown Manager page, above Your bars. Or type /cuisetup tank, enhancement, elemental or resto." },
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do

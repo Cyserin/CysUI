@@ -7,17 +7,17 @@
 -- the player reads and sends there (CysFeedback.lua).
 --
 -- Highlights are milestones and firsts, written down once: every 10 levels, professions at 75 / 150 / 225 / 300, the
--- first kill of each boss, finished Legacy challenges, the first epic, the first mount, Exalted. No polling: events only. Each character has a
+-- first kill of each boss, finished Legacy challenges, the first epic, the first mount, Exalted, achievements (CysAchievements.lua). No polling: events only. Each character has a
 -- state (chars[name]) of what it had already. The first time it is filled in silently, so nothing from before the
 -- Notebook is written down as new.
 --
 --   notes[] = { id, text, at, edited, who, class, level, zone }
 --   marks[] = { id, kind, text, at, who, class, level, zone, boss, tell = still has to be said in guild chat }
---   chars[name] = { base, seen, level, prof = { [name] = 0-4 }, rep = { [id] = reaction }, boss = { [id] = true }, epic, mount }
+--   chars[name] = { base, seen, level, prof = { [name] = 0-4 }, rep = { [id] = reaction }, boss = { [id] = true }, epic, mount, stat = { [id] = number } }
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
     key = "notebook", name = "Notebook",
-    desc = "Your own notes, saved with date, character and zone, and your highlights written down for you: levels, professions, first boss kills, first epic, first mount, Exalted. Also sends bugs and ideas to Cys. Opens in CysUI Home, with /note or your own key.",
+    desc = "Your own notes, saved with date, character and zone, and your highlights written down for you: levels, professions, first boss kills, first epic, first mount, Exalted, achievements. Also sends bugs and ideas to Cys. Opens in CysUI Home, with /note or your own key.",
     open = function() CysUI.Notebook.Open() end,
     body = function()
 local CUI = CysUI
@@ -31,7 +31,7 @@ CysNotebookDB = type(CysNotebookDB) == "table" and CysNotebookDB or {}
 local db = CysNotebookDB
 for _, k in ipairs({ "notes", "marks", "chars", "view", "opts" }) do if type(db[k]) ~= "table" then db[k] = {} end end
 db.nextID = db.nextID or 1
-for k, v in pairs({ level = true, prof = true, boss = "all", epic = true, mount = true, rep = true, legacy = true, legacyTab = true, guild = false }) do if db.opts[k] == nil then db.opts[k] = v end end
+for k, v in pairs({ level = true, prof = true, boss = "all", epic = true, mount = true, rep = true, legacy = true, legacyTab = true, guild = false, ach = true, achPop = true }) do if db.opts[k] == nil then db.opts[k] = v end end
 for k, v in pairs({ tab = "notes", notes = "all", marks = "all" }) do if db.view[k] == nil then db.view[k] = v end end
 
 local NB = CUI.Notebook
@@ -106,6 +106,22 @@ do
             if m.tell and m.who == me then return m end
         end
     end
+    -- Level 60 or 300 in a profession can also finish a Legacy challenge: that is one line, not two
+    local PAIR = { level = true, prof = true }
+    local function Joined(m)
+        for _, o in ipairs(db.marks) do
+            if o ~= m and o.tell and o.who == m.who and math.abs(o.at - m.at) <= 20
+                and (PAIR[m.kind] and o.kind == "legacy" or PAIR[o.kind] and m.kind == "legacy") then
+                local a, b = PAIR[m.kind] and m or o, PAIR[m.kind] and o or m
+                local who = (NB.First(m.who) or "") .. " "
+                if a.text:sub(1, #who) == who and b.text:sub(1, #who) == who then
+                    o.tell = nil
+                    return a.text .. " and " .. b.text:sub(#who + 1)
+                end
+            end
+        end
+        return m.text
+    end
     local function Step()
         waits = false
         local m = Next()
@@ -113,7 +129,7 @@ do
         if not IsInGuild() then m.tell = nil Tell(0.1) return end
         if Locked() then Tell(10) return end
         m.tell = nil
-        local text = strtrim((m.text or ""):gsub("|", ""):gsub("%c", " ")):sub(1, 250)
+        local text = strtrim((Joined(m) or ""):gsub("|", ""):gsub("%c", " ")):sub(1, 250)
         if text ~= "" then pcall(SendChatMessage or C_ChatInfo.SendChatMessage, text, "GUILD") end
         Tell(2)
     end
@@ -123,14 +139,14 @@ do
         C_Timer.After(wait, Step)
     end
 end
-function NB.Mark(kind, text, more)
+function NB.Mark(kind, text, more, hush) -- hush = never told in guild chat
     local m = more or {}
     m.kind, m.text = kind, text
     Stamp(m)
     table.insert(db.marks, 1, m)
-    if kind ~= "own" and db.opts.guild and IsInGuild() then -- "own" = typed in by hand
+    if kind ~= "own" and not hush and db.opts.guild and IsInGuild() then -- "own" = typed in by hand
         m.tell = true
-        Tell(2)
+        Tell(4) -- time for a Legacy challenge that comes with it
     end
     Changed("marks")
     return m
@@ -149,6 +165,8 @@ local function State()
     for _, k in ipairs({ "prof", "rep", "boss" }) do if type(s[k]) ~= "table" then s[k] = {} end end
     return s, NB.First(me) -- the name as the highlights write it
 end
+
+NB.State = State
 
 -- Each check compares with the state and brings it up to date. quiet = only the state, nothing is written down.
 local function CheckLevel(s, me, quiet, level)
@@ -310,6 +328,7 @@ ev:SetScript("OnEvent", function(_, e, a, b, _, _, won)
             -- longer time (the module was off) nobody knows the day, so it is only noted as known.
             local fresh = s and s.seen and time() - s.seen < 86400
             ready = CheckAll(not fresh)
+            if ready then NB.Ach.Start(not fresh) end
             waiting.start = nil
             Tell(4) -- what a locked chat kept back before a /reload
         end)
@@ -389,7 +408,8 @@ CUI:RegisterPage("Notebook", function(page)
     W.Header(page, "Highlights to write down", width):SetPoint("TOPLEFT", 0, -4)
     local y = -34
     for _, c in ipairs({ { "level", "Every 10 levels" }, { "prof", "Professions at 75, 150, 225 and 300" }, { "epic", "My first epic" },
-                         { "mount", "My first mount" }, { "rep", "Reaching Exalted" }, { "legacy", "Finished Legacy challenges" } }) do
+                         { "mount", "My first mount" }, { "rep", "Reaching Exalted" }, { "legacy", "Finished Legacy challenges" },
+                         { "ach", "Achievements (creatures, quests, gold, battlegrounds and more)" }, { "achPop", "Pop-up for an achievement" } }) do
         W.Checkbox(page, c[2], function() return db.opts[c[1]] end, function(on) db.opts[c[1]] = on end):SetPoint("TOPLEFT", 4, y)
         y = y - 26
     end
@@ -401,11 +421,15 @@ CUI:RegisterPage("Notebook", function(page)
     local open = W.Button(page, 150, 24, "Open the Notebook", true)
     open:SetPoint("TOPLEFT", 4, y - 40)
     open:SetScript("OnClick", function() NB.Open() end)
+    local example = W.Button(page, 170, 24, "Show the pop-up")
+    example:SetPoint("LEFT", open, "RIGHT", 8, 0)
+    example:SetScript("OnClick", function() NB.Ach.Example() end)
     W.Notes(page, 4, y - 80, width, "", {
         { "Notes", "/note opens a new one, /note and your text saves it right away. A key for it: the game's Keybindings, AddOns." },
         { "Private", "your notes stay on your PC and are not part of profiles, Export or Reset everything. Send as feedback on a note sends a copy, and only after you press Send." },
         { "Highlights", "written down once per character, on the day it happens. What you had before is not on the list: add it yourself with its date." },
-        { "Guild chat", "one line for each new highlight, from every character. What you had before or add yourself is never announced. If the game locks chat in a fight, the line comes after it." },
+        { "Achievements", "round numbers and firsts from the game's statistics, with how far you are, on the Notebook's Achievements tab. What you reached before counts as completed." },
+        { "Guild chat", "one line for each new highlight, from every character. Of the achievements only the big ones. What you had before or add yourself is never announced. If the game locks chat in a fight, the line comes after it." },
         { "Saving", "the game writes everything to your PC at a /reload or when you log out. A crash loses what came after the last one." },
         { "Feedback", "sends a bug or an idea to Cys, only when you press Send. While the Notebook is on, your addon can also carry a guildmate's feedback until Cys is online." },
     })
