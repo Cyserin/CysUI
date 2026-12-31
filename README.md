@@ -68,12 +68,13 @@ By hand:
 | `/cuichars` | CysUI Home on the Characters page: rested XP, gold, gear and professions across the account |
 | `/cuiruns` | Dungeon runs: time, XP per hour and runs to your next level |
 | `/cysbest` | Best Dungeons: which dungeon has the most upgrades for you (needs the addon Forever Leveling BiS) |
+| `/cysbest reals` | Undermine Reals: what to buy, and which bosses still have some for you today |
 | `/cyslegacy` | Your unfinished Legacy challenges, closest to done first |
 | `/cysmob` | Give your target's name its own nameplate color |
 | `/cysfish` | Fishing mode on or off: pole on, one key to cast and reel in, weapons back after |
 | `/cysav` | Alterac Valley reputation: what each battle gave you, and about how many are left to Exalted |
 | `/cysready` | Ready check window, with your own missing consumables to click |
-| `/cuicrates` | Crate Tracker: the cheapest pack for each Waylaid crate, bought and filled a click at a time |
+| `/cuicrates` | Crate Tracker: the cheapest pack for each Waylaid crate, bought and filled a click, wheel notch or key press at a time |
 | `/cuirecruit` | Guild Recruiter |
 | `/crt` | Roll tracker |
 | `/cystotems` | Totem loadouts (`load`, `save`, `list`), Shaman |

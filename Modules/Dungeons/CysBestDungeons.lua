@@ -11,6 +11,9 @@
 -- My wish lists (first dropdown, /cysbest wish): every wish list you keep in that addon at once, by dungeon, with what
 -- each piece gains the spec the list is named after ("Fury", "Prot"). It shows one list at a time itself. We only read
 -- the lists (GetWishLists): its stars put things on them and it takes them off when you have them.
+--
+-- Undermine Reals (first dropdown, /cysbest reals): what they buy, with the gain for each of your specs, and which
+-- bosses still have some for you today.
 --------------------------------------------------------------------------------
 CysUI:RegisterModule({
     key = "dungeons", name = "Best Dungeons",
@@ -397,6 +400,258 @@ local function TagText(t)
     return "|cFFFFFFFF" .. name .. "|r" .. (t.gain and format(t.gain > 0 and " |cFF4FD66B%+.1f|r" or " |cFF999999%+.1f|r", t.gain) or "")
 end
 
+--------------------------------------------------------------------------------
+-- Tarnished Undermine Reals (first dropdown, /cysbest reals)
+--
+-- What they buy, with what each piece gains your specs, and which bosses still have one for you today. A boss gives its
+-- Reals once a day; the game doesn't say which ones you had, so we write it down when your Reals go up in a dungeon:
+-- the boss is the one whose loot was open, or else the last one that died. Works without Forever Leveling BiS too,
+-- only without the gains.
+--------------------------------------------------------------------------------
+local RL = { CURRENCY = 3469, ITEM = 226404, CAP = 165 }
+BD.Reals = RL
+-- bosses: { name, Reals, encounter IDs, creature IDs }. zone: the name Forever Leveling BiS has for the place.
+RL.DUNGEONS = {
+    { name = "Sunken Temple", zone = "The Temple of Atal'Hakkar", none = "the six altar bosses", bosses = {
+        { "Atal'alarion", 1, { 3582 }, { 8580 } }, { "Dreamscythe & Weaver", 1, { 486, 487, 3587, 3588 }, { 5720, 5721 } },
+        { "Morphaz & Hazzas", 1, { 490, 491, 3586 }, { 5719, 221943 } }, { "Jammal'an & Ogom", 1, { 488, 3589 }, { 5710, 5711 } },
+        { "Avatar of Hakkar", 1, { 492, 3583 }, { 8443 } }, { "Shade of Eranikus", 1, { 493, 3584 }, { 5709 } } } },
+    { name = "Blackrock Depths", zone = "Blackrock Depths", none = "Gerstahn, Roccor, Grebmar, the Ring of Law, Loregrain, Stilgiss, the bar bosses and Princess Moira. The Seven: not confirmed", bosses = {
+        { "Lord Incendius", 1, { 232 }, { 9017 } }, { "Fineous Darkvire", 1, { 234 }, { 9056 } }, { "Bael'Gar", 1, { 235 }, { 9016 } },
+        { "General Angerforge", 1, { 236 }, { 9033 } }, { "Golem Lord Argelmach", 1, { 237 }, { 8983 } },
+        { "Hurley Blackbreath", 1, { 238 }, { 9537 } }, { "Phalanx", 1, { 239 }, { 9502 } }, { "Ambassador Flamelash", 1, { 242 }, { 9156 } },
+        { "Magmus", 1, { 244 }, { 9938 } }, { "Emperor Dagran Thaurissan", 2, { 245 }, { 9019 } } } },
+    { name = "Lower Blackrock Spire", zone = "Blackrock Spire: Lower", none = "Quartermaster Zigris", bosses = {
+        { "Highlord Omokk", 1, { 267 }, { 9196 } }, { "Shadow Hunter Vosh'gajin", 1, { 268 }, { 9236 } }, { "War Master Voone", 1, { 269 }, { 9237 } },
+        { "Mother Smolderweb", 1, { 270 }, { 10596 } }, { "Urok Doomhowl", 1, { 271 }, { 10584 } }, { "Halycon", 1, { 274 }, { 10220 } },
+        { "Gizrul the Slavener", 1, { 273 }, { 10268 } }, { "Overlord Wyrmthalak", 3, { 275 }, { 9568 } } } },
+    { name = "Upper Blackrock Spire", zone = "Blackrock Spire: Upper", none = "Solakar Flamewreath, Goraluk Anvilcrack and Gyth", bosses = {
+        { "Pyroguard Emberseer", 1, { 276, 3062 }, { 9816 } }, { "Warchief Rend Blackhand", 1, { 278, 3063 }, { 10429 } },
+        { "The Beast", 1, { 279, 3068 }, { 10430 } }, { "General Drakkisath", 3, { 280, 3069 }, { 10363 } } } },
+    { name = "Dire Maul: East", zone = "Dire Maul", bosses = {
+        { "Pusillin", 1, {}, { 14354 } }, { "Zevrim Thornhoof", 1, { 343 }, { 11490 } }, { "Hydrospawn", 1, { 344 }, { 13280 } },
+        { "Lethtendris", 1, { 345 }, { 14327 } }, { "Alzzin the Wildshaper", 1, { 346 }, { 11492 } } } },
+    { name = "Dire Maul: West", zone = "Dire Maul", bosses = {
+        { "Tendris Warpwood", 1, { 350 }, { 11489 } }, { "Illyanna Ravenoak", 1, { 347 }, { 11488 } }, { "Magister Kalendris", 1, { 348 }, { 11487 } },
+        { "Immol'thar", 1, { 349 }, { 11496 } }, { "Prince Tortheldrin", 1, { 361 }, { 11486 } } } },
+    { name = "Dire Maul: North", zone = "Dire Maul", none = "everyone before the king", bosses = { { "King Gordok", 3, { 368 }, { 11501 } } } },
+    { name = "Blackmaw Hold", zone = "Blackmaw Hold", bosses = {
+        { "Impaan the Imprisoner", 1, { 3316 }, { 247206 } }, { "Bonesnout the Unbroken", 1, { 3322 }, { 247198 } }, { "Withermaw", 1, { 3315 }, { 247195 } },
+        { "Elder Shaman Bloodmane", 1, { 3327 }, { 247209 } }, { "Blackmaw Behemoth", 1, { 3323 }, { 247207 } },
+        { "Unbound Spirit", 1, { 3336 }, { 247231 } }, { "Varrox Bleakhoof", 1, { 3334 }, { 247234 } } } },
+    { name = "Shaper's Terrace", zone = "The Shaper's Terrace", bosses = {
+        { "Titanosaur", 1, { 3498 }, {} }, { "Venomridge", 1, { 3501 }, { 261813 } }, { "Thunderhoof", 1, { 3500 }, { 261812 } },
+        { "Direhorn Matriarch", 1, { 3507 }, { 262127 } }, { "Cinder", 1, { 3503 }, {} }, { "Bolt", 1, { 3505 }, {} }, { "Snowtalon", 1, { 3597 }, {} },
+        { "Vitrix", 1, { 3600 }, {} }, { "Izha'Rel and Tor'Rel", 1, { 3499 }, { 261811 } }, { "Nanaya", 1, { 3502 }, { 261809 } } } },
+    { name = "Scholomance", zone = "Scholomance", bosses = {
+        { "Kirtonos the Herald", 1, { 2805 }, { 10506 } }, { "Jandice Barov", 1, { 2804 }, { 10503 } }, { "Rattlegore", 1, { 2811 }, { 11622 } },
+        { "Marduk Blackpool", 1, { 2809 }, { 10433 } }, { "Vectus", 1, { 2813 }, { 10432 } }, { "Ras Frostwhisper", 1, { 2810 }, { 10508 } },
+        { "Instructor Malicia", 1, { 2803 }, { 10505 } }, { "Doctor Theolen Krastinov", 1, { 2802 }, { 11261 } },
+        { "Lorekeeper Polkelt", 1, { 2808 }, { 10901 } }, { "The Ravenian", 1, { 2812 }, { 10507 } }, { "Lord Alexei Barov", 1, { 2807 }, { 10504 } },
+        { "Lady Illucia Barov", 1, { 2806 }, { 10502 } }, { "Darkmaster Gandling", 1, { 2801 }, { 1853 } } } },
+    { name = "Stratholme: Living", zone = "Stratholme: Live", bosses = {
+        { "The Unforgiven", 1, { 472 }, { 10516 } }, { "Timmy the Cruel", 1, { 474 }, { 10808 } }, { "Malor the Zealous", 1, { 476 }, { 11032 } },
+        { "Postmaster Malown", 1, { 2798 }, { 11143 } }, { "Ezra Grimm", 1, {}, { 11058 } }, { "Cannon Master Willey", 1, { 475 }, { 10997 } },
+        { "Archivist Galford", 1, { 477 }, { 10811 } }, { "Balnazzar", 1, { 478 }, { 10812, 10813 } } } },
+    { name = "Stratholme: Undead", zone = "Stratholme: Undead", bosses = {
+        { "Baroness Anastari", 1, { 479 }, { 10436 } }, { "Nerub'enkan", 1, { 480 }, { 10437 } }, { "Maleki the Pallid", 1, { 481 }, { 10438 } },
+        { "Magistrate Barthilas", 1, { 482 }, { 10435 } }, { "Ramstein the Gorger", 1, { 483 }, { 10439 } }, { "Baron Rivendare", 2, { 484 }, { 10440 } } } },
+}
+-- what Pix Xizzix sells: { item, price, classes }; no classes = for everyone
+RL.SHOP = {
+    { 272437, 125 }, { 272438, 125 }, { 272439, 125 }, { 272440, 125 }, -- trinkets
+    { 272406, 75 }, { 272407, 75 }, { 272408, 75 }, { 272409, 75 }, { 272411, 75 }, { 272413, 75 }, { 272414, 75 }, { 272415, 75 }, -- rings, cloaks
+    { 272393, 100, "PRIEST MAGE WARLOCK" }, { 272394, 100, "PRIEST" }, { 272395, 100, "ROGUE" }, { 272397, 100, "HUNTER" }, { 272403, 100, "WARRIOR" }, -- belts
+    { 272396, 100, "DRUID" }, { 272398, 100, "DRUID" }, { 272401, 100, "DRUID" }, { 272404, 100, "PALADIN" }, { 272405, 100, "PALADIN" },
+    { 272399, 100, "SHAMAN" }, { 272402, 100, "SHAMAN" }, { 272410, 100, "SHAMAN" },
+    { 272427, 50, "DRUID" }, { 272428, 50, "DRUID" }, { 272429, 50, "DRUID" }, { 272430, 50, "DRUID" }, -- relics
+    { 272431, 50, "SHAMAN" }, { 272432, 50, "SHAMAN" }, { 272433, 50, "SHAMAN" }, { 228176, 15, "SHAMAN" },
+    { 272434, 50, "PALADIN" }, { 272435, 50, "PALADIN" }, { 272436, 50, "PALADIN" }, { 228175, 15, "PALADIN" },
+    { 272151, 5, again = true }, -- supply crate: herbs and other materials
+}
+RL.byFight, RL.byNPC = {}, {}
+for _, d in ipairs(RL.DUNGEONS) do
+    for _, b in ipairs(d.bosses) do
+        for _, id in ipairs(b[3]) do RL.byFight[id] = b end
+        for _, id in ipairs(b[4]) do RL.byNPC[id] = b end
+    end
+end
+
+function RL.On() return DB().view == "reals" end
+function RL.Plain(v)
+    if issecretvalue and issecretvalue(v) then return end
+    return v
+end
+-- how many you have and how many you can hold; nil while the game doesn't say
+function RL.Have()
+    if not (C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo) then return nil, RL.CAP end
+    local ok, info = pcall(C_CurrencyInfo.GetCurrencyInfo, RL.CURRENCY)
+    if not ok or type(info) ~= "table" then return nil, RL.CAP end
+    local cap = tonumber(RL.Plain(info.maxQuantity))
+    return tonumber(RL.Plain(info.quantity)), cap and cap > 0 and cap or RL.CAP
+end
+function RL.Icon()
+    return C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(RL.ITEM) or "Interface\\Icons\\INV_Misc_Coin_16"
+end
+function RL.Now() return GetServerTime and GetServerTime() or time() end
+-- seconds until the bosses have Reals again (the game's daily reset)
+function RL.UntilReset()
+    local get = C_DateAndTime and C_DateAndTime.GetSecondsUntilDailyReset or GetQuestResetTime
+    local ok, s = pcall(get)
+    s = ok and tonumber(s)
+    return s and s > 0 and s <= 86400 and s or nil
+end
+-- this character's bosses: [boss name] = when its Reals were looted, only today's
+function RL.Looted()
+    CysUICharDB = CysUICharDB or {}
+    local t = CysUICharDB.realsLooted
+    if type(t) ~= "table" then t = {}; CysUICharDB.realsLooted = t end
+    local now = RL.Now()
+    local since = now - 86400 + (RL.UntilReset() or 0)
+    for name, at in pairs(t) do if type(at) ~= "number" or at < since then t[name] = nil end end
+    return t
+end
+-- what a boss gives: what we saw it give, else the list above
+function RL.Worth(b) return DB().realWorth and DB().realWorth[b[1]] or b[2] end
+-- still there today, and in all: one dungeon, or every wing of a place by its name in Forever Leveling BiS
+function RL.Left(d, looted)
+    local n, all = 0, 0
+    looted = looted or RL.Looted()
+    for _, b in ipairs(d.bosses) do
+        local w = RL.Worth(b)
+        all = all + w
+        if not looted[b[1]] then n = n + w end
+    end
+    return n, all
+end
+function RL.ByZone(zone)
+    local n, all, looted = 0, 0, nil
+    for _, d in ipairs(RL.DUNGEONS) do
+        if d.zone == zone then
+            looted = looted or RL.Looted()
+            local x, y = RL.Left(d, looted)
+            n, all = n + x, all + y
+        end
+    end
+    if all > 0 then return n, all end
+end
+
+-- the shop's rows for your class, best gain first; what you own is left out
+function RL.Items(have)
+    if RL.items then return RL.items end
+    local api, out, wait = API(), {}, false
+    local ok, lines
+    if api and api.GetSpecLines then ok, lines = pcall(api.GetSpecLines) end
+    lines = ok and type(lines) == "table" and lines or {}
+    local _, class = UnitClass("player")
+    for _, s in ipairs(RL.SHOP) do
+        local id = s[1]
+        if (not s[3] or s[3]:find(class or "?", 1, true)) and (s.again or not Owned(id)) then
+            local e = { id = id, cost = s[2], have = have, loc = EquipLoc(id), tags = {}, src = { who = {} } }
+            for i, l in ipairs(s.again and {} or lines) do
+                local gain, loading = api.GetGain(id, i)
+                if gain == nil and not loading then gain, loading = api.GetGain(id, i, { later = true }) end
+                if loading then wait = true end
+                if type(gain) == "number" then
+                    e.tags[#e.tags + 1] = { name = l.label or l.spec or "Spec " .. i, gain = gain, spec = true }
+                    e.gain = max(e.gain or gain, gain)
+                end
+            end
+            table.sort(e.tags, function(a, b) return a.gain > b.gain end)
+            out[#out + 1] = e
+        end
+    end
+    table.sort(out, function(a, b)
+        local x, y = a.gain or -1e9, b.gain or -1e9
+        if x ~= y then return x > y end
+        if a.cost ~= b.cost then return a.cost > b.cost end
+        return a.id < b.id
+    end)
+    RL.items = out
+    if wait and (RL.tries or 0) < 4 then
+        RL.tries = (RL.tries or 0) + 1
+        C_Timer.After(2, function() RL.items = nil; if BD.IsOpen() and RL.On() then BD.Paint() end end)
+    end
+    return out
+end
+
+-- the window's list: the shop first, then the dungeons with the most Reals left today
+function RL.Rows()
+    local have, cap = RL.Have()
+    local looted, out = RL.Looted(), {}
+    for _, d in ipairs(RL.DUNGEONS) do
+        local n, all = RL.Left(d, looted)
+        local r = { name = d.name, reals = true, count = n, all = all, none = d.none, spots = {}, ups = {}, bar = n / all,
+            note = n == 0 and "|cFF4FD66BDone for today|r" or n .. " of " .. all .. " left today" }
+        for _, b in ipairs(d.bosses) do r.ups[#r.ups + 1] = { boss = b[1], n = RL.Worth(b), done = looted[b[1]] ~= nil } end
+        out[#out + 1] = r
+    end
+    table.sort(out, function(a, b) if a.count ~= b.count then return a.count > b.count end return a.name < b.name end)
+    local full = have and have >= cap
+    table.insert(out, 1, { name = "What to buy", reals = true, shop = true, count = have or 0, spots = {}, bar = (have or 0) / cap,
+        note = "Pix Xizzix, Booty Bay" .. (full and "  |cFFFF9933Full|r" or ""), have = have, cap = cap, ups = RL.Items(have) })
+    return out
+end
+function RL.Price(e)
+    local slot = e.loc and e.loc ~= "" and _G[e.loc]
+    local t = (type(slot) == "string" and slot ~= "" and slot .. "  |cFF555555-|r  " or "") .. "|cFFFFFFFF" .. e.cost .. " Reals|r"
+    if not e.have then return t end
+    return t .. "  |cFF555555-|r  " .. (e.have >= e.cost and "|cFF4FD66BYou can buy it|r" or (e.cost - e.have) .. " to go")
+end
+function RL.Foot()
+    local s = RL.UntilReset()
+    return "Each boss gives its Reals once a day." .. (s and format("  New ones in %dh %dm.", floor(s / 3600), floor(s % 3600 / 60)) or "")
+end
+
+-- Which boss a Real came from
+function RL.Got(change, have, cap)
+    local now, b = RL.Now(), nil
+    local looted = RL.Looted()
+    if RL.open and now - RL.open.at <= 120 and not looted[RL.open.boss[1]] then b = RL.open.boss end
+    if not b then -- the last boss that died and still had some
+        for i = #(RL.kills or {}), 1, -1 do
+            local k = RL.kills[i]
+            if now - k.at <= 900 and not looted[k.boss[1]] then b = k.boss break end
+        end
+    end
+    RL.open = nil
+    if not b then return end
+    looted[b[1]] = now
+    if have < cap and change <= 5 and change ~= b[2] then -- not when the cap cut it short
+        DB().realWorth = DB().realWorth or {}
+        DB().realWorth[b[1]] = change
+    elseif change == b[2] and DB().realWorth then DB().realWorth[b[1]] = nil end
+end
+RL.watch = CreateFrame("Frame")
+for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "CURRENCY_DISPLAY_UPDATE", "ENCOUNTER_END", "LOOT_READY" }) do RL.watch:RegisterEvent(ev) end
+RL.watch:SetScript("OnEvent", function(_, event, id, _, _, _, success)
+    if event == "ENCOUNTER_END" then
+        id, success = RL.Plain(id), RL.Plain(success)
+        local b = id and RL.byFight[id]
+        if b and success == 1 then
+            RL.kills = RL.kills or {}
+            RL.kills[#RL.kills + 1] = { boss = b, at = RL.Now() }
+        end
+    elseif event == "LOOT_READY" then
+        if not (IsInInstance() and GetLootSourceInfo) then return end
+        for slot = 1, GetNumLootItems() do
+            local guid = RL.Plain((GetLootSourceInfo(slot)))
+            local npc = type(guid) == "string" and tonumber(guid:match("^%a+%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+            if npc and RL.byNPC[npc] then RL.open = { boss = RL.byNPC[npc], at = RL.Now() } break end
+        end
+    else
+        local have, cap = RL.Have()
+        if not have then return end
+        local before = RL.last
+        RL.last = have
+        if before == have then return end
+        local _, kind = IsInInstance()
+        if event == "CURRENCY_DISPLAY_UPDATE" and before and have > before and kind == "party" then RL.Got(have - before, have, cap) end
+        RL.items = nil
+        if BD.IsOpen() and RL.On() then BD.Paint() end
+    end
+end)
+
 local worker = CreateFrame("Frame")
 worker:Hide()
 local job
@@ -530,12 +785,12 @@ local function Listen()
         api.OnWishListChanged(function() wish = nil; if BD.IsOpen() and WishMode() then BD.Paint() end end)
     end
     api.OnChanged(function()
-        dirty, wish = true, nil
+        dirty, wish, RL.items = true, nil, nil
         if queued or not BD.IsOpen() then return end
         queued = true
         C_Timer.After(1, function()
             queued = nil
-            if BD.IsOpen() and WishMode() then BD.Paint()
+            if BD.IsOpen() and (WishMode() or RL.On()) then BD.Paint()
             elseif dirty and BD.IsOpen() and not reading and not InCombatLockdown() then BD.Score() end
         end)
     end)
@@ -563,6 +818,7 @@ local SORT_TIP = {
 
 local function List()
     if WishMode() then return WishRows(), "count" end
+    if RL.On() then return RL.Rows(), "count" end
     local db, out = DB(), {}
     for _, r in ipairs(results or {}) do
         if db.show == "all" or (db.show == "raid") == (r.raid == true) then out[#out + 1] = r end
@@ -585,6 +841,7 @@ local function ItemText(id)
 end
 
 local function SourceText(e)
+    if e.cost then return RL.Price(e) end
     local parts, s = {}, e.src
     local slot = e.loc and _G[e.loc]
     if type(slot) == "string" and slot ~= "" then parts[1] = slot end
@@ -623,7 +880,10 @@ local function LeftRow(i)
         if not e then return end
         GameTooltip:SetOwner(s, "ANCHOR_LEFT")
         GameTooltip:AddLine(e.name, 1, 0.82, 0)
-        if e.note then GameTooltip:AddLine(e.note, 1, 1, 1) else GameTooltip:AddDoubleLine("Levels", Range(e.from, e.to), 0.7, 0.7, 0.7, 1, 1, 1) end
+        if e.shop then
+            GameTooltip:AddLine("Pix Xizzix in Booty Bay (28, 76) sells these for Tarnished Undermine Reals.", 1, 1, 1, true)
+            if e.have then GameTooltip:AddDoubleLine("You have", e.have .. " of " .. e.cap, 0.7, 0.7, 0.7, 1, 1, 1) end
+        elseif e.note then GameTooltip:AddLine(e.note, 1, 1, 1) else GameTooltip:AddDoubleLine("Levels", Range(e.from, e.to), 0.7, 0.7, 0.7, 1, 1, 1) end
         if e.low then
             local bad = e.grey ~= "none"
             GameTooltip:AddDoubleLine("Enemies", Range(e.low, e.high) .. (e.grey == "most" and " (mostly grey for you)" or bad and " (some grey for you)" or ""),
@@ -633,10 +893,14 @@ local function LeftRow(i)
             local hit = MyLevel() >= sp[2] and MyLevel() <= sp[3]
             GameTooltip:AddDoubleLine(sp[1] .. " sweet spot", Range(sp[2], sp[3]) .. (hit and " (you)" or ""), 0.7, 0.7, 0.7, hit and 0.31 or 1, hit and 0.84 or 1, hit and 0.42 or 1)
         end
-        if e.wish then GameTooltip:AddDoubleLine("On your wish lists", tostring(e.count), 0.7, 0.7, 0.7, 1, 1, 1)
+        if e.reals then
+            if e.none then GameTooltip:AddLine("|cFFFFD100No Reals:|r " .. e.none .. ".", 1, 1, 1, true) end
+        elseif e.wish then GameTooltip:AddDoubleLine("On your wish lists", tostring(e.count), 0.7, 0.7, 0.7, 1, 1, 1)
         else
             GameTooltip:AddDoubleLine("Upgrades", tostring(e.count), 0.7, 0.7, 0.7, 1, 1, 1)
             GameTooltip:AddDoubleLine("With the best for every slot", format("+%.1f", e.total), 0.7, 0.7, 0.7, 1, 1, 1)
+            local n, all = RL.ByZone(e.name)
+            if n then GameTooltip:AddDoubleLine("Undermine Reals left today", n .. " of " .. all, 0.7, 0.7, 0.7, 1, 1, 1) end
         end
         GameTooltip:Show()
     end)
@@ -672,11 +936,11 @@ local function RightRow(i)
     r.src:SetWordWrap(false)
     r:SetScript("OnEnter", function(s)
         s.hl:Show()
-        if not s.entry then return end
+        if not s.entry or s.entry.boss then return end
         GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
         GameTooltip:SetHyperlink("item:" .. s.entry.id)
         for _, t in ipairs(s.entry.tags or {}) do
-            GameTooltip:AddDoubleLine("|cFFFFD100Wish list:|r " .. t.name, t.gain and format("%+.1f", t.gain) or t.noSpec and "spec not set up" or "no score", 1, 1, 1, 1, 1, 1)
+            GameTooltip:AddDoubleLine((t.spec and "|cFFFFD100Gain:|r " or "|cFFFFD100Wish list:|r ") .. t.name, t.gain and format("%+.1f", t.gain) or t.noSpec and "spec not set up" or "no score", 1, 1, 1, 1, 1, 1)
             if t.noSpec then GameTooltip:AddLine("Add that spec as an off spec in Forever Leveling BiS (its Settings) to see the gain.", 0.7, 0.7, 0.7, true) end
         end
         GameTooltip:Show()
@@ -751,13 +1015,14 @@ local function Build()
         for i, l in ipairs(ok and type(lines) == "table" and lines or {}) do out[i] = { i, l.label or l.spec or "Spec " .. i } end
         if #out == 0 then out[1] = { 1, "My spec" } end
         if api and api.GetWishLists then out[#out + 1] = { "wish", "My wish lists" } end
+        out[#out + 1] = { "reals", "Undermine Reals" }
         return out
     end
-    f.spec = W.Dropdown(f, 186, Specs, function() local a = API(); return WishMode() and "wish" or a and Line(a) or 1 end,
+    f.spec = W.Dropdown(f, 186, Specs, function() local a = API(); return DB().view or a and Line(a) or 1 end,
         function(v)
             offL, offR, picked = 0, 0, nil
-            db.view = v == "wish" and "wish" or nil
-            if v ~= "wish" then
+            db.view = type(v) == "string" and v or nil
+            if not db.view then
                 db.line = v
                 if not zones then BD.Read() elseif not reading then BD.Score() end
             end
@@ -813,8 +1078,8 @@ local function Build()
     f:SetScript("OnShow", function()
         Listen()
         BD.retries = 0
-        wish, wishTries = nil, 0
-        if WishMode() then -- nothing to work out first
+        wish, wishTries, RL.items, RL.tries = nil, 0, nil, 0
+        if DB().view then -- nothing to work out first
         elseif not zones then BD.Read() elseif dirty and not reading then BD.Score() end
         f.spec:Refresh()
         BD.Paint()
@@ -831,7 +1096,7 @@ local function Build()
 end
 
 function BD.PaintProgress()
-    if not BD.IsOpen() or WishMode() then return end
+    if not BD.IsOpen() or DB().view then return end
     if reading and not results then
         frame.empty:SetText((reading == "drops" and "Reading what drops where...  " or "Comparing with what you wear...  ")
             .. floor(progress * 100) .. "%")
@@ -857,8 +1122,8 @@ end
 function BD.Paint()
     if BD.onNews and not reading then BD.onNews() end
     if not BD.IsOpen() then return end
-    local api, wishing = API(), WishMode()
-    for _, b in ipairs({ frame.show, frame.sort, frame.level }) do b:SetShown(not wishing) end
+    local api, wishing, reals = API(), WishMode(), RL.On()
+    for _, b in ipairs({ frame.show, frame.sort, frame.level }) do b:SetShown(not (wishing or reals)) end
     local list, key = List()
     offL = max(0, min(offL, #list - ROWS))
     local sel
@@ -875,7 +1140,7 @@ function BD.Paint()
                 r.name:SetText(e.name)
                 r.spot:SetText(e.note or SpotText(e))
                 r.num:SetText(key == "count" and tostring(e.count) or format("+%.1f", e[key]))
-                r.bar:SetWidth(max(1, (LIST_W - 24) * (best > 0 and e[key] / best or 0)))
+                r.bar:SetWidth(max(1, (LIST_W - 24) * (e.bar or best > 0 and e[key] / best or 0)))
                 r.sel:SetShown(e == sel); r.tick:SetShown(e == sel)
             end
         end
@@ -888,15 +1153,24 @@ function BD.Paint()
         if r then
             r.entry = e
             r:SetShown(e ~= nil)
-            if e then
+            if e then r.icon:SetDesaturated(e.done == true); r.icon:SetAlpha(e.done and 0.5 or 1) end
+            if e and e.boss then
+                r.icon:SetTexture(RL.Icon())
+                r.name:SetPoint("RIGHT", -74, 0)
+                r.src:SetPoint("RIGHT", -64, 0)
+                r.name:SetText(e.done and "|cFF999999" .. e.boss .. "|r" or e.boss)
+                r.src:SetText(e.done and "Looted today" or "Still there today")
+                r.gain:SetText((e.done and "|cFF999999" or "|cFFFFFFFF") .. e.n .. (e.n == 1 and " Real|r" or " Reals|r"))
+                r.pct:SetText("")
+            elseif e then
                 local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(e.id)
                 r.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
                 r.name:SetText((ItemText(e.id)))
                 r.src:SetText(SourceText(e))
                 r.name:SetPoint("RIGHT", e.tags and -124 or -74, 0)
                 r.src:SetPoint("RIGHT", e.tags and -124 or -64, 0)
-                r.gain:SetText(e.tags and TagText(e.tags[1]) or format("+%.1f", e.gain))
-                r.pct:SetText(e.tags and (#e.tags > 2 and "+" .. (#e.tags - 1) .. " more lists" or e.tags[2] and TagText(e.tags[2]) or "") or e.src.pct and format(e.src.pct < 10 and "%.1f%%" or "%.0f%%", e.src.pct) or "")
+                r.gain:SetText(e.tags and (e.tags[1] and TagText(e.tags[1]) or "") or format("+%.1f", e.gain))
+                r.pct:SetText(e.tags and (#e.tags > 2 and "+" .. (#e.tags - 1) .. (e.cost and " more specs" or " more lists") or e.tags[2] and TagText(e.tags[2]) or "") or e.src.pct and format(e.src.pct < 10 and "%.1f%%" or "%.0f%%", e.src.pct) or "")
             end
         end
     end
@@ -914,7 +1188,7 @@ function BD.Paint()
                 or DB().show == "raid" and "No raid has an upgrade for you." or "Nothing here beats what you wear. Nice.")
         else frame.empty:SetText("") end
     end
-    frame.foot:SetText(wishing and #list > 0 and "Your wish lists in Forever Leveling BiS. Its stars add and remove items." or #list > 0 and "Drops and scores: Forever Leveling BiS.  Pieces you own are left out." or "")
+    frame.foot:SetText(reals and RL.Foot() or wishing and #list > 0 and "Your wish lists in Forever Leveling BiS. Its stars add and remove items." or #list > 0 and "Drops and scores: Forever Leveling BiS.  Pieces you own are left out." or "")
     frame.more:SetText(#ups > ROWS and ((offR + 1) .. "-" .. (offR + ROWS) .. " of " .. #ups) or "")
 end
 
@@ -927,6 +1201,10 @@ SLASH_CYSBEST1 = "/cysbest"
 SlashCmdList.CYSBEST = function(msg)
     if type(msg) == "string" and msg:lower():find("wish") then
         DB().view = "wish"
+        if BD.IsOpen() then frame.spec:Refresh(); BD.Paint() return end
+    elseif type(msg) == "string" and msg:lower():find("^%s*re[ae]l") then
+        DB().view = "reals"
+        offL, offR, picked = 0, 0, nil
         if BD.IsOpen() then frame.spec:Refresh(); BD.Paint() return end
     end
     BD.Toggle()

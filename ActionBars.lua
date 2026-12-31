@@ -699,8 +699,9 @@ end
 
 --------------------------------------------------------------------------------
 -- Abilities that wait for your next swing (Heroic Strike, Cleave, Maul, Raptor Strike): the main hand swing runs over
--- their button as a soft light sweep, so you see when they will land. Also on Cys's own cooldown bars (they hand their
--- icons in through SwingSweep.source). Looked up on every swing, so changed bars, pages and macros need no events.
+-- their button as a soft light sweep, so you see when they will land. Cys's own cooldown bars hand their icons in
+-- through SwingSweep.source; there it is a thin gold line running out along the bottom, like the time of a buff or
+-- debuff on the other icons (a sweep made that one icon look lit up). Looked up on every swing, so changed bars, pages and macros need no events.
 --------------------------------------------------------------------------------
 do
     local SS = {}
@@ -761,6 +762,35 @@ do
             cd:SetCooldown(starts, length)
         end
     end
+    -- the line on a cooldown bar's icon: full right after a swing, gone when the next one lands
+    local lines = {}   -- icon -> its line
+    local function Run(line)
+        local left = starts + length - GetTime()
+        if left <= 0 then line:Hide() else line:SetValue(left) end
+    end
+    local function PutLine(f, spell)
+        local n = spell and SpellName(spell)
+        if not (n and Names()[n]) then return end
+        on[f] = true
+        local line = lines[f]
+        if not line then
+            line = CreateFrame("StatusBar", nil, f.top or f) -- over the picture, inside the icon's edge
+            line:SetPoint("BOTTOMLEFT", 1, 1)
+            line:SetPoint("BOTTOMRIGHT", -1, 1)
+            line:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+            line:SetStatusBarColor(T.accent[1], T.accent[2], T.accent[3], 1)
+            local under = line:CreateTexture(nil, "BACKGROUND")
+            under:SetAllPoints()
+            under:SetColorTexture(0, 0, 0, 0.85)
+            line:EnableMouse(false)
+            line:SetScript("OnUpdate", Run)
+            lines[f] = line
+        end
+        line:SetHeight(math.max(2, math.floor((f:GetHeight() or 36) / 12)))
+        line:SetMinMaxValues(0, length)
+        Run(line)
+        line:SetShown(GetTime() < starts + length)
+    end
     local function Sweep()
         wipe(on)
         if GetTime() < starts + length then
@@ -770,9 +800,10 @@ do
                     if type(action) == "number" and not Secret(action) and action > 0 and HasAction(action) then Put(b, ActionSpell(action)) end
                 end
             end
-            if SS.source then SS.source(Put) end
+            if SS.source then SS.source(PutLine) end
         end
         for b, cd in pairs(sweeps) do if not on[b] and cd.at then cd.at = nil; cd:Clear() end end
+        for f, line in pairs(lines) do if not on[f] then line:Hide() end end
     end
     function SS.Stop() starts, length = 0, 0; Sweep() end
 
@@ -1400,7 +1431,7 @@ CUI:RegisterPage("Action Bars", function(page)
     Check("Show cooldown numbers", "cooldownNumbers", function() AB:ApplyCooldownNumbers() end)
     Check("Red icon when my target is out of range", "rangeColor")
     Check("Blue icon when I don't have enough mana, rage or energy", "manaColor")
-    Check("Swing timer as a sweep on Heroic Strike, Cleave, Maul, Raptor Strike", "swingSweep", function() CUI.SwingSweep.Stop() end)
+    Check("Swing timer on Heroic Strike, Cleave, Maul, Raptor Strike (a line on the cooldown bars)", "swingSweep", function() CUI.SwingSweep.Stop() end)
     Check("Hide Blizzard's gryphons and bar art (needs a /reload)", "art")
 
 

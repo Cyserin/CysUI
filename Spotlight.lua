@@ -17,28 +17,24 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.98", -- shown on the page and the pop-up
+    version = "0.58.99", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Fill the same crates in one go", since = "0.58.99", page = "Crate Tracker", module = "crates",
+          icon = "Interface\\Icons\\INV_Crate_02",
+          lines = { "Fill crates with the mouse wheel (on the Fill button)" },
+          text = "Keep the mouse on the Fill button and scroll or click: one crate each time, always the same kind, until none can be filled.",
+          where = "Crate window (/cuicrates), at the bottom. A key for it: the game's Keybindings, AddOns." },
+        { title = "Undermine Reals in Best Dungeons", since = "0.58.99", module = "dungeons",
+          icon = "Interface\\Icons\\INV_Misc_Coin_16",
+          text = "What your class can buy with Tarnished Undermine Reals, what it gains each of your specs, and which bosses still have some for you today.",
+          where = "/cysbest reals, or Best Dungeons in CysUI Home: first dropdown, Undermine Reals.",
+          go = function() if not CUI.BestDungeons.IsOpen() then SlashCmdList.CYSBEST("reals") end end },
         { title = "Achievements", since = "0.58.98", page = "Notebook", module = "notebook",
           icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01",
           lines = { "Achievements (creatures, quests, gold, battlegrounds and more)", "Pop-up for an achievement" },
           text = "Round numbers and firsts from the game's statistics, with a pop-up when you reach one. What you did before is already completed.",
           where = "CysUI Home, Notebook, Achievements. Also in the Legacy window: Highlights tab, dropdown at the top." },
-        { title = "Highlights in guild chat", since = "0.58.97", page = "Notebook", module = "notebook",
-          icon = "Interface\\Icons\\INV_Misc_Horn_01",
-          lines = { "Tell my guild about new highlights" },
-          text = "First boss kills, levels, professions and finished Legacy challenges can be told to your guild when they happen. Off until you switch it on.",
-          where = "Notebook page: Tell my guild about new highlights." },
-        { title = "All your wish lists in one place", since = "0.58.97", page = "Modules", module = "dungeons",
-          icon = "Interface\\Icons\\INV_Misc_Ribbon_01",
-          text = "Best Dungeons shows every Forever Leveling BiS wish list at once, sorted by dungeon. Keep one per spec, like Fury and Prot, and see both.",
-          where = "/cysbest, first dropdown: My wish lists. Or type /cysbest wish." },
-        { title = "Taunt announcer", since = "0.58.97", page = "Interrupts", module = "interrupt",
-          icon = "Interface\\Icons\\Spell_Nature_Reincarnation",
-          lines = { "Taunt announcer", "Where to say that you taunted", "What to say when you taunt" },
-          text = "Tells your group who you taunted, in your own words. Off until you pick where to say it.",
-          where = "Interrupts & Taunts page, at the bottom." },
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do
@@ -169,7 +165,7 @@ CUI:RegisterPage("New", function(page)
             elseif Waiting() then btn:SetLabel("On after /reload")
             elseif it.module and not CUI:IsModuleEnabled(it.module) then btn:SetLabel("Turn it on")
             else
-                btn:SetLabel("Open settings")
+                btn:SetLabel(it.go and "Open" or "Open settings")
             end
         end
         btn:SetScript("OnClick", function()
@@ -180,6 +176,7 @@ CUI:RegisterPage("New", function(page)
             elseif it.module and not CUI:IsModuleEnabled(it.module) then
                 CUI:SetModuleEnabled(it.module, true)
                 Paint()
+            elseif it.go then it.go() -- no settings page: opens the thing itself
             elseif it.page then
                 CUI:OpenConfig(it.page)
             end

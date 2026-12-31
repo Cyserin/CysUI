@@ -600,9 +600,22 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.98",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.99",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.58.99", date = "2026-12-29",
+              added = {
+                  "Crate Tracker: fill crates of the same kind one after another. Keep the mouse on the Fill button and click or scroll: each click or wheel notch fills one, and it stops when none of that kind can be filled. The button says how many are left.",
+                  "Crate Tracker: a dropdown over the Fill button picks which kind to fill, when your bags can fill several.",
+                  "Crate Tracker: a key that fills the next crate, also with the window closed. Set it in the game's Keybindings under AddOns.",
+                  "Best Dungeons: Undermine Reals in the first dropdown (or /cysbest reals). What your class can buy with them, the gain for each of your specs and how many Reals you still need.",
+                  "Best Dungeons: how many Reals each dungeon still has for you today, boss by boss. Counting starts with this version.",
+              },
+              improved = {
+                  "Crate Tracker: pressing too fast does nothing instead of giving errors, and filling waits while a vendor, a trade, the bank or the Send Mail page is open, so a crate can't be sold or put away by accident.",
+                  "Cooldown bars: Heroic Strike, Cleave, Maul and Raptor Strike show your swing as a thin gold line at the bottom, like the other icons show their time. Before, a sweep over the whole icon made it look highlighted.",
+              },
+            },
             { version = "0.58.98", date = "2026-12-29",
               added = {
                   "Achievements: 20 of them from the game's own statistics, like creatures killed, quests, honorable kills, most gold owned and dungeon bosses. The Notebook and the Legacy window's Highlights tab show how far you are.",

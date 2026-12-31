@@ -10,6 +10,8 @@
 -- At the Auction House it finds the cheapest way to fill them all and buys it, a click at a time; one button fills the
 -- crates from your bags, and one at the trade representative hands in the sealed ones.
 --------------------------------------------------------------------------------
+_G["BINDING_NAME_CLICK CysCratesKeyButton:LeftButton"] = "CysUI Crates: fill the next one"
+
 CysUI:RegisterModule({
     key = "crates", name = "Crate Tracker",
     desc = "Lists the crates in your bags, finds and buys the cheapest pack for each, fills them and hands in the sealed ones.",
@@ -30,6 +32,7 @@ if db.show == nil then db.show = (db.auto == false) and "manual" or "bags" end
 db.folded = db.folded or {}
 db.skip = db.skip or {} -- [crateID] = true: left out of the plan (right-click its heading)
 if db.autoCheck == nil then db.autoCheck = true end
+if db.wheel == nil then db.wheel = true end -- the wheel over the fill button fills crates
 db.ids = db.ids or {} -- [normalised item name] = itemID, remembered once seen
 
 local floor, ceil, max, min = math.floor, math.ceil, math.max, math.min
@@ -54,9 +57,10 @@ local countByID = {} -- [itemID] = how many you carry (how many crates of one ki
 local writs = {}     -- Craftsman's Writs in your bags: { itemID, bag, slot, name, active }
 db.writQ = db.writQ or {} -- [questID] = true for quests started from a writ
 local spotByKey = {} -- [normalised name] = { bag, slot, n } of its biggest stack (what a click puts in)
+local stacksByKey = {} -- [normalised name] = { size of each stack }: a pack has to come out of one stack
 
 local function ScanBags()
-    wipe(carried); wipe(crateIDs); wipe(spotByID); wipe(spotByKey); wipe(countByID); wipe(writs)
+    wipe(carried); wipe(crateIDs); wipe(spotByID); wipe(spotByKey); wipe(countByID); wipe(writs); wipe(stacksByKey)
     local seen = {}
     -- WoW Forever's reagent bag (bag 5) has no Enum entry there, so fall back to one past the normal bags,
     -- the same way Cys's Bags does (crates land in the reagent bag).
@@ -72,6 +76,8 @@ local function ScanBags()
                 if name then
                     local k = Norm(name)
                     carried[k] = (carried[k] or 0) + (info.stackCount or 1)
+                    stacksByKey[k] = stacksByKey[k] or {}
+                    table.insert(stacksByKey[k], info.stackCount or 1)
                     local n = info.stackCount or 1
                     if not spotByKey[k] or n > spotByKey[k][3] then spotByKey[k] = { bag, slot, n } end
                     idByName[k] = info.itemID
@@ -453,23 +459,63 @@ local function PackCost(q)
     return nil, s.known and (#s.offers == 0 and "none for sale" or "too few") or nil
 end
 
--- The next crate your bags can fill: the first one with a whole pack. With several whole packs: the one that gives the
--- better sealed crate, then the one that is worth least.
-function Crates.NextFill(list)
-    for _, c in ipairs(list) do
-        if not c.writ and not db.skip[c.itemID] then
-            local best, rank, worth
-            for _, q in ipairs(c.reqs) do
-                if q.have >= q.count and spotByKey[q.key] and spotByID[c.itemID] then
-                    local each = q.itemID and Crates.Price(q.itemID)
-                    local r, w = SealedRank(c.itemID, q.itemID), each and each * q.count or math.huge
-                    if not best or r > rank or (r == rank and w < worth) then best, rank, worth = q, r, w end
-                end
+--------------------------------------------------------------------------------
+-- Filling: one crate per click, scroll notch or key press (the game wants a press for each), and always the same
+-- kind of crate until none of it can be filled any more. Then presses do nothing until there was a short pause, so
+-- a wheel that is still turning doesn't start on the next kind.
+--   Run.id = the kind being filled, Run.pick = the kind chosen in the dropdown, Run.filled = how many so far
+--   Run.wait = { crate, n, at, to }: the last press, until the bags show it (or it failed)
+--------------------------------------------------------------------------------
+local Run = { filled = 0, PAUSE = 1.2, WAIT = 3 }
+Crates.Run = Run
+
+-- how many crates one pack can fill, each from a single stack
+local function Whole(q)
+    local n = 0
+    for _, size in ipairs(stacksByKey[q.key] or {}) do n = n + floor(size / q.count) end
+    return n
+end
+
+-- The pack to use for a crate and how many of this kind can be filled now. With several whole packs: the one that
+-- gives the better sealed crate, then the one that is worth least. 0 = enough of it, but in stacks that are too small.
+function Run.Best(c)
+    local best, rank, worth, one
+    local total = 0
+    for _, q in ipairs(c.reqs) do
+        if q.have >= q.count and spotByKey[q.key] and spotByID[c.itemID] then
+            local whole = Whole(q)
+            total = total + whole
+            local each = q.itemID and Crates.Price(q.itemID)
+            local r, w, o = SealedRank(c.itemID, q.itemID), each and each * q.count or math.huge, whole > 0
+            if not best or (o and not one) or (o == one and (r > rank or (r == rank and w < worth))) then
+                best, rank, worth, one = q, r, w, o
             end
-            if best then return c, best end
         end
     end
+    return best, min(total, c.n)
 end
+
+-- The next crate to fill: the kind being filled, else the chosen kind, else the first one with a whole pack.
+-- Returns crate, pack, how many of this kind, and every kind that can be filled { { c, q, n } ... }.
+function Crates.NextFill(list)
+    local kinds, split = {}, nil
+    for _, c in ipairs(list) do
+        if not c.writ and not db.skip[c.itemID] then
+            local q, n = Run.Best(c)
+            if q and n > 0 then kinds[#kinds + 1] = { c = c, q = q, n = n }
+            elseif q and not split then split = { c = c, q = q, n = 0 } end
+        end
+    end
+    local now
+    for _, id in ipairs({ Run.id or 0, Run.pick or 0 }) do
+        for _, k in ipairs(kinds) do if not now and k.c.itemID == id then now = k end end
+    end
+    now = now or kinds[1] or split
+    if now then return now.c, now.q, now.n, kinds end
+    return nil, nil, 0, kinds
+end
+
+function Run.Name(c) return (tostring(c.name or "Crate"):gsub("^Waylaid Crate: ", "")) end
 
 local soon = false
 local function Update()
@@ -690,7 +736,7 @@ local function RowTip(row, owner)
     if row.fillMacro or row.searchName or tip then GameTooltip:AddLine(" ") end
     for _, l in ipairs(tip or {}) do GameTooltip:AddLine(l, 1, 1, 1, true) end
     if row.fillMacro then
-        GameTooltip:AddLine(row.fillHint or "Click to put it in the crate", T.accent[1], T.accent[2], T.accent[3])
+        GameTooltip:AddLine(row.fillHint or "Click to put it in the crate", T.accent[1], T.accent[2], T.accent[3], true)
     end
     if row.split then GameTooltip:AddLine(row.split, 1, 0.6, 0.2, true) end
     if row.canSkip then
@@ -732,14 +778,14 @@ local function FillButton()
     fill:SetAttribute("shift-type1", "none") -- Shift-click searches instead of filling
     fill:HookScript("OnClick", function(self) if IsShiftKeyDown() and self.row then Crates.Search(self.row) end end)
     fill:HookScript("PreClick", function(self)
-        local i = self.row and self.row.fillInfo
-        if not i or IsShiftKeyDown() then return end
-        local w = { crate = i[1], item = i[2], n = countByID[i[1]] or 0, sealed = {}, at = GetTime() }
-        for id in pairs(SEALED) do w.sealed[id] = countByID[id] or 0 end
-        Crates.watch = w
+        if InCombatLockdown() then return end
+        self:SetAttribute("type", nil)
+        local row = self.row
+        if not row or IsShiftKeyDown() then return end
+        if row == frame.foot.go then Run.Press(self, true) else Run.PressRow(self, row) end
     end)
     fill:Hide()
-    fill:SetAttribute("_onstate-combat", [[ if newstate == "in" then self:Hide() end ]])
+    fill:SetAttribute("_onstate-combat", [[ if newstate == "in" then self:Hide() self:ClearBindings() end ]])
     RegisterStateDriver(fill, "combat", "[combat] in; out")
     fill:SetScript("OnEnter", function(self)
         local r = self.row
@@ -748,13 +794,38 @@ local function FillButton()
     fill:SetScript("OnLeave", function(self)
         if self.row then self.row.hl:Hide() end
         GameTooltip:Hide()
-        if not InCombatLockdown() then self:Hide() end
+        Crates.HideFill()
     end)
     return fill
 end
 
+-- While the mouse is on the fill button at the bottom, the wheel presses it. Windows under it that scroll would take
+-- the wheel first (CysUI Home), so they let go of it for that time.
+function Run.Wheel(on)
+    if InCombatLockdown() or not fill then return end
+    if on and not Run.wheel then
+        Run.wheel = {}
+        local p = frame
+        while p and p ~= UIParent do
+            if p.IsMouseWheelEnabled and p:IsMouseWheelEnabled() then
+                Run.wheel[#Run.wheel + 1] = p
+                p:EnableMouseWheel(false)
+            end
+            p = p:GetParent()
+        end
+        SetOverrideBindingClick(fill, true, "MOUSEWHEELUP", "CysCratesKeyButton", "LeftButton")
+        SetOverrideBindingClick(fill, true, "MOUSEWHEELDOWN", "CysCratesKeyButton", "LeftButton")
+    elseif not on and Run.wheel then
+        ClearOverrideBindings(fill)
+        for _, p in ipairs(Run.wheel) do p:EnableMouseWheel(true) end
+        Run.wheel = nil
+    end
+end
+
 local function HideFill()
-    if fill and fill:IsShown() and not InCombatLockdown() then fill:Hide() end
+    if InCombatLockdown() then return end
+    Run.Wheel(false)
+    if fill and fill:IsShown() then fill:Hide() end
 end
 Crates.HideFill = HideFill
 
@@ -791,7 +862,146 @@ local function ShowFill(row)
     f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", l, b)
     f:SetSize(w, h)
     f:Show()
+    Run.Wheel(row == frame.foot.go and db.wheel)
 end
+
+-- Windows where using an item from the bags sells it, trades it or puts it away
+function Run.Blocked()
+    local M, E = C_PlayerInteractionManager, Enum and Enum.PlayerInteractionType
+    local function At(kind) return M and M.IsInteractingWithNpcOfType and E and E[kind] and M.IsInteractingWithNpcOfType(E[kind]) end
+    local function Open(name) local f = _G[name] return f and f:IsShown() end
+    if Open("MerchantFrame") or At("Merchant") then return "the vendor" end
+    if Open("TradeFrame") then return "the trade window" end
+    if Open("GuildBankFrame") or At("GuildBanker") then return "the guild bank" end
+    if Open("BankFrame") or At("Banker") then return "the bank" end
+    if Open("SendMailFrame") then return "the Send Mail page" end
+end
+
+function Run.Tell(text)
+    if Run.told == text and GetTime() - (Run.toldAt or 0) < 4 then return end
+    Run.told, Run.toldAt = text, GetTime()
+    print("|cffffd200Crates|r " .. text)
+end
+
+-- the last crate is still being filled
+function Run.Busy()
+    local w = Run.wait
+    if not w then return false end
+    if UnitCastingInfo and UnitCastingInfo("player") then return true end
+    if GetTime() - w.at < Run.WAIT then return true end
+    Run.wait = nil
+    return false
+end
+
+-- may this press do something? (too fast, still turning after the last one, a vendor open)
+function Run.Free()
+    local now = GetTime()
+    if Run.hold then
+        if now < Run.hold then Run.hold = now + Run.PAUSE return false end
+        Run.hold = nil
+    end
+    if Run.Busy() then return false end
+    local where = Run.Blocked()
+    if where then Run.Tell("close " .. where .. " first, then fill crates.") return false end
+    return true
+end
+
+function Run.Arm(button, crateID, itemID, macro)
+    Run.last = GetTime()
+    local w = { crate = crateID, item = itemID, n = countByID[crateID] or 0, sealed = {}, at = GetTime() }
+    for id in pairs(SEALED) do w.sealed[id] = countByID[id] or 0 end
+    Crates.watch = w
+    if Run.id ~= crateID then Run.id, Run.filled = crateID, 0 end
+    Run.wait = { crate = crateID, n = w.n, at = GetTime() }
+    button:SetAttribute("type", "macro")
+    button:SetAttribute("macrotext", macro)
+end
+
+-- the fill button, the wheel over it and the key: the bags are read again, so the spots are always right
+function Run.Press(button, mouse)
+    if not Run.Free() then return end
+    if GetTime() - (Run.last or 0) > 20 then Run.id = nil end -- a new start
+    local list = Crates.List()
+    local c, q, n = Crates.NextFill(list)
+    if Run.id and c and c.itemID ~= Run.id then -- the kind ran out some other way: the same pause
+        Run.id, Run.hold = nil, GetTime() + Run.PAUSE
+        return
+    end
+    if not c or (n == 0 and not mouse) then
+        Run.Tell(c and "your stacks are smaller than the pack. Sort your bags first." or "no whole pack for a crate in your bags.")
+        return
+    end
+    local from, to = spotByID[c.itemID], spotByKey[q.key]
+    local put = format("/use %d %d", to[1], to[2])
+    -- the crate from the last press is still asking what goes in: only the pack is missing
+    local asking = SpellIsTargeting and SpellIsTargeting() and Run.id == c.itemID
+    Run.Arm(button, c.itemID, q.itemID, asking and put or format("/use %d %d\n", from[1], from[2]) .. put)
+end
+
+-- a line in the list: exactly that pack (or a writ's quest)
+function Run.PressRow(button, row)
+    if not row.fillMacro then return end
+    if row.fillInfo then
+        if not Run.Free() then return end
+        Run.Arm(button, row.fillInfo[1], row.fillInfo[2], row.fillMacro)
+    else
+        button:SetAttribute("type", "macro")
+        button:SetAttribute("macrotext", row.fillMacro)
+    end
+end
+
+-- the bags changed: is the crate filled, and was it the last of its kind?
+function Run.Settle()
+    local w = Run.wait
+    if not w then return end
+    local list = Crates.List()
+    if (countByID[w.crate] or 0) >= w.n then return end
+    Run.wait = nil
+    Run.filled = Run.filled + 1
+    local more, name, left = 0, nil, 0
+    for _, c in ipairs(list) do
+        if c.itemID == w.crate then
+            local _, n = Run.Best(c)
+            more, left = n, c.n
+        end
+    end
+    if more == 0 then
+        local info = cache[w.crate]
+        name = info and Run.Name(info) or "Crates"
+        print(format("|cffffd200Crates|r %s: %d filled%s.", name, Run.filled, left > 0 and format(", %d left without a whole pack", left) or ", none left"))
+        Run.id, Run.pick, Run.filled = nil, nil, 0
+        Run.hold = GetTime() + Run.PAUSE
+    end
+    CheckFilled()
+    Update()
+end
+
+-- The key and the wheel press this one: never seen, works with the window closed. It acts on the way down, because
+-- a wheel notch has no real "up".
+do
+    local key = CreateFrame("Button", "CysCratesKeyButton", UIParent, "SecureActionButtonTemplate")
+    key:SetSize(1, 1)
+    key:Hide()
+    key:RegisterForClicks("AnyDown")
+    key:SetAttribute("useOnKeyDown", true)
+    key:SetScript("PreClick", function(self)
+        if InCombatLockdown() then Run.Tell("filling works after the fight.") return end
+        self:SetAttribute("type", nil)
+        Run.Press(self)
+    end)
+    key:SetScript("PostClick", function(self) if not InCombatLockdown() then self:SetAttribute("type", nil) end end)
+    Run.key = key
+
+    local rev = CreateFrame("Frame")
+    for _, e in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_REGEN_DISABLED", "UI_ERROR_MESSAGE" }) do pcall(rev.RegisterEvent, rev, e) end
+    for _, e in ipairs({ "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED" }) do pcall(rev.RegisterUnitEvent, rev, e, "player") end
+    rev:SetScript("OnEvent", function(_, e)
+        if e == "BAG_UPDATE_DELAYED" then Run.Settle()
+        elseif e == "PLAYER_REGEN_DISABLED" then HideFill(); Run.wait = nil -- the last moment the wheel can be given back
+        else Run.wait = nil end -- it didn't work: the next press tries again
+    end)
+end
+function Run.Key() return GetBindingKey and GetBindingKey("CLICK CysCratesKeyButton:LeftButton") end
 
 local function GetRow(i)
     if rows[i] then return rows[i] end
@@ -866,6 +1076,18 @@ local function BuildFoot(f)
     side:SetPoint("LEFT", buy, "RIGHT", 6, 0)
     side:SetScript("OnClick", function(s) if s.act then s.act() end end)
 
+    -- which kind of crate to fill, when several can be filled
+    foot.kinds = {}
+    foot.kind = W.Dropdown(foot, WIDTH - 18, function()
+        local out = {}
+        for i, k in ipairs(foot.kinds) do out[i] = { k.c.itemID, format("%s (%d)", Run.Name(k.c), k.n) } end
+        if #out == 0 then out[1] = { 0, "None" } end
+        return out
+    end, function() return foot.now or 0 end, function(v)
+        Run.pick, Run.id, Run.filled, Run.hold = v, nil, 0, nil
+        Crates.Refresh()
+    end, "Fill: ")
+
     -- looks like a button; the click itself lands on the secure one laid over it (ShowFill)
     local go = W.Button(foot, WIDTH - 18, 24, "", true)
     foot.go = go
@@ -887,7 +1109,7 @@ end
 -- fills it in and returns how high it is (0 = nothing to say)
 local function PaintFoot(list, plan)
     local foot = frame.foot
-    local c, q = Crates.NextFill(list)
+    local c, q, n, kinds = Crates.NextFill(list)
     local say = AH.msg and GetTime() - AH.msgAt < 20 and AH.msg or nil
     if plan.crates == 0 and not say then foot:Hide() return 0 end
     local cost = (plan.guess and "about " or "") .. Money(plan.cost)
@@ -944,15 +1166,25 @@ local function PaintFoot(list, plan)
         fs:SetWidth(buy:GetWidth() - 10)
     end
 
+    foot.kinds, foot.now = kinds, c and c.itemID
+    foot.kind:SetShown(#kinds > 1)
+    if #kinds > 1 then
+        foot.kind:ClearAllPoints()
+        foot.kind:SetPoint("TOPLEFT", 8, -y)
+        foot.kind:Refresh()
+        y = y + 28
+    end
     local go = foot.go
     go.itemID, go.fillMacro, go.fillHint, go.fillInfo = nil, nil, nil, nil
     if c then
         local from, to = spotByID[c.itemID], spotByKey[q.key]
         go.itemID, go.fillInfo = c.itemID, { c.itemID, q.itemID }
         go.fillMacro = format("/use %d %d\n/use %d %d", from[1], from[2], to[1], to[2])
-        go.fillHint = format("Click to put %d %s in it", q.count, q.name)
+        local key = Run.Key()
+        go.fillHint = format("%s to put %d %s in one crate. It stays with this kind of crate until none can be filled.",
+            "Click" .. (db.wheel and (key and ", scroll" or " or scroll") or "") .. (key and " or press " .. key or ""), q.count, q.name)
         go.split = to[3] < q.count and "Your stacks are smaller than the pack: sort your bags first if it doesn't fill." or nil
-        go:SetLabel(InCombatLockdown() and "Fill crates after the fight" or format("Fill with %d %s", q.count, q.name))
+        go:SetLabel(InCombatLockdown() and "Fill crates after the fight" or format(n > 0 and "Fill with %d %s (%d left)" or "Fill with %d %s", q.count, q.name, n))
         go:SetActive(not InCombatLockdown())
         go:ClearAllPoints()
         go:SetPoint("TOPLEFT", 8, -y)
@@ -1600,18 +1832,20 @@ CUI:RegisterPage("Crate Tracker", function(page)
     end, "Show the window: "):SetPoint("TOPLEFT", 4, -34)
     W.Checkbox(page, "Check prices when the Auction House opens", function() return db.autoCheck end, function(on) db.autoCheck = on end):SetPoint("TOPLEFT", 4, -68)
     W.Checkbox(page, "Button to hand in all sealed crates", function() return db.handIn end, function(on) db.handIn = on end):SetPoint("TOPLEFT", 4, -94)
+    W.Checkbox(page, "Fill crates with the mouse wheel (on the Fill button)", function() return db.wheel end, function(on) db.wheel = on; HideFill() end):SetPoint("TOPLEFT", 4, -120)
     local open = W.Button(page, 150, 22, "Open the window", true)
-    open:SetPoint("TOPLEFT", 4, -132)
+    open:SetPoint("TOPLEFT", 4, -158)
     open:SetScript("OnClick", function()
         if not CUI.Home.Tool("crates") and not (frame and frame:IsShown()) then Crates.Toggle() end
     end)
     local forget = W.Button(page, 150, 22, "Forget bought items")
     forget:SetPoint("LEFT", open, "RIGHT", 8, 0)
     forget:SetScript("OnClick", function() wipe(mail); Crates.Refresh() end)
-    W.Notes(page, 4, -174, width, "", {
+    W.Notes(page, 4, -200, width, "", {
         { "Prices", "a crate takes any one of its packs. Each pack shows what you would still have to pay, and the cheapest is gold. ~ means the price is from the last scan of Auctionator or TSM, not from the Auction House right now." },
         { "Buy", "at the Auction House, the button at the bottom buys the cheapest packs one by one. The first click asks for the real price, the second one pays, and never more than it said." },
-        { "Fill", "the button at the bottom puts a whole pack from your bags in a crate, one crate per click. You can also click a pack in the list. Not in combat." },
+        { "Fill", "the button at the bottom puts a whole pack from your bags in a crate, one crate per click or wheel notch, and stays with the same kind of crate until none can be filled. The dropdown over it picks the kind. You can also click a pack in the list. Not in combat, and not with a vendor, a trade or the bank open." },
+        { "Key", "the game's Keybindings, AddOns: CysUI Crates: fill the next one. Works with the window closed." },
         { "Leave out", "right-click a crate's name to keep it out of the plan. Click it to fold it." },
         { "Sealed crates", "the trade representative gets a button beside the window that hands them all in. It stays away while Automation turns in quests for you." },
         { "Forget bought items", "what you buy counts as yours while it is in the mail. Use this if you sold or used it before the window noticed." },

@@ -8,4 +8,6 @@
 	<Binding name="CYSUI_NOTE" category="ADDONS">
 		if CysUI.Notebook then CysUI.Notebook.Key() end
 	</Binding>
+	<Binding name="CLICK CysCratesKeyButton:LeftButton" category="ADDONS">
+	</Binding>
 </Bindings>
