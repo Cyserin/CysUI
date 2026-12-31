@@ -17,24 +17,19 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.59.0", -- shown on the page and the pop-up
+    version = "0.59.1", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Soul Shard count", since = "0.59.1", page = "Soulstone", module = "soulstone", class = "WARLOCK",
+          icon = "Interface\\Icons\\INV_Misc_Gem_Amethyst_02",
+          lines = { "Show how many Soul Shards I have" },
+          text = "The Soulstone button shows how many Soul Shards you carry, in the corner of the icon. Red when you have none.",
+          where = "On the Soulstone button, beside the Curse and Bane buttons." },
         { title = "Waypoint arrow you can drag", since = "0.59.0", page = "Waypoints", module = "waypoints",
           icon = "Interface\\Icons\\INV_Misc_Map_01",
           lines = { "Drag the arrow with the mouse", "Mark the waypoint on the minimap", "Follow the game's own map pin" },
           text = "Drag the arrow anywhere. It follows the game's own map pin and more addons now, and all your waypoints are marked on the map and the minimap.",
           where = "Alt + left-click the world map for a waypoint, then drag the arrow." },
-        { title = "Fill the same crates in one go", since = "0.58.99", page = "Crate Tracker", module = "crates",
-          icon = "Interface\\Icons\\INV_Crate_02",
-          lines = { "Fill crates with the mouse wheel (on the Fill button)" },
-          text = "Keep the mouse on the Fill button and scroll or click: one crate each time, always the same kind, until none can be filled.",
-          where = "Crate window (/cuicrates), at the bottom. A key for it: the game's Keybindings, AddOns." },
-        { title = "Undermine Reals in Best Dungeons", since = "0.58.99", module = "dungeons",
-          icon = "Interface\\Icons\\INV_Misc_Coin_16",
-          text = "What your class can buy with Tarnished Undermine Reals, what it gains each of your specs, and which bosses still have some for you today.",
-          where = "/cysbest reals, or Best Dungeons in CysUI Home: first dropdown, Undermine Reals.",
-          go = function() if not CUI.BestDungeons.IsOpen() then SlashCmdList.CYSBEST("reals") end end },
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do

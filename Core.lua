@@ -600,9 +600,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.59.0",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.59.1",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.59.1", date = "2026-12-31",
+              added = {
+                  "Soulstone (Warlock): the button shows how many Soul Shards you carry, in the corner of the icon. Red when you have none. Switch on the Soulstone page.",
+              },
+            },
             { version = "0.59.0", date = "2026-12-30",
               added = {
                   "Waypoints: drag the arrow with the mouse to put it anywhere, no layout mode needed. The Waypoints page can show it while you have no waypoint, and lock it.",

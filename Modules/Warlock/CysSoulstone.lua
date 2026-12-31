@@ -5,6 +5,7 @@
 --   * no stone in your bags: a click makes one
 --   * a stone is ready: a click puts it on the name under the button (alone: you, in a group: the healer)
 --   * the stone is out: the button is dimmed and shows who has it and the time until the next one
+--   * the number in the corner: the Soul Shards you carry, red when you have none
 -- Right-click picks somebody else; that lasts until you leave the group.
 -- The game only lets an addon change what a button does between fights. So the button gets the first pick AND a few
 -- to fall back on, and the game itself skips whoever is dead when you click.
@@ -24,7 +25,7 @@ local floor, max, min = math.floor, math.max, math.min
 
 CysUIDB.soulstone = CysUIDB.soulstone or {}
 local db = CysUIDB.soulstone
-for k, v in pairs({ dock = true, size = 36, label = true }) do
+for k, v in pairs({ dock = true, size = 36, label = true, count = true }) do
     if db[k] == nil then db[k] = v end
 end
 CysUICharDB = CysUICharDB or {}
@@ -64,6 +65,12 @@ local function Count(id)
     local f = C_Item and C_Item.GetItemCount or GetItemCount
     local ok, n = pcall(f, id)
     return ok and type(n) == "number" and not Secret(n) and n or 0
+end
+
+local function Shards() -- nil when the game won't say: then no number, never a wrong 0
+    local f = C_Item and C_Item.GetItemCount or GetItemCount
+    local ok, n = pcall(f, SHARD)
+    if ok and not Secret(n) and type(n) == "number" then return n end
 end
 
 local function StoneInBags()
@@ -217,6 +224,9 @@ b.name:SetFont(Compat.Font(), Compat.FontSize(11), "OUTLINE")
 b.name:SetPoint("TOP", b, "BOTTOM", 0, -3)
 b.name:SetWidth(100)
 b.name:SetWordWrap(false)
+b.count = W.Text(b, 12, T.text, "RIGHT")
+b.count:SetFont(Compat.Font(), Compat.FontSize(12), "OUTLINE")
+b.count:SetPoint("BOTTOMRIGHT", -2, 2)
 b:Hide()
 
 local function Docked()
@@ -284,6 +294,9 @@ local function PaintLook() -- only pictures and text: allowed in combat too
     b.time:SetText(stage == "out" and Clock(left) or "")
     local far = stage == "ready" and not InCombatLockdown() and Near(Chosen()) == false
     b.icon:SetVertexColor(1, far and 0.35 or 1, far and 0.35 or 1)
+    local shards = db.count and Shards()
+    b.count:SetText(shards or "")
+    if shards == 0 then b.count:SetTextColor(RED[1], RED[2], RED[3]) else b.count:SetTextColor(1, 1, 1) end
     b.name:SetShown(db.label and true or false)
     if stage == "ready" then
         local u = Chosen()
@@ -375,6 +388,8 @@ Tip = function()
     else
         GameTooltip:AddLine("You need a Soul Shard to make one", RED[1], RED[2], RED[3])
     end
+    local shards = Shards()
+    if shards then GameTooltip:AddLine("Soul Shards: " .. shards, 0.95, 0.95, 0.95) end
     if IsInGroup() then grey("Right-click: pick somebody else") end
     GameTooltip:Show()
 end
@@ -558,6 +573,7 @@ CUI:RegisterPage("Soulstone", function(page)
     Head("Soulstone button")
     Check("Keep it beside the Curse and Bane buttons", "dock")
     Check("Show the name under the button", "label")
+    Check("Show how many Soul Shards I have", "count")
     y = y - 4
     W.Stepper(page, "Size on its own spot", function() return db.size end, function(v) db.size = v; Update() end, 24, 56, 2, ""):SetPoint("TOPLEFT", 4, y)
     y = y - 36
@@ -568,6 +584,7 @@ CUI:RegisterPage("Soulstone", function(page)
     W.Notes(page, 4, y, width, "", {
         { "One button", "no stone: a click makes one. A stone in your bags: a click puts it on the name under the button. After that it shows who has it and when the next one is ready." },
         { "Who gets it", "alone: you. In a group: the healer, a Priest, Paladin or Druid before a Shaman. No healer role set: somebody near who can resurrect, else you. Someone with a Soulstone already is skipped." },
+        { "Soul Shards", "the number in the corner is how many you carry, soul bag included. Red means none left." },
         { "Your own pick", "right-click the button. It stays until you leave the group." },
         { "In a fight", "the choice is made before the fight starts. If that person is dead when you click, it goes to the next one in line, and to you last." },
         { "Level 18", "the button shows once you have learned Create Soulstone." },
