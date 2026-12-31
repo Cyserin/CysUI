@@ -17,9 +17,14 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.58.99", -- shown on the page and the pop-up
+    version = "0.59.0", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Waypoint arrow you can drag", since = "0.59.0", page = "Waypoints", module = "waypoints",
+          icon = "Interface\\Icons\\INV_Misc_Map_01",
+          lines = { "Drag the arrow with the mouse", "Mark the waypoint on the minimap", "Follow the game's own map pin" },
+          text = "Drag the arrow anywhere. It follows the game's own map pin and more addons now, and all your waypoints are marked on the map and the minimap.",
+          where = "Alt + left-click the world map for a waypoint, then drag the arrow." },
         { title = "Fill the same crates in one go", since = "0.58.99", page = "Crate Tracker", module = "crates",
           icon = "Interface\\Icons\\INV_Crate_02",
           lines = { "Fill crates with the mouse wheel (on the Fill button)" },
@@ -30,11 +35,6 @@ local SPOTLIGHT = {
           text = "What your class can buy with Tarnished Undermine Reals, what it gains each of your specs, and which bosses still have some for you today.",
           where = "/cysbest reals, or Best Dungeons in CysUI Home: first dropdown, Undermine Reals.",
           go = function() if not CUI.BestDungeons.IsOpen() then SlashCmdList.CYSBEST("reals") end end },
-        { title = "Achievements", since = "0.58.98", page = "Notebook", module = "notebook",
-          icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01",
-          lines = { "Achievements (creatures, quests, gold, battlegrounds and more)", "Pop-up for an achievement" },
-          text = "Round numbers and firsts from the game's statistics, with a pop-up when you reach one. What you did before is already completed.",
-          where = "CysUI Home, Notebook, Achievements. Also in the Legacy window: Highlights tab, dropdown at the top." },
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do

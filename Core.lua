@@ -600,9 +600,22 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.58.99",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.59.0",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.59.0", date = "2026-12-30",
+              added = {
+                  "Waypoints: drag the arrow with the mouse to put it anywhere, no layout mode needed. The Waypoints page can show it while you have no waypoint, and lock it.",
+                  "Waypoints: the arrow follows the game's own map pin too, so addons that set that pin use it as well.",
+                  "Waypoints: a mark on the minimap, on the spot or at the edge pointing the way.",
+                  "/way takes a zone name or a map number: /way Elwynn Forest 45 62, /way #1429 45 62.",
+              },
+              improved = {
+                  "Waypoints: every waypoint is marked on the world map, not only the newest, and they show on the continent map too. Marks no longer float outside the map when you zoom in.",
+                  "Waypoints: when one is done, the arrow goes to the nearest one left. Each has a Follow button on the Waypoints page.",
+                  "Waypoints: works with more addons that send waypoints to TomTom, like Mastercraft.",
+              },
+            },
             { version = "0.58.99", date = "2026-12-29",
               added = {
                   "Crate Tracker: fill crates of the same kind one after another. Keep the mouse on the Fill button and click or scroll: each click or wheel notch fills one, and it stops when none of that kind can be filled. The button says how many are left.",
