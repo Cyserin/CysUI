@@ -246,6 +246,29 @@ DT.gold = {
         local diff = GetMoney() - (IB.startMoney or GetMoney())
         local color = diff >= 0 and GREEN or RED
         tip:AddDoubleLine("This session", color .. (diff >= 0 and "+" or "-") .. GetCoinTextureString(math.abs(diff)) .. "|r", 1, 1, 1)
+        -- every character on the account, the richest first (kept by the CysUI Home module, CysCharacters.lua)
+        local Chars = CUI.Characters
+        if not (Chars and Chars.All and CUI:IsModuleEnabled("characters")) then return end
+        local list, total = Chars.All()
+        table.sort(list, function(a, b)
+            if a.money ~= b.money then return a.money > b.money end
+            return (a.c.name or "") < (b.c.name or "")
+        end)
+        if #list < 2 then return end
+        tip:AddLine(" ")
+        local rest, n = 0, 0
+        for i, e in ipairs(list) do
+            if i <= 15 then
+                local cc = e.c.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[e.c.class]
+                tip:AddDoubleLine((e.c.name or "?") .. (e.me and GREY .. "  you|r" or ""), Chars.MoneyText(e.money),
+                    cc and cc.r or 1, cc and cc.g or 1, cc and cc.b or 1, 1, 1, 1)
+            else
+                rest, n = rest + e.money, n + 1
+            end
+        end
+        if n > 0 then tip:AddDoubleLine(n .. " more", Chars.MoneyText(rest), 0.7, 0.7, 0.7, 1, 1, 1) end
+        tip:AddLine(" ")
+        tip:AddDoubleLine("All characters", Chars.MoneyText(total), 1, 0.82, 0, 1, 1, 1)
     end,
 }
 

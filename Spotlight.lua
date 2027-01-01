@@ -17,18 +17,17 @@ local W = CUI.W
 local T = W.T
 
 local SPOTLIGHT = {
-    version = "0.59.2", -- shown on the page and the pop-up
+    version = "0.59.3", -- shown on the page and the pop-up
     also = {}, -- new lines on a page that has no item of its own: ["Page"] = { "line", ... }
     items = { -- class = "DRUID": only listed on that class
+        { title = "Gold of all your characters", since = "0.59.3", page = "Info Bar", module = "infobar",
+          icon = "Interface\\Icons\\INV_Misc_Coin_01",
+          text = "Point at your gold on the Info Bar: every character with its gold, the richest first, and the total.",
+          where = "The gold on the Info Bar. A character shows up once you have logged in on it." },
         { title = "Interrupts say who", since = "0.59.2", page = "Interrupts", module = "interrupt",
           icon = "Interface\\Icons\\Ability_Kick",
           text = "Your group sees the mob's name instead of \"the target\". When the game hides the spell you stopped, the line with the spell shows only to you.",
           where = "In chat when you interrupt a cast. Settings on the Interrupts page." },
-        { title = "Soul Shard count", since = "0.59.1", page = "Soulstone", module = "soulstone", class = "WARLOCK",
-          icon = "Interface\\Icons\\INV_Misc_Gem_Amethyst_02",
-          lines = { "Show how many Soul Shards I have" },
-          text = "The Soulstone button shows how many Soul Shards you carry, in the corner of the icon. Red when you have none.",
-          where = "On the Soulstone button, beside the Curse and Bane buttons." },
     },
 }
 for i = #SPOTLIGHT.items, 1, -1 do

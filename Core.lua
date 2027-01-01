@@ -600,9 +600,14 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.59.2",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.59.3",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.59.3", date = "2026-12-31",
+              added = {
+                  "Info Bar: point at your gold to see how much each of your characters has, and the total.",
+              },
+            },
             { version = "0.59.2", date = "2026-12-31",
               fixed = {
                   "Interrupt announcer: your group gets the mob's name instead of \"the target\" when the game hides it in a fight.",
