@@ -600,9 +600,16 @@ end
 if CysChangelog then
     CysChangelog:Register({
         name = "Cys's UI",
-        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.59.1",
+        version = CUI:GetVersion(ADDON) ~= "?" and CUI:GetVersion(ADDON) or "0.59.2",
         db = function() return CysUIDB end,
         entries = {
+            { version = "0.59.2", date = "2026-12-31",
+              fixed = {
+                  "Interrupt announcer: your group gets the mob's name instead of \"the target\" when the game hides it in a fight.",
+                  "Interrupt announcer: when the game hides the spell, you get your own line with the spell in it. The game doesn't let addons send a hidden spell to the group.",
+                  "Interrupt announcer: it no longer names an older spell when the one you stopped is hidden.",
+              },
+            },
             { version = "0.59.1", date = "2026-12-31",
               added = {
                   "Soulstone (Warlock): the button shows how many Soul Shards you carry, in the corner of the icon. Red when you have none. Switch on the Soulstone page.",

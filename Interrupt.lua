@@ -123,7 +123,7 @@ end
 -- Shown only to you. A line holding names the game keeps hidden still prints (the chat frame can show them).
 local function ShowSelf(text)
     if not text then return end
-    local ok = pcall(DEFAULT_CHAT_FRAME.AddMessage, DEFAULT_CHAT_FRAME, "|cFFFFD100[Cys's UI]|r " .. text)
+    local ok = pcall(function() DEFAULT_CHAT_FRAME:AddMessage("|cFFFFD100[Cys's UI]|r " .. text) end)
     if not ok then pcall(CUI.Print, CUI, "Interrupted your target's cast.") end
 end
 
@@ -158,6 +158,24 @@ local function Deliver(db, text, hidden, plainText, toSelf)
     else
         ShowSelf(text)
     end
+end
+
+-- The game keeps a mob's name from addons in fights, but turns %t (target) and %f (focus) in a chat line into the name
+-- itself when the line is sent. If our own line comes back with the token still in it, the game doesn't do that here:
+-- remembered, and not used again.
+local TOKENS = { target = { "%t", "noTargetToken" }, focus = { "%f", "noFocusToken" } }
+local tokenSent -- { at, token, flag } of the last line that went out with one
+local function NameToken(unit)
+    local t = TOKENS[unit]
+    if not t or DB()[t[2]] then return nil end
+    tokenSent = { at = GetTime(), token = t[1], flag = t[2] }
+    return t[1]
+end
+
+local function OnOwnLine(text)
+    local t = tokenSent
+    if not t or GetTime() - t.at > 3 or Secret(text) or type(text) ~= "string" then return end
+    if text:find(t.token, 1, true) then DB()[t.flag] = true; tokenSent = nil end
 end
 
 --------------------------------------------------------------------------------
@@ -203,8 +221,10 @@ end
 local UNITS = { "target", "focus" }
 local seen = { target = {}, focus = {} } -- name / spell read while the game still showed them
 
+local recentStop = {} -- [unit] = { at, spellID } - a cut-short cast seen just before your kick event
 local function Remember(unit)
     local s = seen[unit]
+    recentStop[unit] = nil -- that was somebody else's cast
     s.name = PlainName(unit)
     local _, spell = CastingNow(unit)
     s.spell = spell
@@ -451,7 +471,6 @@ end
 -- enemy keeps casting is a miss (immune, or too late).
 local lastSent = 0
 local pending       -- your kick waiting for a cut-short cast: { at, mine, casting = { target =, focus = } }
-local recentStop = {} -- [unit] = { at, spellID } - a cut-short cast seen just before your kick event
 
 local function KickIcon()
     local id = MySpell()
@@ -486,10 +505,16 @@ local function Report(unit, spellID, mine)
     local text, hidden = Build(db, db.message or DEFAULTS.message, who, spell, mine, runCount)
     local plain
     if hidden then -- a version without the hidden parts for group chat
-        plain = Build(db, db.message or DEFAULTS.message, (not Secret(who)) and who or nil,
-            (not Secret(spell)) and spell or nil, mine, runCount)
+        local name
+        if Secret(who) then name = NameToken(unit) else name = who end -- the game fills in the name
+        local cast
+        if not Secret(spell) then cast = spell end
+        plain = Build(db, db.message or DEFAULTS.message, name, cast, mine, runCount)
     end
     Deliver(db, text, hidden, plain)
+    -- the group's line can't hold a hidden spell: you still get the full one (when chat is blocked, Deliver showed it)
+    local ch = GroupChannel(db.channel)
+    if hidden and Secret(spell) and ch and not ChatBlocked(ch) then ShowSelf(text) end
 end
 
 local function ReportMiss(unit, mine)
@@ -568,7 +593,7 @@ local function EnableForever()
         f:SetScript("OnEvent", function(_, event, _, _, spellID)
             if event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START" then
                 local n = SpellName(spellID)
-                if n then seen[unit].spell = n end
+                seen[unit].spell = n -- nil when hidden: never the name of an older cast
                 local nm = PlainName(unit)
                 if nm then seen[unit].name = nm end
                 return
@@ -648,12 +673,6 @@ local function OnMe()
 end
 
 local toldLocked = false
-local tokenAt -- when a line with %t went out
--- your own line coming back with the %t still in it: the game doesn't fill it in here, so stop using it
-local function OnOwnLine(text)
-    if not tokenAt or GetTime() - tokenAt > 3 or Secret(text) or type(text) ~= "string" then return end
-    if text:find("%t", 1, true) then DB().noTargetToken = true; tokenAt = nil end
-end
 
 local function SayTaunt(db, template, target, spell)
     local where = db.tauntWhere
@@ -666,7 +685,7 @@ local function SayTaunt(db, template, target, spell)
         -- the game keeps the mob's name from addons in fights: what we read when you targeted it, else %t, which the
         -- game itself turns into your target's name when the line is sent
         local name = seen.target.name
-        if not name and not db.noTargetToken then name = "%t"; tokenAt = GetTime() end
+        if not name then name = NameToken("target") end
         plain = Build({}, template, name, spell, spell)
     end
     Deliver({ channel = where }, text, hidden, plain)
@@ -814,7 +833,7 @@ CUI:RegisterPage("Interrupts", function(page)
 
     W.Notes(page, 4, -424, width, "", {
         "It only reports your own interrupts, not other players'.",
-        "WoW Forever: it works from your target or focus. Mid-fight in a dungeon the game hides enemy names and spells from addons and blocks addon chat: then the full line shows only to you.",
+        "WoW Forever: it works from your target or focus. When the game hides a mob in a fight, your group still gets its name, but the spell can't be sent: the line with the spell shows only to you. When addon chat is blocked too, everything shows only to you.",
         "The count starts over each time you enter a dungeon or raid.",
         "Kick tracker: players running Cys's UI share their interrupts (also mid-fight). Others show up only when the game lets us see their cast. Move it in /cui layout.",
         "Turn the whole thing off under Modules (needs a /reload).",
